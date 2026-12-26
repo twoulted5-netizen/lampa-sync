@@ -53,7 +53,9 @@ function metadataCompatibility(target, candidate) {
 
   const targetYear = yearOf(target);
   const candidateYear = yearOf(candidate);
-  if (targetYear && candidateYear && targetYear !== candidateYear) {
+  // Release years can differ by one between TMDB, Simkl and regional releases.
+  // Keep a narrow tolerance; runtime and title still disambiguate alternate cuts.
+  if (targetYear && candidateYear && Math.abs(targetYear - candidateYear) > 1) {
     return { compatible: false, reason: 'year-mismatch' };
   }
 
@@ -92,7 +94,7 @@ function uniqueResult(candidates, method) {
 /**
  * Resolve one media identity against candidates, regardless of synchronization direction.
  * Canonical provider IDs are authoritative within a collection. Cross-provider matches
- * require a shared external ID or an exact title/year pair; contradictory metadata rejects
+ * require a shared external ID or a matching title with years within one year; contradictory metadata rejects
  * a candidate. Runtime is corroborating evidence, never a substitute for identity.
  */
 export function resolveMediaIdentity(target, candidates) {
@@ -122,3 +124,5 @@ export function resolveMediaIdentity(target, candidates) {
     titleSet(target).some((title) => titleSet(candidate).includes(title)));
   return resolveCompatibleCandidates(target, titleYearMatches, 'title-year-metadata');
 }
+
+[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]

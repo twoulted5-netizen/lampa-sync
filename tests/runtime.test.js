@@ -228,6 +228,23 @@ test('shared identity resolver does not compare series runtime as if it were mov
   assert.equal(result.candidate.provider.id, '456');
 });
 
+test('shared identity resolver accepts a one-year release-date difference but rejects larger drift', () => {
+  const target = {
+    provider: { id: null, collection: 'movies' },
+    externalIds: { tmdb: '15635' },
+    title: 'Beethoven', year: 1991, runtime: 87, mediaFormat: 'movie'
+  };
+  const oneYearDrift = {
+    provider: { id: '66374', collection: 'movies' },
+    externalIds: { tmdb: '15635' },
+    title: 'Beethoven', year: 1992, runtime: 87, mediaFormat: 'movie'
+  };
+  const twoYearDrift = { ...oneYearDrift, year: 1993 };
+
+  assert.equal(resolveMediaIdentity(target, [oneYearDrift]).state, 'resolved');
+  assert.equal(resolveMediaIdentity(target, [twoYearDrift]).state, 'not-found');
+});
+
 test('shared identity resolver selects the Beethoven feature by runtime in either sync direction', () => {
   const target = {
     provider: { id: null, collection: 'movies' },
@@ -238,7 +255,7 @@ test('shared identity resolver selects the Beethoven feature by runtime in eithe
   };
   const candidates = [
     { provider: { id: '2934727', collection: 'movies' }, externalIds: { tmdb: '15635' }, title: 'Beethoven', year: 1991, runtime: 4 },
-    { provider: { id: '66374', collection: 'movies' }, externalIds: { tmdb: '15635' }, title: 'Beethoven', year: 1991, runtime: 87 }
+    { provider: { id: '66374', collection: 'movies' }, externalIds: { tmdb: '15635' }, title: 'Beethoven', year: 1992, runtime: 87 }
   ];
 
   const result = resolveMediaIdentity(target, candidates);
@@ -294,7 +311,7 @@ test('TMDB resolver refuses duplicate Simkl records when their runtime evidence 
   const entry = { movie: { title: 'Beethoven', year: 1991, ids: { simkl: 2934727, tmdb: 15635 } } };
   const candidates = [
     entry,
-    { movie: { title: 'Beethoven', year: 1991, ids: { simkl: 66374, tmdb: 15635 } } }
+    { movie: { title: 'Beethoven', year: 1992, ids: { simkl: 66374, tmdb: 15635 } } }
   ];
 
   await assert.rejects(resolver.resolve(entry, 'movies', { candidates }),
@@ -314,7 +331,7 @@ test('TMDB resolver enriches duplicate Simkl identities and rejects the wrong Be
       async request(_method, path) {
         detailRequests.push(path);
         if (path === '/movies/2934727') return { runtime: 4 };
-        if (path === '/movies/66374') return { runtime: 87 };
+        if (path === '/movies/66374') return { year: 1992, runtime: 87 };
         throw new Error('Unexpected request: ' + path);
       },
       invalidateCache() {}
@@ -1082,7 +1099,7 @@ test('Simkl library enriches only ambiguous identities through cached detail end
   });
   const entries = [
     { status: 'plantowatch', movie: { title: 'Beethoven', year: 1991, ids: { simkl: 2934727, tmdb: 15635 } } },
-    { status: 'plantowatch', movie: { title: 'Beethoven', year: 1991, ids: { simkl: 66374, tmdb: 15635 } } }
+    { status: 'plantowatch', movie: { title: 'Beethoven', year: 1992, ids: { simkl: 66374, tmdb: 15635 } } }
   ];
   const target = {
     provider: { id: null, collection: 'movies' },
@@ -1293,7 +1310,7 @@ test('Watchlist status resolution enriches duplicate Simkl identities and select
       async request(_method, path) {
         detailCalls.push(path);
         if (path === '/movies/2934727') return { runtime: 4 };
-        if (path === '/movies/66374') return { runtime: 87 };
+        if (path === '/movies/66374') return { year: 1992, runtime: 87 };
         throw new Error('Unexpected request: ' + path);
       },
       invalidateCache() {}
@@ -1302,7 +1319,7 @@ test('Watchlist status resolution enriches duplicate Simkl identities and select
   });
   const entries = [
     { status: 'completed', movie: { title: 'Beethoven', year: 1991, ids: { simkl: 2934727, tmdb: 15635 } } },
-    { status: 'plantowatch', movie: { title: 'Beethoven', year: 1991, ids: { simkl: 66374, tmdb: 15635 } } }
+    { status: 'plantowatch', movie: { title: 'Beethoven', year: 1992, ids: { simkl: 66374, tmdb: 15635 } } }
   ];
   const card = {
     id: 15635, source: 'tmdb', media_type: 'movie', title: 'Beethoven', year: 1991,
@@ -3642,3 +3659,5 @@ test('Later entry refresh is retained when playback is active and runs after pla
   assert.equal(libraryCalls[0].options.refreshActivities, true);
   feature.stop();
 });
+
+[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]
