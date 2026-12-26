@@ -30,12 +30,13 @@ export function normalizeLampaCard(card, context = {}) {
   if (!card || typeof card !== 'object') throw new TypeError('Lampa card must be an object');
 
   const mediaFormat = String(card.media_type || card.type || context.mediaFormat || 'unknown').toLowerCase();
-  const catalog = normalizeCatalog(context.catalog || card.lampa_sync_catalog || card.catalog);
+  const catalog = normalizeCatalog(context.catalog || card.lampa_sync_catalog || card.catalog || card.category || (String(card.type || '').toLowerCase() === 'anime' ? 'anime' : ''));
   const source = String(context.source || card.source || card._source || 'unknown');
 
   return Object.freeze({
     title: String(card.title || card.name || '').trim(),
     year: Number.parseInt(card.year || (card.release_date || card.first_air_date || '').slice(0, 4), 10) || null,
+    runtime: Number.parseFloat(card.runtime || card.duration || '') || null,
     source,
     catalog,
     mediaFormat,
