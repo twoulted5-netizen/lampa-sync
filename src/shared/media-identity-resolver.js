@@ -124,5 +124,3 @@ export function resolveMediaIdentity(target, candidates) {
     titleSet(target).some((title) => titleSet(candidate).includes(title)));
   return resolveCompatibleCandidates(target, titleYearMatches, 'title-year-metadata');
 }
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]

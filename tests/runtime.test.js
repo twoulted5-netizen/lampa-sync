@@ -3659,5 +3659,3 @@ test('Later entry refresh is retained when playback is active and runs after pla
   assert.equal(libraryCalls[0].options.refreshActivities, true);
   feature.stop();
 });
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]
