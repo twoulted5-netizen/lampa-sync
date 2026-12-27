@@ -1,8 +1,7 @@
-
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.4-alpha.9
+ * @version 0.1.4-alpha.11
  */
 (() => {
   // src/runtime/logger.js
@@ -257,7 +256,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.4-alpha.9",
+    version: "0.1.4-alpha.11",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -3375,14 +3374,27 @@
         error.code = "PROVIDER_STATUS_NOT_CONFIRMED";
         throw error;
       }
-      const local = await updateLater(refreshed, status);
+      emitStatusChange(card, status, refreshed);
+      let local;
+      try {
+        local = await updateLater(refreshed, status);
+      } catch (error) {
+        local = { changed: false, error: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180) };
+        log("warn", "status_local_reconciliation_failed", {
+          collection: target.collection,
+          status,
+          simklId: canonicalSimklId(refreshed.item.ids) || null,
+          code: (error == null ? void 0 : error.code) || "",
+          message: local.error
+        });
+      }
       log("info", "status_changed", {
         collection: target.collection,
         status,
         simklId: canonicalSimklId(refreshed.item.ids) || null,
-        laterChanged: local.changed
+        laterChanged: local.changed,
+        laterSyncFailed: Boolean(local.error)
       });
-      emitStatusChange(card, status, refreshed);
       return { ...refreshed, response, local };
     }
     async function setStatuses(cards, status = "plantowatch", { force = false } = {}) {
@@ -3486,6 +3498,7 @@
       return report;
     }
     async function removeFromSimkl(card) {
+      var _a;
       const target = await resolveCard(card);
       if (target.state !== "resolved") {
         const error = new Error(target.state === "ambiguous" ? "The Lampa card matches multiple Simkl records" : "No Simkl library entry was resolved");
@@ -3503,8 +3516,19 @@
         error.code = "PROVIDER_REMOVE_NOT_CONFIRMED";
         throw error;
       }
-      const local = await updateLater(target, null);
       emitStatusChange(card, null, target);
+      let local;
+      try {
+        local = await updateLater(target, null);
+      } catch (error) {
+        local = { changed: false, error: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180) };
+        log("warn", "remove_local_reconciliation_failed", {
+          collection: target.collection,
+          simklId: canonicalSimklId((_a = target.item) == null ? void 0 : _a.ids) || null,
+          code: (error == null ? void 0 : error.code) || "",
+          message: local.error
+        });
+      }
       return { state: "not-found", status: null, response, local };
     }
     async function onFavoriteAdded(event) {
@@ -4070,6 +4094,8 @@
       changed: "Simkl status updated: ",
       laterAdded: "Added to Lampa Watch Later.",
       laterRemoved: "Removed from Lampa Watch Later.",
+      laterSyncFailed: "Simkl was updated, but Lampa Watch Later sync failed: ",
+      removeLocalSyncFailed: "Simkl was removed, but Lampa Watch Later cleanup failed: ",
       updateFailed: "Could not update Simkl status: ",
       readFailed: "Could not read Simkl status: ",
       removeFailed: "Could not remove item from Simkl: "
@@ -4096,6 +4122,8 @@
       changed: "\u0421\u0442\u0430\u0442\u0443\u0441 Simkl \u0438\u0437\u043C\u0435\u043D\u0451\u043D: ",
       laterAdded: "\u0414\u043E\u0431\u0430\u0432\u043B\u0435\u043D\u043E \u0432 Lampa Watch Later.",
       laterRemoved: "\u0423\u0434\u0430\u043B\u0435\u043D\u043E \u0438\u0437 Lampa Watch Later.",
+      laterSyncFailed: "\u0421\u0442\u0430\u0442\u0443\u0441 Simkl \u0438\u0437\u043C\u0435\u043D\u0451\u043D, \u043D\u043E \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u044F Lampa Watch Later \u043D\u0435 \u0443\u0434\u0430\u043B\u0430\u0441\u044C: ",
+      removeLocalSyncFailed: "\u0417\u0430\u043F\u0438\u0441\u044C \u0443\u0434\u0430\u043B\u0435\u043D\u0430 \u0438\u0437 Simkl, \u043D\u043E \u043E\u0447\u0438\u0441\u0442\u043A\u0430 Lampa Watch Later \u043D\u0435 \u0443\u0434\u0430\u043B\u0430\u0441\u044C: ",
       updateFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0441\u0442\u0430\u0442\u0443\u0441 Simkl: ",
       readFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u044C \u0441\u0442\u0430\u0442\u0443\u0441 Simkl: ",
       removeFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0443\u0434\u0430\u043B\u0438\u0442\u044C \u0437\u0430\u043F\u0438\u0441\u044C \u0438\u0437 Simkl: "
@@ -4189,12 +4217,17 @@
       var _a2, _b;
       if (!activeCardButton) return null;
       try {
+        const liveButton = $(".full-start-new__buttons .lampa-sync-watchlist-button");
+        if (liveButton == null ? void 0 : liveButton.length) {
+          activeCardButton.button = liveButton;
+          return liveButton;
+        }
         const body = activeCardButton.body;
         const actions = (_a2 = body == null ? void 0 : body.find) == null ? void 0 : _a2.call(body, ".full-start-new__buttons");
-        const currentButton = (_b = actions == null ? void 0 : actions.find) == null ? void 0 : _b.call(actions, ".lampa-sync-watchlist-button");
-        if (currentButton == null ? void 0 : currentButton.length) {
-          activeCardButton.button = currentButton;
-          return currentButton;
+        const bodyButton = (_b = actions == null ? void 0 : actions.find) == null ? void 0 : _b.call(actions, ".lampa-sync-watchlist-button");
+        if (bodyButton == null ? void 0 : bodyButton.length) {
+          activeCardButton.button = bodyButton;
+          return bodyButton;
         }
       } catch (error) {
         log("debug", "active_card_button_lookup_failed", {
@@ -4466,7 +4499,7 @@
           subtitle: current === status ? tr("current") : "",
           selected: current === status,
           onSelect: async () => {
-            var _a3;
+            var _a3, _b;
             if (current === status) return;
             render(button, null, "loading");
             try {
@@ -4474,6 +4507,7 @@
               render(button, result.status || status, "ready");
               let message = tr("changed") + label(status) + ".";
               if ((_a3 = result.local) == null ? void 0 : _a3.changed) message += " " + (status === "plantowatch" ? tr("laterAdded") : tr("laterRemoved"));
+              else if ((_b = result.local) == null ? void 0 : _b.error) message += " " + tr("laterSyncFailed") + result.local.error;
               notify(message);
             } catch (error) {
               render(button, current, "error");
@@ -4531,13 +4565,17 @@
             {
               name: tr("confirm"),
               onSelect: async () => {
-                var _a3, _b;
+                var _a3, _b, _c;
                 (_b = (_a3 = Lampa.Modal).close) == null ? void 0 : _b.call(_a3);
                 if (button) render(button, null, "loading");
                 try {
-                  await watchlist.removeFromSimkl(card);
+                  const result = await watchlist.removeFromSimkl(card);
                   if (button) render(button, null, "ready");
-                  notify(tr("remove") + ". " + tr("laterRemoved"));
+                  if ((_c = result.local) == null ? void 0 : _c.error) {
+                    notify(tr("remove") + ". " + tr("removeLocalSyncFailed") + result.local.error);
+                  } else {
+                    notify(tr("remove") + ". " + tr("laterRemoved"));
+                  }
                 } catch (error) {
                   if (button) render(button, previousStatus, "error");
                   notify(tr("removeFailed") + String(error.message || error).slice(0, 180));

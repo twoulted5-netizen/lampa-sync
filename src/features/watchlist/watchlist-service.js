@@ -835,8 +835,23 @@ export function createWatchlistService({
       error.code = 'PROVIDER_REMOVE_NOT_CONFIRMED';
       throw error;
     }
-    const local = await updateLater(target, null);
+    // The Simkl deletion is confirmed. Publish it before the secondary
+    // Lampa cleanup so a local Favorites failure cannot turn a successful
+    // provider deletion into an error state in the UI.
     emitStatusChange(card, null, target);
+
+    let local;
+    try {
+      local = await updateLater(target, null);
+    } catch (error) {
+      local = { changed: false, error: String(error?.message || 'unknown').slice(0, 180) };
+      log('warn', 'remove_local_reconciliation_failed', {
+        collection: target.collection,
+        simklId: canonicalSimklId(target.item?.ids) || null,
+        code: error?.code || '',
+        message: local.error
+      });
+    }
     return { state: 'not-found', status: null, response, local };
   }
 

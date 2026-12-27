@@ -1623,6 +1623,55 @@ test('Confirmed Simkl status refreshes the UI even when Lampa Watch Later reconc
   assert.deepEqual(changes.map((change) => change.status), ['plantowatch']);
 });
 
+test('Confirmed Simkl deletion refreshes the UI even when Lampa Later cleanup fails', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const cardContext = createCardContextAdapter();
+  const card = { id: 18, source: 'tmdb', media_type: 'movie', title: 'Local delete failure', year: 2021, ids: { tmdb: 818 } };
+  cardContext.remember(card, { catalog: 'movies', source: 'tmdb' });
+  let remoteStatus = 'completed';
+  const changes = [];
+  const service = createWatchlistService({
+    provider: {
+      getAccountId: () => '101',
+      async request(method, path) {
+        assert.equal(method, 'POST');
+        assert.equal(path, '/sync/history/remove');
+        remoteStatus = null;
+        return { removed: { movies: 1 } };
+      }
+    },
+    library: {
+      getAccountId: () => '101',
+      async getCollections(collections) {
+        return { movies: collections.includes('movies') && remoteStatus
+          ? [{ status: remoteStatus, movie: { title: 'Local delete failure', year: 2021, ids: { simkl: 898, tmdb: 818 } } }]
+          : [], shows: [], anime: [] };
+      },
+      getCachedCollections: () => ({ movies: [], shows: [], anime: [] }),
+      invalidate() {}
+    },
+    storage: createStorageAdapter(fakeStorage({})),
+    favorites: {
+      get: () => [card],
+      add() {},
+      remove() { throw new Error('Lampa Favorites remove failed'); },
+      on: () => () => {}
+    },
+    cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+  service.onStatusChange((change) => changes.push(change));
+
+  const result = await service.removeFromSimkl(card);
+  assert.equal(remoteStatus, null);
+  assert.equal(result.state, 'not-found');
+  assert.equal(result.status, null);
+  assert.equal(result.local.changed, false);
+  assert.match(result.local.error, /Favorites remove failed/);
+  assert.deepEqual(changes.map((change) => change.status), [null]);
+});
+
 test('Plugin-owned status reconciliation bypasses the manual Later removal interceptor', async () => {
   const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
   const { createFavoritesAdapter } = await import('../src/lampa/favorites-adapter.js');
@@ -1820,14 +1869,15 @@ test('An open Lampa card refreshes its Simkl status icon after a Watch Later sta
     };
   }
   let renderedButton = null;
+  let bodyButton = null;
   const actions = {
     length: 1,
     find(selector) {
-      if (selector === '.lampa-sync-watchlist-button') return renderedButton || { length: 0 };
+      if (selector === '.lampa-sync-watchlist-button') return bodyButton || { length: 0 };
       if (selector === '.button--book') return { last: () => ({ length: 0 }) };
       return { length: 0 };
     },
-    append(value) { renderedButton = value; return this; }
+    append(value) { bodyButton = value; renderedButton = value; return this; }
   };
   const body = { find: () => actions };
   let activityRenderCalls = 0;

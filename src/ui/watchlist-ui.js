@@ -14,6 +14,7 @@ const TEXT = {
     cancel: 'Cancel', confirm: 'Remove', changed: 'Simkl status updated: ',
     laterAdded: 'Added to Lampa Watch Later.', laterRemoved: 'Removed from Lampa Watch Later.',
     laterSyncFailed: 'Simkl was updated, but Lampa Watch Later sync failed: ',
+    removeLocalSyncFailed: 'Simkl was removed, but Lampa Watch Later cleanup failed: ',
     updateFailed: 'Could not update Simkl status: ', readFailed: 'Could not read Simkl status: ',
     removeFailed: 'Could not remove item from Simkl: '
   },
@@ -29,6 +30,7 @@ const TEXT = {
     cancel: 'Отмена', confirm: 'Удалить', changed: 'Статус Simkl изменён: ',
     laterAdded: 'Добавлено в Lampa Watch Later.', laterRemoved: 'Удалено из Lampa Watch Later.',
     laterSyncFailed: 'Статус Simkl изменён, но синхронизация Lampa Watch Later не удалась: ',
+    removeLocalSyncFailed: 'Запись удалена из Simkl, но очистка Lampa Watch Later не удалась: ',
     updateFailed: 'Не удалось изменить статус Simkl: ', readFailed: 'Не удалось прочитать статус Simkl: ',
     removeFailed: 'Не удалось удалить запись из Simkl: '
   }
@@ -121,15 +123,21 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
   function getCurrentActiveButton() {
     if (!activeCardButton) return null;
     try {
-      // Lampa's full event supplies the live detail-card root as event.body.
-      // Activity.render() is not the detail-card DOM and may return an unrelated
-      // view (or a detached tree), so always resolve the plugin button from body.
+      // Lampa can replace the entire action strip while leaving the detail
+      // card open. Resolve the currently attached button from the live
+      // document first; event.body can then be used as a scoped fallback.
+      const liveButton = $('.full-start-new__buttons .lampa-sync-watchlist-button');
+      if (liveButton?.length) {
+        activeCardButton.button = liveButton;
+        return liveButton;
+      }
+
       const body = activeCardButton.body;
       const actions = body?.find?.('.full-start-new__buttons');
-      const currentButton = actions?.find?.('.lampa-sync-watchlist-button');
-      if (currentButton?.length) {
-        activeCardButton.button = currentButton;
-        return currentButton;
+      const bodyButton = actions?.find?.('.lampa-sync-watchlist-button');
+      if (bodyButton?.length) {
+        activeCardButton.button = bodyButton;
+        return bodyButton;
       }
     } catch (error) {
       log('debug', 'active_card_button_lookup_failed', {
@@ -472,9 +480,13 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
               Lampa.Modal.close?.();
               if (button) render(button, null, 'loading');
               try {
-                await watchlist.removeFromSimkl(card);
+                const result = await watchlist.removeFromSimkl(card);
                 if (button) render(button, null, 'ready');
-                notify(tr('remove') + '. ' + tr('laterRemoved'));
+                if (result.local?.error) {
+                  notify(tr('remove') + '. ' + tr('removeLocalSyncFailed') + result.local.error);
+                } else {
+                  notify(tr('remove') + '. ' + tr('laterRemoved'));
+                }
               } catch (error) {
                 if (button) render(button, previousStatus, 'error');
                 notify(tr('removeFailed') + String(error.message || error).slice(0, 180));
