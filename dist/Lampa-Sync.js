@@ -1,7 +1,7 @@
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.5
+ * @version 0.1.4
  */
 (() => {
   // src/runtime/logger.js
@@ -256,7 +256,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.5",
+    version: "0.1.4",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -2745,14 +2745,11 @@
   function externalKey(ids) {
     return Object.keys(ids || {}).sort().filter((key) => ids[key] !== null && typeof ids[key] !== "undefined" && ids[key] !== "").map((key) => key + ":" + String(ids[key])).join("|");
   }
-  function collectionFromMediaFormat(value) {
-    const format = String(value || "").toLowerCase().replace(/[\s_-]+/g, "");
-    if (["movie", "movies", "film", "films"].includes(format)) return "movies";
-    if (["tv", "show", "shows", "series", "tvshow", "tvshows"].includes(format)) return "shows";
-    return null;
-  }
   function lampaFavoriteCollection(card) {
-    return collectionFromMediaFormat(card.mediaFormat) || "unknown";
+    const format = String(card.mediaFormat || "").toLowerCase();
+    if (format === "movie" || format === "film") return "movies";
+    if (format === "tv" || format === "show" || format === "series") return "shows";
+    return "unknown";
   }
   function candidateIdentity(entry, collection) {
     const media = mediaFromEntry(entry);
@@ -3003,7 +3000,8 @@
       }
       if (!hint) {
         if (externalKey(normalized.ids)) {
-          const fallbackCollection = collectionFromMediaFormat(normalized.mediaFormat);
+          const format = String(normalized.mediaFormat || "").toLowerCase();
+          const fallbackCollection = ["movie", "film"].includes(format) ? "movies" : ["tv", "show", "series"].includes(format) ? "shows" : null;
           const fallbackNormalized = fallbackCollection ? { ...normalized, catalog: fallbackCollection } : normalized;
           return {
             state: "not-found",
@@ -4381,29 +4379,6 @@
         });
       });
     }
-    function collectionForTarget(target, card) {
-      const statuses = provider.capabilities && provider.capabilities.statuses;
-      if (target && target.collection && statuses && statuses[target.collection]) return target.collection;
-      const context = cardContext.resolve(card);
-      const catalogs = [
-        target && target.normalized && target.normalized.catalog,
-        target && target.context && target.context.catalog,
-        context && context.catalog,
-        card && card.lampa_sync_catalog,
-        card && card.catalog,
-        card && card.category
-      ].map((value) => String(value || "").toLowerCase());
-      for (const catalog of catalogs) {
-        if (catalog === "anime" || catalog.includes("anime")) return "anime";
-        if (["movie", "movies", "film", "films"].includes(catalog)) return "movies";
-        if (["tv", "show", "shows", "series"].includes(catalog)) return "shows";
-      }
-      const format = String(target && target.normalized && target.normalized.mediaFormat || card && (card.media_type || card.type) || "").toLowerCase();
-      if (["movie", "movies", "film", "films"].includes(format)) return "movies";
-      if (["tv", "show", "shows", "series", "tvshow", "tvshows"].includes(format)) return "shows";
-      if (format === "anime") return "anime";
-      return null;
-    }
     function label(status) {
       return {
         watching: tr("watching"),
@@ -4516,17 +4491,7 @@
         }
         const current = target.status || null;
         render(button, current, "ready");
-        const collection = collectionForTarget(target, card);
-        const allowed = ((_a2 = provider.capabilities.statuses) == null ? void 0 : _a2[collection]) || [];
-        if (!allowed.length) {
-          render(button, null, "unknown");
-          notify(tr("unknown"));
-          log("warn", "status_menu_collection_unresolved", {
-            collection: target.collection || null,
-            mediaFormat: target.normalized && target.normalized.mediaFormat || card && (card.media_type || card.type) || null
-          });
-          return;
-        }
+        const allowed = ((_a2 = provider.capabilities.statuses) == null ? void 0 : _a2[target.collection]) || [];
         const items = STATUS_ORDER.filter((status) => allowed.includes(status)).map((status) => ({
           template: "selectbox_icon",
           icon: simklStatusSvg(status),
