@@ -1796,6 +1796,10 @@ test('Manual Later removal offers only supported replacement statuses and a sepa
     assert.ok(menu);
     const titles = menu.items.map((item) => item.title);
     assert.deepEqual(titles.slice(0, expectedStatuses.length), expectedStatuses);
+    const cancelItem = menu.items[expectedStatuses.length];
+    assert.equal(cancelItem.title, 'Cancel');
+    assert.equal(cancelItem.template, 'selectbox_icon');
+    assert.match(cancelItem.icon, /M19 12H5/);
     assert.equal(titles.at(-1), 'Remove from Simkl');
 
     if (action === 'status') {

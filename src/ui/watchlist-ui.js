@@ -193,6 +193,8 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
       }));
 
       items.push({
+        template: 'selectbox_icon',
+        icon: simklStatusSvg('back'),
         title: tr('cancel'),
         onSelect: () => {
           finish();

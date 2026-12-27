@@ -1,7 +1,7 @@
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.4-alpha.6
+ * @version 0.1.4-alpha.7
  */
 (() => {
   // src/runtime/logger.js
@@ -256,7 +256,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.4-alpha.6",
+    version: "0.1.4-alpha.7",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -4009,6 +4009,7 @@
     hold: '<circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.2 8.2v7.6m5.6-7.6v7.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
     dropped: '<path d="M17 14V2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20v12h-5.2a2 2 0 0 0-2 1.8c-.12 1.3-.4 2.55-.8 3.7-.3.8-1.3 1-1.8.4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
     remove: '<path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+    back: '<path d="M19 12H5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="m12 19-7-7 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
     loading: '<circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3.2 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
     disconnected: '<path d="M8.5 17.5H18a3.5 3.5 0 0 0 .5-7 6.2 6.2 0 0 0-11.9-1.4A4.3 4.3 0 0 0 8.5 17.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="m9 9 6 6m0-6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
     error: '<path d="M12 3.2 22 20.5H2L12 3.2Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 9v5m0 3h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'
@@ -4233,6 +4234,8 @@
           }
         }));
         items.push({
+          template: "selectbox_icon",
+          icon: simklStatusSvg("back"),
           title: tr("cancel"),
           onSelect: () => {
             finish();
