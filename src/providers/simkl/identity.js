@@ -23,6 +23,8 @@ export function simklEntryIdentity(entry, collection) {
     ),
     title: media?.title || media?.name || '',
     year: Number.parseInt(media?.year, 10) || null,
+    runtime: Number.parseFloat(media?.runtime || media?.duration || '') || null,
+    mediaFormat: collection === 'movies' || (collection === 'anime' && String(entry?.anime_type || '').toLowerCase() === 'movie') ? 'movie' : 'tv',
     animeType: collection === 'anime' ? entry?.anime_type || null : null,
     status: entry?.status || null
   };

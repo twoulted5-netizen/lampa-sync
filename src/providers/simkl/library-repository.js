@@ -1,4 +1,5 @@
 import { simklEntryIdentity } from './identity.js';
+import { resolveMediaIdentity } from '../../shared/media-identity-resolver.js';
 
 const COLLECTIONS = ['shows', 'movies', 'anime'];
 const STATUS_BUCKETS = ['watching', 'plantowatch', 'hold', 'completed', 'dropped'];
@@ -81,6 +82,52 @@ export function createSimklLibraryRepository({
       error.code = 'ACCOUNT_CONTEXT_CHANGED';
       throw error;
     }
+  }
+
+  async function enrichIdentityCandidates(collection, entries, targetIdentity) {
+    if (!COLLECTIONS.includes(collection) || !Array.isArray(entries) || !targetIdentity) return entries;
+    const format = String(targetIdentity.mediaFormat || (collection === 'movies' ? 'movie' : '')).toLowerCase();
+    if (format !== 'movie' && format !== 'film') return entries;
+    const pairs = entries.map((entry) => {
+      const identity = simklEntryIdentity(entry, collection);
+      return { entry, identity, comparable: { ...identity, provider: { id: null, collection } } };
+    }).filter((pair) => pair.identity.provider.id);
+    const externalTarget = { ...targetIdentity, provider: { id: null, collection } };
+    const match = resolveMediaIdentity(externalTarget, pairs.map((pair) => pair.comparable));
+    if (match.state !== 'ambiguous') return entries;
+
+    const ambiguous = new Set(match.candidates);
+    const expectedAccountId = accountId();
+    const details = await Promise.all(pairs.map(async ({ entry, identity, comparable }) => {
+      if (!ambiguous.has(comparable) || identity.runtime) return null;
+      const simklId = identity.provider.id;
+      const endpoint = collection === 'movies' ? 'movies' : collection === 'shows' ? 'tv' : 'anime';
+      try {
+        const detail = await provider.request('GET', '/' + endpoint + '/' + encodeURIComponent(simklId), null, {
+          cacheKey: 'media-detail:' + collection + ':' + simklId,
+          cacheTtlMs: 30 * 24 * 60 * 60 * 1000,
+          retryReadOnce: true
+        });
+        assertAccount(expectedAccountId);
+        const media = detail?.movie || detail?.show || detail?.anime || detail;
+        const runtime = Number.parseFloat(media?.runtime || media?.duration || '');
+        if (!Number.isFinite(runtime) || runtime <= 0) return null;
+        return { entry, runtime };
+      } catch (error) {
+        if (error?.code === 'ACCOUNT_CONTEXT_CHANGED') throw error;
+        return null;
+      }
+    }));
+
+    const runtimeByEntry = new Map(details.filter(Boolean).map((item) => [item.entry, item.runtime]));
+    if (!runtimeByEntry.size) return entries;
+    return entries.map((entry) => {
+      const runtime = runtimeByEntry.get(entry);
+      if (!runtime) return entry;
+      const key = entry.movie ? 'movie' : entry.show ? 'show' : entry.anime ? 'anime' : '';
+      if (!key) return entry;
+      return { ...entry, [key]: { ...entry[key], runtime } };
+    });
   }
 
   function readCache() {
@@ -305,6 +352,7 @@ export function createSimklLibraryRepository({
     getCollections,
     getActivities,
     getCachedCollections,
+    enrichIdentityCandidates,
     invalidate,
     getAccountId: accountId
   });
