@@ -1,3 +1,4 @@
+
 import { SIMKL_STATUS_ICONS as ICONS, simklStatusSvg } from './status-icons.js';
 
 const TEXT = {
