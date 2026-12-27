@@ -256,7 +256,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.5-alpha.1",
+    version: "0.1.5-alpha.1-alpha.11",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -398,8 +398,7 @@
       minute: parts.minute,
       second: parts.second
     };
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]  }
+  }
   function nextSimklQuotaResetAt(now = Date.now()) {
     const current = partsAt(now);
     const targetWallClock = Date.UTC(current.year, current.month - 1, current.day + 1);
@@ -799,8 +798,7 @@
           const code = String((error2 == null ? void 0 : error2.apiCode) || (error2 == null ? void 0 : error2.code) || "").toLowerCase();
           if (code === "authorization_pending") {
             onPending == null ? void 0 : onPending({ intervalMs, expiresAt });
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]            continue;
+            continue;
           }
           if (code === "slow_down") {
             intervalMs += 5e3;
@@ -1200,8 +1198,7 @@
   function readActivity(Lampa) {
     var _a, _b;
     try {
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]      const active = (_b = (_a = Lampa == null ? void 0 : Lampa.Activity) == null ? void 0 : _a.active) == null ? void 0 : _b.call(_a);
+      const active = (_b = (_a = Lampa == null ? void 0 : Lampa.Activity) == null ? void 0 : _a.active) == null ? void 0 : _b.call(_a);
       if (!active || typeof active !== "object") return null;
       return {
         fields: {
@@ -1601,8 +1598,7 @@
             const peer = simklMedia(candidate);
             return String((_d2 = (_c2 = (_a3 = peer == null ? void 0 : peer.ids) == null ? void 0 : _a3.simkl) != null ? _c2 : (_b3 = peer == null ? void 0 : peer.ids) == null ? void 0 : _b3.simkl_id) != null ? _d2 : "") === simklId;
           }) || entry;
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]          media = simklMedia(resolvedEntry);
+          media = simklMedia(resolvedEntry);
           identity = simklIdentity(media, collection, format);
           peerIdentities = candidates.map((candidate) => simklMedia(candidate)).filter(Boolean).map((peer) => simklIdentity(peer, collection, format));
           peerMatch = resolveMediaIdentity(identity, peerIdentities);
@@ -2002,8 +1998,7 @@
       return value !== null && value >= 50 && value <= 100 ? value : 80;
     }
     function autoAddEnabled() {
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]      const value = setting("lampa_sync_auto_add_show_watching", true);
+      const value = setting("lampa_sync_auto_add_show_watching", true);
       return value !== false && value !== "false";
     }
     function log(level, event, details = {}) {
@@ -2403,8 +2398,7 @@
     return {
       provider: { id: simklId === null ? null : String(simklId), collection },
       externalIds: Object.fromEntries(
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]        Object.entries(ids).filter(([key, value]) => key !== "simkl" && key !== "simkl_id" && value !== null && typeof value !== "undefined").map(([key, value]) => [key.toLowerCase(), String(value)])
+        Object.entries(ids).filter(([key, value]) => key !== "simkl" && key !== "simkl_id" && value !== null && typeof value !== "undefined").map(([key, value]) => [key.toLowerCase(), String(value)])
       ),
       title: (media == null ? void 0 : media.title) || (media == null ? void 0 : media.name) || "",
       year: Number.parseInt(media == null ? void 0 : media.year, 10) || null,
@@ -2752,7 +2746,7 @@
     return Object.keys(ids || {}).sort().filter((key) => ids[key] !== null && typeof ids[key] !== "undefined" && ids[key] !== "").map((key) => key + ":" + String(ids[key])).join("|");
   }
   function collectionFromMediaFormat(value) {
-    const format = String(value || "").toLowerCase().replace(/[\s_-]+/g, "");
+    const format = String(value || "").toLowerCase().replace(/[\\s_-]+/g, "");
     if (["movie", "movies", "film", "films"].includes(format)) return "movies";
     if (["tv", "show", "shows", "series", "tvshow", "tvshows"].includes(format)) return "shows";
     return null;
@@ -2804,8 +2798,7 @@
     const expectedLocalMutations = /* @__PURE__ */ new Map();
     const statusListeners = /* @__PURE__ */ new Set();
     let unsubscribeAdd = null;
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]    let unsubscribeRemove = null;
+    let unsubscribeRemove = null;
     function localMutationKey(method, card) {
       var _a;
       return method + ":" + String((_a = card == null ? void 0 : card.id) != null ? _a : "") + ":" + String(lampaFavoriteCollection({ mediaFormat: (card == null ? void 0 : card.media_type) || (card == null ? void 0 : card.type) }));
@@ -3205,8 +3198,7 @@
         if (!existing || String(existing.id) !== String(card.id)) return false;
         const existingCollection = lampaFavoriteCollection(normalizeLampaCard(existing, cardContext.resolve(existing)));
         if (expectedCollection !== "unknown" && existingCollection !== "unknown" && expectedCollection !== existingCollection) return true;
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]        const targetIdentity = localCardIdentity(card, expectedCollection);
+        const targetIdentity = localCardIdentity(card, expectedCollection);
         const existingIdentity = localCardIdentity(existing, existingCollection);
         return resolveMediaIdentity(targetIdentity, [existingIdentity]).state !== "resolved";
       }) || null;
@@ -3606,8 +3598,7 @@
       findLinkForProviderEntry,
       findLaterCard,
       importFromProvider,
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]      removeFromProvider,
+      removeFromProvider,
       removeMissingLink,
       removeFromLater
     });
@@ -4007,8 +3998,7 @@
       started = true;
       unsubscribePlayback = playback.onEvent(onPlaybackEvent);
       unsubscribeActivity = ((_a = activity == null ? void 0 : activity.onChange) == null ? void 0 : _a.call(activity, (change) => {
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]        laterViewActive = (change == null ? void 0 : change.watchLaterActive) === true;
+        laterViewActive = (change == null ? void 0 : change.watchLaterActive) === true;
         scheduleLaterRefresh();
         if (!laterViewActive) return;
         log("info", "later_view_opened", { refreshActivities: true, initial: change.initial === true });
@@ -4392,26 +4382,23 @@
       });
     }
     function collectionForTarget(target, card) {
-      var _a2, _b, _c, _d;
-      if ((target == null ? void 0 : target.collection) && ((_a2 = provider.capabilities.statuses) == null ? void 0 : _a2[target.collection])) {
-        return target.collection;
-      }
+      const statuses = provider.capabilities && provider.capabilities.statuses;
+      if (target && target.collection && statuses && statuses[target.collection]) return target.collection;
       const context = cardContext.resolve(card);
       const catalogs = [
-        (_b = target == null ? void 0 : target.normalized) == null ? void 0 : _b.catalog,
-        (_c = target == null ? void 0 : target.context) == null ? void 0 : _c.catalog,
-        context == null ? void 0 : context.catalog,
-        card == null ? void 0 : card.lampa_sync_catalog,
-        card == null ? void 0 : card.catalog,
-        card == null ? void 0 : card.category
+        target && target.normalized && target.normalized.catalog,
+        target && target.context && target.context.catalog,
+        context && context.catalog,
+        card && card.lampa_sync_catalog,
+        card && card.catalog,
+        card && card.category
       ].map((value) => String(value || "").toLowerCase());
       for (const catalog of catalogs) {
         if (catalog === "anime" || catalog.includes("anime")) return "anime";
-        if (catalog === "movie" || catalog === "movies" || catalog === "film" || catalog === "films") return "movies";
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]        if (catalog === "tv" || catalog === "show" || catalog === "shows" || catalog === "series") return "shows";
+        if (["movie", "movies", "film", "films"].includes(catalog)) return "movies";
+        if (["tv", "show", "shows", "series"].includes(catalog)) return "shows";
       }
-      const format = String(((_d = target == null ? void 0 : target.normalized) == null ? void 0 : _d.mediaFormat) || (card == null ? void 0 : card.media_type) || (card == null ? void 0 : card.type) || "").toLowerCase();
+      const format = String(target && target.normalized && target.normalized.mediaFormat || card && (card.media_type || card.type) || "").toLowerCase();
       if (["movie", "movies", "film", "films"].includes(format)) return "movies";
       if (["tv", "show", "shows", "series", "tvshow", "tvshows"].includes(format)) return "shows";
       if (format === "anime") return "anime";
@@ -4508,7 +4495,7 @@
       }
     }
     async function openMenu(card, button) {
-      var _a2, _b;
+      var _a2;
       if (!provider.getAccountId()) {
         notify(tr("disconnected"));
         render(button, null, "disconnected");
@@ -4536,7 +4523,7 @@
           notify(tr("unknown"));
           log("warn", "status_menu_collection_unresolved", {
             collection: target.collection || null,
-            mediaFormat: ((_b = target.normalized) == null ? void 0 : _b.mediaFormat) || (card == null ? void 0 : card.media_type) || (card == null ? void 0 : card.type) || null
+            mediaFormat: target.normalized && target.normalized.mediaFormat || card && (card.media_type || card.type) || null
           });
           return;
         }
@@ -4547,7 +4534,7 @@
           subtitle: current === status ? tr("current") : "",
           selected: current === status,
           onSelect: async () => {
-            var _a3, _b2;
+            var _a3, _b;
             if (current === status) return;
             render(button, null, "loading");
             try {
@@ -4555,7 +4542,7 @@
               render(button, result.status || status, "ready");
               let message = tr("changed") + label(status) + ".";
               if ((_a3 = result.local) == null ? void 0 : _a3.changed) message += " " + (status === "plantowatch" ? tr("laterAdded") : tr("laterRemoved"));
-              else if ((_b2 = result.local) == null ? void 0 : _b2.error) message += " " + tr("laterSyncFailed") + result.local.error;
+              else if ((_b = result.local) == null ? void 0 : _b.error) message += " " + tr("laterSyncFailed") + result.local.error;
               notify(message);
             } catch (error) {
               render(button, current, "error");
@@ -4809,8 +4796,7 @@
     const totalMinutes = Math.max(1, Math.ceil((resetAt - now) / 6e4));
     const hours = Math.floor(totalMinutes / 60);
     const minutes = totalMinutes % 60;
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]    let reset;
+    let reset;
     if (language === "ru") {
       reset = hours > 0 ? `${hours} \u0447 ${minutes} \u043C\u0438\u043D` : `${minutes} \u043C\u0438\u043D`;
     } else {
@@ -5210,8 +5196,7 @@
     }
     async function manualSync() {
       try {
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]        const result = await getRuntime().retryWatchlistSync();
+        const result = await getRuntime().retryWatchlistSync();
         if (result.state === "complete") {
           notify(t("syncComplete") + " " + t("imported") + result.imported + ".");
         } else notify(t("syncFailed") + String(result.message || result.state));
@@ -5611,8 +5596,7 @@
           connected: provider.isConnected(),
           accountId: account.getAccountId() || null,
           accountStatus: account.getStatus(),
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]          rateLimitStatus: provider.isConnected() && rateLimitStatus ? { ...rateLimitStatus } : null,
+          rateLimitStatus: provider.isConnected() && rateLimitStatus ? { ...rateLimitStatus } : null,
           authRestoreState,
           watchlistSync: watchlistSync.getState(),
           migration: migrationReport ? {
@@ -5903,5 +5887,3 @@
     }
   })(typeof window !== "undefined" ? window : null);
 })();
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]
