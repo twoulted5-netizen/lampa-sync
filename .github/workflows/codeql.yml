@@ -15,8 +15,55 @@ permissions:
   security-events: write
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      analyze: ${{ steps.filter.outputs.analyze }}
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256
+
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect whether code analysis is needed
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            changed_files="$(git diff --name-only "origin/$BASE_REF...HEAD")"
+          elif [[ "$EVENT_NAME" == "push" ]]; then
+            if [[ -z "$BEFORE_SHA" || "$BEFORE_SHA" =~ ^0+$ ]]; then
+              echo "analyze=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            changed_files="$(git diff --name-only "$BEFORE_SHA" "$GITHUB_SHA")"
+          else
+            echo "analyze=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ -z "$changed_files" ]] || printf '%s\\n' "$changed_files" | grep -qvE '(^|/)[^/]+\\.md$'; then
+            echo "analyze=true" >> "$GITHUB_OUTPUT"
+            echo "Non-documentation changes detected; running CodeQL."
+          else
+            echo "analyze=false" >> "$GITHUB_OUTPUT"
+            echo "Markdown-only change; CodeQL analysis is not needed."
+          fi
+
   analyze:
     name: Analyze JavaScript
+    needs: changes
+    if: needs.changes.outputs.analyze == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
