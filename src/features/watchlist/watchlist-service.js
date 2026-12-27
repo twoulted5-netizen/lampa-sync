@@ -23,11 +23,15 @@ function externalKey(ids) {
     .map((key) => key + ':' + String(ids[key])).join('|');
 }
 
+function collectionFromMediaFormat(value) {
+  const format = String(value || '').toLowerCase().replace(/[\s_-]+/g, '');
+  if (['movie', 'movies', 'film', 'films'].includes(format)) return 'movies';
+  if (['tv', 'show', 'shows', 'series', 'tvshow', 'tvshows'].includes(format)) return 'shows';
+  return null;
+}
+
 function lampaFavoriteCollection(card) {
-  const format = String(card.mediaFormat || '').toLowerCase();
-  if (format === 'movie' || format === 'film') return 'movies';
-  if (format === 'tv' || format === 'show' || format === 'series') return 'shows';
-  return 'unknown';
+  return collectionFromMediaFormat(card.mediaFormat) || 'unknown';
 }
 
 function candidateIdentity(entry, collection) {
@@ -301,9 +305,7 @@ export function createWatchlistService({
         // Search all Simkl collections first: a Lampa movie-format card may
         // still be an Anime Movie. Only choose a default collection after no
         // existing Simkl identity was found anywhere.
-        const format = String(normalized.mediaFormat || '').toLowerCase();
-        const fallbackCollection = ['movie', 'film'].includes(format) ? 'movies'
-          : ['tv', 'show', 'series'].includes(format) ? 'shows' : null;
+        const fallbackCollection = collectionFromMediaFormat(normalized.mediaFormat);
         const fallbackNormalized = fallbackCollection
           ? { ...normalized, catalog: fallbackCollection }
           : normalized;
@@ -923,3 +925,5 @@ export function createWatchlistService({
     removeFromLater
   });
 }
+
+[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]
