@@ -369,27 +369,41 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
   }
 
   function explicitCatalog(card, event) {
+    // Lampa's `full` event exposes the Activity object directly as
+    // event.object. Some wrappers add an extra `.activity` property, so
+    // support both shapes instead of assuming the nested form.
     const activity = event?.object?.activity || {};
+    const activityObject = event?.object || {};
+    const media = event?.data?.movie || {};
     const hints = [
       card?.lampa_sync_catalog, card?.catalog, card?.category,
-      event?.data?.catalog, activity.catalog, activity.params?.catalog,
-      activity.params?.category, activity.method, activity.component
+      event?.data?.catalog, event?.data?.media_type, event?.data?.type,
+      media.catalog, media.category, media.media_type, media.type,
+      activity.catalog, activity.params?.catalog, activity.params?.category,
+      activity.method, activity.media_type, activity.type, activity.component,
+      activityObject.method, activityObject.media_type, activityObject.type, activityObject.component
     ].map((value) => String(value || '').toLowerCase());
 
     if (hints.some((value) => value === 'anime' || value.includes('anime'))) return 'anime';
     if (String(card?.type || '').toLowerCase() === 'anime') return 'anime';
     const ids = card?.ids || {};
     if (ids.mal || ids.anidb || ids.anilist || ids.kitsu || ids.animeplanet || ids.anisearch) return 'anime';
-    if (hints.some((value) => value === 'movies' || value === 'movie')) return 'movies';
-    if (hints.some((value) => value === 'shows' || value === 'tv' || value === 'series')) return 'shows';
+    if (hints.some((value) => ['movies', 'movie', 'film', 'films'].includes(value))) return 'movies';
+    if (hints.some((value) => ['shows', 'show', 'tv', 'series', 'tvshow', 'tvshows'].includes(value))) return 'shows';
+    if (media.first_air_date && !media.release_date) return 'shows';
+    if (media.release_date && !media.first_air_date) return 'movies';
     return '';
   }
 
   function rememberContext(card, event) {
     if (!card || typeof card !== 'object') return;
     const catalog = explicitCatalog(card, event);
-    const source = card.source || card._source || event?.data?.source || event?.object?.activity?.source || 'lampa';
-    const mediaFormat = card.media_type || card.type || 'unknown';
+    const activity = event?.object?.activity || {};
+    const activityObject = event?.object || {};
+    const media = event?.data?.movie || {};
+    const source = card.source || card._source || event?.data?.source || media.source || activity.source || activityObject.source || 'lampa';
+    const mediaFormat = card.media_type || card.type || activity.method || activityObject.method || media.media_type || media.type ||
+      (media.first_air_date && !media.release_date ? 'tv' : media.release_date ? 'movie' : 'unknown');
     // Keep source/format metadata even when the catalog itself is unknown.
     // normalizeLampaCard uses a TMDB/IMDb/TVDB source plus the Lampa ID to
     // reconstruct external IDs; without this, the card becomes unresolved
