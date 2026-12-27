@@ -52,7 +52,7 @@ jobs:
             exit 0
           fi
 
-          if [[ -z "$changed_files" ]] || printf '%s\\n' "$changed_files" | grep -qvE '(^|/)[^/]+\\.md$'; then
+          if [[ -z "$changed_files" ]] || printf '%s\n' "$changed_files" | grep -qvE '(^|/)[^/]+\.md$'; then
             echo "analyze=true" >> "$GITHUB_OUTPUT"
             echo "Non-documentation changes detected; running CodeQL."
           else
