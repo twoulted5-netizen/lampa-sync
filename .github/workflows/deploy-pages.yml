@@ -52,11 +52,22 @@ jobs:
           node --version
           npm --version
 
+      - name: Enforce stable production version
+        working-directory: production
+        run: |
+          set -euo pipefail
+          production_version="$(node -p "require('./package.json').version")"
+          if ! [[ "${production_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Production version must be stable (X.Y.Z), got ${production_version}" >&2
+            exit 1
+          fi
+
       - name: Install production dependencies and verify
         working-directory: production
         run: |
           npm ci
           npm run check
+          grep -Fq "@version ${production_version}" dist/Lampa-Sync.js
 
       - name: Download verified test-channel artifact
         if: ${{ github.event_name == 'workflow_run' }}
