@@ -54,7 +54,7 @@ jobs:
 
           if [[ -z "$changed_files" ]]; then
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
-          elif printf '%s\\n' "$changed_files" | grep -qvE '(^|/)[^/]+\\.md$'; then
+          elif printf '%s\n' "$changed_files" | grep -qvE '(^|/)[^/]+\.md$'; then
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
           else
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
@@ -77,7 +77,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           changed_files="$(git diff --name-only "origin/$BASE_REF...HEAD")"
-          if printf '%s\\n' "$changed_files" | grep -Eq '^(src/|scripts/|dist/|package\\.json$|package-lock\\.json$)'; then
+          if printf '%s\n' "$changed_files" | grep -Eq '^(src/|scripts/|dist/|package\.json$|package-lock\.json$)'; then
             node scripts/check-version-bump.mjs "origin/$BASE_REF"
           else
             echo "No plugin source or release files changed; version bump is not required."
