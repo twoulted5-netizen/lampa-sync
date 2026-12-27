@@ -13,6 +13,7 @@ const TEXT = {
     removeDescription: 'This permanently removes the title from your Simkl library, including watch history, ratings, memos, and lists. The linked Lampa Later card will also be removed.',
     cancel: 'Cancel', confirm: 'Remove', changed: 'Simkl status updated: ',
     laterAdded: 'Added to Lampa Watch Later.', laterRemoved: 'Removed from Lampa Watch Later.',
+    laterSyncFailed: 'Simkl was updated, but Lampa Watch Later sync failed: ',
     updateFailed: 'Could not update Simkl status: ', readFailed: 'Could not read Simkl status: ',
     removeFailed: 'Could not remove item from Simkl: '
   },
@@ -27,6 +28,7 @@ const TEXT = {
     removeDescription: 'Запись будет полностью удалена из библиотеки Simkl, включая историю просмотров, оценки, заметки и списки. Связанная карточка также будет удалена из Lampa Later.',
     cancel: 'Отмена', confirm: 'Удалить', changed: 'Статус Simkl изменён: ',
     laterAdded: 'Добавлено в Lampa Watch Later.', laterRemoved: 'Удалено из Lampa Watch Later.',
+    laterSyncFailed: 'Статус Simkl изменён, но синхронизация Lampa Watch Later не удалась: ',
     updateFailed: 'Не удалось изменить статус Simkl: ', readFailed: 'Не удалось прочитать статус Simkl: ',
     removeFailed: 'Не удалось удалить запись из Simkl: '
   }
@@ -416,6 +418,7 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
             render(button, result.status || status, 'ready');
             let message = tr('changed') + label(status) + '.';
             if (result.local?.changed) message += ' ' + (status === 'plantowatch' ? tr('laterAdded') : tr('laterRemoved'));
+            else if (result.local?.error) message += ' ' + tr('laterSyncFailed') + result.local.error;
             notify(message);
           } catch (error) {
             render(button, current, 'error');
@@ -578,3 +581,5 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
 
   return Object.freeze({ id: 'watchlist-ui', start, stop, rememberCatalogResults });
 }
+
+[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]

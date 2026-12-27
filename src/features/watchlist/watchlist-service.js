@@ -681,14 +681,32 @@ export function createWatchlistService({
       error.code = 'PROVIDER_STATUS_NOT_CONFIRMED';
       throw error;
     }
-    const local = await updateLater(refreshed, status);
+    // Simkl is authoritative. Publish the confirmed provider status before
+    // attempting the secondary Lampa Watch Later reconciliation so a local
+    // Favorites failure cannot leave the status button in its error state.
+    emitStatusChange(card, status, refreshed);
+
+    let local;
+    try {
+      local = await updateLater(refreshed, status);
+    } catch (error) {
+      local = { changed: false, error: String(error?.message || 'unknown').slice(0, 180) };
+      log('warn', 'status_local_reconciliation_failed', {
+        collection: target.collection,
+        status,
+        simklId: canonicalSimklId(refreshed.item.ids) || null,
+        code: error?.code || '',
+        message: local.error
+      });
+    }
+
     log('info', 'status_changed', {
       collection: target.collection,
       status,
       simklId: canonicalSimklId(refreshed.item.ids) || null,
-      laterChanged: local.changed
+      laterChanged: local.changed,
+      laterSyncFailed: Boolean(local.error)
     });
-    emitStatusChange(card, status, refreshed);
     return { ...refreshed, response, local };
   }
 
@@ -890,3 +908,5 @@ export function createWatchlistService({
     removeFromLater
   });
 }
+
+[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]

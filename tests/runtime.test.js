@@ -1580,6 +1580,49 @@ test('Watchlist updates Simkl and adds/removes the same card in Lampa Watch Late
   service.stop();
 });
 
+test('Confirmed Simkl status refreshes the UI even when Lampa Watch Later reconciliation fails', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const cardContext = createCardContextAdapter();
+  const card = { id: 8, source: 'tmdb', media_type: 'movie', title: 'Local failure', year: 2021, ids: { tmdb: 808 } };
+  cardContext.remember(card, { catalog: 'movies', source: 'tmdb' });
+  let remoteStatus = null;
+  const changes = [];
+  const service = createWatchlistService({
+    provider: {
+      getAccountId: () => '101',
+      async request(method, path, body) {
+        assert.equal(method, 'POST');
+        assert.equal(path, '/sync/add-to-list');
+        remoteStatus = body.movies[0].to;
+        return { added: { movies: [{}] } };
+      }
+    },
+    library: {
+      getAccountId: () => '101',
+      async getCollections(collections) {
+        return { movies: collections.includes('movies') && remoteStatus
+          ? [{ status: remoteStatus, movie: { title: 'Local failure', year: 2021, ids: { simkl: 888, tmdb: 808 } } }]
+          : [], shows: [], anime: [] };
+      },
+      getCachedCollections: () => ({ movies: [], shows: [], anime: [] }),
+      invalidate() {}
+    },
+    storage: createStorageAdapter(fakeStorage({})),
+    favorites: { get: () => [], add() { throw new Error('Lampa Favorites write failed'); }, remove() {}, on: () => () => {} },
+    cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+  service.onStatusChange((change) => changes.push(change));
+
+  const result = await service.setStatus(card, 'plantowatch');
+  assert.equal(remoteStatus, 'plantowatch');
+  assert.equal(result.status, 'plantowatch');
+  assert.equal(result.local.changed, false);
+  assert.match(result.local.error, /Favorites write failed/);
+  assert.deepEqual(changes.map((change) => change.status), ['plantowatch']);
+});
+
 test('Plugin-owned status reconciliation bypasses the manual Later removal interceptor', async () => {
   const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
   const { createFavoritesAdapter } = await import('../src/lampa/favorites-adapter.js');
@@ -1821,6 +1864,9 @@ test('An open Lampa card refreshes its Simkl status icon after a Watch Later sta
   const favorites = { get: () => [], on: () => () => {} };
   const root = {
     jQuery: (value) => {
+      if (value === '.full-start-new__buttons .lampa-sync-watchlist-button') {
+        return renderedButton || { length: 0 };
+      }
       if (typeof value === 'string' && value.includes('lampa-sync-watchlist-button')) {
         return createButton();
       }
@@ -1848,8 +1894,9 @@ test('An open Lampa card refreshes its Simkl status icon after a Watch Later sta
 
   // This is the event emitted after the native Lampa Later action has been
   // confirmed by Simkl. The detail view remains open throughout.
-  // Lampa may re-render the action strip while keeping the same detail card
-  // open. The updater must locate the newly attached button, not a stale node.
+  // Lampa may replace the complete action strip while keeping the same detail
+  // card open. The event.body and its old button are now stale; a fresh document
+  // query must locate the current button.
   renderedButton = createButton();
   const currentButton = renderedButton;
   currentStatus = 'plantowatch';
@@ -3805,3 +3852,5 @@ test('Later entry refresh is retained when playback is active and runs after pla
   assert.equal(libraryCalls[0].options.refreshActivities, true);
   feature.stop();
 });
+
+[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]
