@@ -40,14 +40,10 @@ jobs:
           node --version
           npm --version
 
-      - name: Install locked dependencies
+      - name: Verify package manifests and install locked dependencies
         run: |
-          node -e "const fs=require('node:fs'); const p=JSON.parse(fs.readFileSync('package.json','utf8')); const l=JSON.parse(fs.readFileSync('package-lock.json','utf8')); console.log({package:p.name,version:p.version,lockfileVersion:l.lockfileVersion,lockName:l.name,lockVersion:l.version,rootPackage:l.packages?.['']})"
-          npm ci --verbose || {
-            log="$(ls -t "$HOME"/.npm/_logs/*debug-0.log | head -n 1)"
-            grep -Ei 'loadVirtual|lockfile|package-lock|error|verbose cwd|verbose argv|verbose title' "$log" | tail -n 80
-            exit 1
-          }
+          node -e "for (const f of ['package.json','package-lock.json']) JSON.parse(require('node:fs').readFileSync(f,'utf8'));"
+          npm ci
 
       - name: Validate release version on pull requests
         if: github.event_name == 'pull_request'
