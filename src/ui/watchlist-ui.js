@@ -1,4 +1,3 @@
-
 import { SIMKL_STATUS_ICONS as ICONS, simklStatusSvg } from './status-icons.js';
 
 const TEXT = {
@@ -302,6 +301,34 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
     });
   }
 
+  function collectionForTarget(target, card) {
+    if (target?.collection && provider.capabilities.statuses?.[target.collection]) {
+      return target.collection;
+    }
+
+    const context = cardContext.resolve(card);
+    const catalogs = [
+      target?.normalized?.catalog,
+      target?.context?.catalog,
+      context?.catalog,
+      card?.lampa_sync_catalog,
+      card?.catalog,
+      card?.category
+    ].map((value) => String(value || '').toLowerCase());
+
+    for (const catalog of catalogs) {
+      if (catalog === 'anime' || catalog.includes('anime')) return 'anime';
+      if (catalog === 'movie' || catalog === 'movies' || catalog === 'film' || catalog === 'films') return 'movies';
+      if (catalog === 'tv' || catalog === 'show' || catalog === 'shows' || catalog === 'series') return 'shows';
+    }
+
+    const format = String(target?.normalized?.mediaFormat || card?.media_type || card?.type || '').toLowerCase();
+    if (['movie', 'movies', 'film', 'films'].includes(format)) return 'movies';
+    if (['tv', 'show', 'shows', 'series', 'tvshow', 'tvshows'].includes(format)) return 'shows';
+    if (format === 'anime') return 'anime';
+    return null;
+  }
+
   function label(status) {
     return ({
       watching: tr('watching'),
@@ -411,7 +438,17 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
 
       const current = target.status || null;
       render(button, current, 'ready');
-      const allowed = provider.capabilities.statuses?.[target.collection] || [];
+      const collection = collectionForTarget(target, card);
+      const allowed = provider.capabilities.statuses?.[collection] || [];
+      if (!allowed.length) {
+        render(button, null, 'unknown');
+        notify(tr('unknown'));
+        log('warn', 'status_menu_collection_unresolved', {
+          collection: target.collection || null,
+          mediaFormat: target.normalized?.mediaFormat || card?.media_type || card?.type || null
+        });
+        return;
+      }
       const items = STATUS_ORDER.filter((status) => allowed.includes(status)).map((status) => ({
         template: 'selectbox_icon',
         icon: simklStatusSvg(status),
@@ -593,3 +630,5 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
 
   return Object.freeze({ id: 'watchlist-ui', start, stop, rememberCatalogResults });
 }
+
+[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]
