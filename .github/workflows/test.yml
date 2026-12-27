@@ -30,23 +30,18 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22.23.2
+
       - name: Check Node and npm
         run: |
           node --version
           npm --version
 
-      - name: Diagnose and install locked dependencies
-        run: |
-          pwd
-          printf '%s\\n' '--- workspace files ---'
-          ls -la
-          printf '%s\\n' '--- tracked lockfile ---'
-          git ls-files --stage package-lock.json
-          printf '%s\\n' '--- lockfile filesystem check ---'
-          node -e "const fs=require('node:fs'); console.log({exists:fs.existsSync('package-lock.json'),cwd:process.cwd(),size:fs.existsSync('package-lock.json')?fs.statSync('package-lock.json').size:null})"
-          printf '%s\\n' '--- npm lock configuration ---'
-          npm config get package-lock
-          npm ci --package-lock=true
+      - name: Install locked dependencies
+        run: npm ci
 
       - name: Validate release version on pull requests
         if: github.event_name == 'pull_request'
