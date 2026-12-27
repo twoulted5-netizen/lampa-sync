@@ -476,7 +476,8 @@ export function createScrobblingFeature({
         return false;
       }
       const result = await provider.request('POST', '/sync/add-to-list', {
-        shows: [{ ids: show.ids, to: 'watching' }]
+        to: 'watching',
+        shows: [{ ids: show.ids }]
       }, { deduplicate: false });
       library?.invalidate?.();
       log('info', 'auto_add_show_added', { sessionId: session.id, added: Boolean(result?.added?.shows) });

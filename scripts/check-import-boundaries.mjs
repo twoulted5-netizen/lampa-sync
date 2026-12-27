@@ -12,7 +12,6 @@ const LAYERS = new Map([
   ['lampa', 'lampa'],
   ['ui', 'ui'],
   ['infrastructure', 'infrastructure'],
-  ['shared', 'shared'],
   ['index.js', 'runtime'],
   ['version.js', 'shared']
 ]);

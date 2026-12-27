@@ -1,7 +1,10 @@
-import { resolveMediaIdentity } from '../shared/media-identity-resolver.js';
-
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function normalizeTitle(value) {
+  return String(value || '').normalize('NFKC').toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
 function yearOf(value) {
@@ -10,47 +13,35 @@ function yearOf(value) {
   return Number.isInteger(year) && year > 1800 ? year : null;
 }
 
-function runtimeOf(value) {
-  const runtime = Number.parseFloat(value?.runtime || value?.duration || '');
-  return Number.isFinite(runtime) && runtime > 0 ? runtime : null;
+function titleAliases(value) {
+  return [value?.title, value?.name, value?.original_title, value?.original_name]
+    .map(normalizeTitle).filter(Boolean);
 }
 
-function simklMedia(entry) {
-  return entry?.movie || entry?.show || entry?.anime || null;
+function titleYearMatch(expected, actual) {
+  const expectedTitles = titleAliases(expected);
+  const actualTitles = titleAliases(actual);
+  if (!expectedTitles.some((title) => actualTitles.includes(title))) return false;
+  const expectedYear = yearOf(expected);
+  const actualYear = yearOf(actual);
+  return !(expectedYear && actualYear && expectedYear !== actualYear);
 }
 
-function simklIdentity(media, collection, format) {
-  const ids = media?.ids || {};
-  return {
-    provider: { id: null, collection },
-    externalIds: Object.fromEntries(Object.entries(ids)
-      .filter(([namespace, value]) => namespace !== 'simkl' && namespace !== 'simkl_id' && value !== null && typeof value !== 'undefined' && value !== '')
-      .map(([namespace, value]) => [namespace.toLowerCase(), String(value)])),
-    title: media?.title || media?.name || '',
-    originalTitle: media?.original_title || media?.original_name || '',
-    year: yearOf(media),
-    runtime: runtimeOf(media),
-    mediaFormat: format || (collection === 'movies' ? 'movie' : 'tv')
+function externalIdMatches(ids, card) {
+  if (!isObject(ids) || !isObject(card)) return false;
+  const expected = {
+    imdb: ids.imdb || ids.imdb_id,
+    tvdb: ids.tvdb || ids.tvdb_id
   };
-}
-
-function tmdbIdentity(card, collection, format) {
-  return {
-    provider: { id: null, collection },
-    externalIds: {
-      tmdb: card?.id === null || typeof card?.id === 'undefined' ? null : String(card.id),
-      imdb: card?.imdb_id || card?.external_ids?.imdb_id || card?.ids?.imdb || null,
-      tvdb: card?.tvdb_id || card?.external_ids?.tvdb_id || card?.ids?.tvdb || null
-    },
-    title: card?.title || card?.name || '',
-    originalTitle: card?.original_title || card?.original_name || '',
-    year: yearOf(card),
-    runtime: runtimeOf(card),
-    mediaFormat: format || (collection === 'movies' ? 'movie' : 'tv')
+  const actual = {
+    imdb: card.imdb_id || card.external_ids?.imdb_id || card.ids?.imdb,
+    tvdb: card.tvdb_id || card.external_ids?.tvdb_id || card.ids?.tvdb
   };
+  return ['imdb', 'tvdb'].some((key) => expected[key] && actual[key] &&
+    String(expected[key]).toLowerCase() === String(actual[key]).toLowerCase());
 }
 
-export function createLampaMediaResolver({ Lampa, cardContext, logger = null, enrichIdentityCandidates = null } = {}) {
+export function createLampaMediaResolver({ Lampa, cardContext, logger = null } = {}) {
   if (!cardContext?.remember) throw new TypeError('Lampa card context adapter is required');
   const tmdb = Lampa?.Api?.sources?.tmdb || null;
 
@@ -77,12 +68,16 @@ export function createLampaMediaResolver({ Lampa, cardContext, logger = null, en
     return animeType === 'movie' ? 'movie' : 'tv';
   }
 
+  function expectedMethods(collection, format) {
+    if (collection === 'anime') return [format];
+    return [format];
+  }
+
   function withSimklIdentity(card, media, collection, format) {
     const resolved = {
       ...card,
       title: card.title || card.name || media.title || media.name || '',
       year: yearOf(card) || yearOf(media) || undefined,
-      runtime: runtimeOf(card) || runtimeOf(media) || undefined,
       media_type: format,
       lampa_sync_catalog: collection,
       ids: { ...(card.ids || {}), ...(media.ids || {}), tmdb: card.id }
@@ -95,117 +90,71 @@ export function createLampaMediaResolver({ Lampa, cardContext, logger = null, en
     return resolved;
   }
 
-  async function enrichCardIdentity(card, collection) {
-    if (!isObject(card) || !['movies', 'shows', 'anime'].includes(collection)) return card;
-    const cardContextFormat = cardContext.resolve?.(card)?.mediaFormat || '';
-    const format = collection === 'movies' ||
-      (collection === 'anime' && String(card.media_type || card.type || cardContextFormat).toLowerCase() === 'movie')
-      ? 'movie' : 'tv';
-    if (format !== 'movie' || runtimeOf(card)) return card;
-    const tmdbId = card.ids?.tmdb || (String(card.source || card._source || '').toLowerCase() === 'tmdb' ? card.id : null);
-    if (tmdbId === null || typeof tmdbId === 'undefined' || tmdbId === '') return card;
+  function validateCandidate(card, media) {
+    if (!card?.id) return { valid: false, reason: 'missing-tmdb-id' };
+    const externalMatch = externalIdMatches(media.ids || {}, card);
+    const titleMatch = titleYearMatch(media, card);
+    const expectedTitles = titleAliases(media);
+    const actualTitles = titleAliases(card);
+    const expectedYear = yearOf(media);
+    const actualYear = yearOf(card);
+    const titleContradiction = expectedTitles.length > 0 && actualTitles.length > 0 &&
+      !expectedTitles.some((title) => actualTitles.includes(title));
+    const yearContradiction = Boolean(expectedYear && actualYear && expectedYear !== actualYear);
 
-    const detail = await request('movie/' + encodeURIComponent(String(tmdbId)));
-    const targetIdentity = {
-      provider: { id: null, collection },
-      externalIds: {
-        ...(card.ids || {}),
-        tmdb: String(tmdbId)
-      },
-      title: card.title || card.name || '',
-      year: yearOf(card),
-      mediaFormat: format
-    };
-    const match = resolveMediaIdentity(targetIdentity, [tmdbIdentity(detail, collection, format)]);
-    const runtime = runtimeOf(detail);
-    if (match.state !== 'resolved' || !runtime) return card;
-
-    const enriched = { ...card, runtime };
-    cardContext.remember(enriched, {
-      catalog: collection,
-      source: card.source || card._source || 'tmdb',
-      mediaFormat: format
-    });
-    return enriched;
-  }
-
-  function candidateResult(card, method, media, collection, format) {
-    if (!card?.id) return { state: 'mismatch', method, reason: 'missing-tmdb-id' };
-    const identity = tmdbIdentity(card, collection, format);
-    const match = resolveMediaIdentity(simklIdentity(media, collection, format), [identity]);
-    if (match.state !== 'resolved') {
-      return { state: 'mismatch', method, reason: match.method, card, identity };
+    // External IDs are references, not unique identities: Simkl can associate
+    // the same TMDB/IMDb ID with distinct cuts or related titles. An ID match
+    // must never override contradictory title/year metadata.
+    if (titleContradiction || yearContradiction) {
+      return { valid: false, reason: titleContradiction ? 'title-mismatch' : 'year-mismatch', externalMatch };
     }
-    return {
-      state: 'resolved',
-      method,
-      card: withSimklIdentity(card, media, collection, format),
-      identity,
-      matchMethod: match.method
-    };
-  }
-
-  function selectCandidates(results, media, collection, format) {
-    const valid = results.filter((result) => result?.state === 'resolved');
-    const identities = valid.map((result) => result.identity);
-    const match = resolveMediaIdentity(simklIdentity(media, collection, format), identities);
-    if (match.state === 'resolved') {
-      const selected = valid.find((result) => result.identity === match.candidate);
-      return selected.card;
-    }
-    const error = new Error(match.state === 'ambiguous'
-      ? 'TMDB returned multiple cards for the same external identity'
-      : 'TMDB could not confirm the Simkl identity');
-    error.code = match.state === 'ambiguous' ? 'AMBIGUOUS_TMDB_MATCH' : 'TMDB_IDENTITY_NOT_FOUND';
-    error.details = { method: match.method, candidateCount: identities.length, collection, format };
-    throw error;
+    return externalMatch || titleMatch
+      ? { valid: true, externalMatch, titleMatch }
+      : { valid: false, reason: 'identity-mismatch' };
   }
 
   async function loadCandidate(id, method, media, collection, format) {
     const card = await request(method + '/' + encodeURIComponent(String(id)));
-    return candidateResult(card, method, media, collection, format);
+    const validation = validateCandidate(card, media);
+    if (!validation.valid) return { state: 'mismatch', method, card };
+    return {
+      state: 'resolved',
+      method,
+      card: withSimklIdentity(card, media, collection, method),
+      externalMatch: validation.externalMatch,
+      titleMatch: validation.titleMatch
+    };
   }
 
-  async function resolve(entry, collection, { candidates = [] } = {}) {
+  function selectCandidates(results) {
+    const matches = results.filter((result) => result?.state === 'resolved');
+    const externalMatches = matches.filter((result) => result.externalMatch);
+    if (externalMatches.length === 1) return externalMatches[0].card;
+    if (externalMatches.length > 1) {
+      const error = new Error('TMDB external identifier matched multiple cards');
+      error.code = 'AMBIGUOUS_TMDB_MATCH';
+      throw error;
+    }
+    if (matches.length === 1) return matches[0].card;
+    if (matches.length > 1) {
+      const error = new Error('TMDB returned multiple title/year matches');
+      error.code = 'AMBIGUOUS_TMDB_MATCH';
+      throw error;
+    }
+    const error = new Error('TMDB could not confirm the Simkl identity');
+    error.code = 'TMDB_IDENTITY_NOT_FOUND';
+    throw error;
+  }
+
+  async function resolve(entry, collection) {
     if (!isObject(entry) || !['movies', 'shows', 'anime'].includes(collection)) {
       throw new TypeError('A Simkl entry and collection are required');
     }
-    let resolvedEntry = entry;
-    let media = simklMedia(resolvedEntry);
+    const media = entry.movie || entry.show || entry.anime;
     if (!isObject(media)) throw new Error('Simkl media data is missing');
-    const format = mediaFormat(collection, resolvedEntry);
-    let identity = simklIdentity(media, collection, format);
-    if (Array.isArray(candidates) && candidates.length > 1) {
-      let peerIdentities = candidates
-        .map((candidate) => simklMedia(candidate))
-        .filter(Boolean)
-        .map((peer) => simklIdentity(peer, collection, format));
-      let peerMatch = resolveMediaIdentity(identity, peerIdentities);
-      if (peerMatch.state === 'ambiguous' && typeof enrichIdentityCandidates === 'function') {
-        const enriched = await enrichIdentityCandidates(collection, candidates, identity);
-        const simklId = String(media.ids?.simkl ?? media.ids?.simkl_id ?? '');
-        candidates = enriched;
-        resolvedEntry = candidates.find((candidate) => {
-          const peer = simklMedia(candidate);
-          return String(peer?.ids?.simkl ?? peer?.ids?.simkl_id ?? '') === simklId;
-        }) || entry;
-        media = simklMedia(resolvedEntry);
-        identity = simklIdentity(media, collection, format);
-        peerIdentities = candidates
-          .map((candidate) => simklMedia(candidate))
-          .filter(Boolean)
-          .map((peer) => simklIdentity(peer, collection, format));
-        peerMatch = resolveMediaIdentity(identity, peerIdentities);
-      }
-      if (peerMatch.state === 'ambiguous') {
-        const error = new Error('Multiple Simkl records share this external identity and cannot be distinguished safely');
-        error.code = 'AMBIGUOUS_SIMKL_IDENTITY';
-        error.details = { collection, method: peerMatch.method, candidates: peerMatch.candidates.length };
-        throw error;
-      }
-    }
     const ids = media.ids || {};
-    const methods = [format];
+    const format = mediaFormat(collection, entry);
+    const methods = expectedMethods(collection, format);
     const tmdbId = ids.tmdb || ids.tmdb_id;
     const externalId = ids.imdb || ids.imdb_id || ids.tvdb || ids.tvdb_id;
     const externalSource = ids.imdb || ids.imdb_id ? 'imdb_id' : 'tvdb_id';
@@ -215,9 +164,9 @@ export function createLampaMediaResolver({ Lampa, cardContext, logger = null, en
         loadCandidate(tmdbId, method, media, collection, format)
           .catch((error) => ({ state: 'error', error, method }))));
       try {
-        return selectCandidates(results, media, collection, format);
+        return selectCandidates(results);
       } catch (error) {
-        if (!externalId || error.code === 'AMBIGUOUS_TMDB_MATCH') throw error;
+        if (!externalId) throw error;
         log('warn', 'tmdb_id_identity_mismatch', {
           collection,
           simklId: ids.simkl || ids.simkl_id || null,
@@ -245,7 +194,7 @@ export function createLampaMediaResolver({ Lampa, cardContext, logger = null, en
       const results = await Promise.all(candidates.map(({ id, method }) =>
         loadCandidate(id, method, media, collection, format)
           .catch((error) => ({ state: 'error', error, method }))));
-      return selectCandidates(results, media, collection, format);
+      return selectCandidates(results);
     }
 
     throw new Error('Simkl item has no usable TMDB, IMDb or TVDB identifier');
@@ -255,5 +204,5 @@ export function createLampaMediaResolver({ Lampa, cardContext, logger = null, en
     logger?.[level]?.('media_resolver.' + event, details);
   }
 
-  return Object.freeze({ resolve, enrichCardIdentity });
+  return Object.freeze({ resolve });
 }
