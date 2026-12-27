@@ -35,8 +35,15 @@ jobs:
           node --version
           npm --version
 
-      - name: Install locked dependencies
-        run: npm ci
+      - name: Diagnose and install locked dependencies
+        run: |
+          pwd
+          ls -la
+          git ls-files --stage package-lock.json
+          test -f package-lock.json && head -n 8 package-lock.json || true
+          npm config get package-lock
+          env | grep -i '^npm_config_' || true
+          npm ci --package-lock=true
 
       - name: Validate release version on pull requests
         if: github.event_name == 'pull_request'
