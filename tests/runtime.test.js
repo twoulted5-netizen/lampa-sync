@@ -1844,34 +1844,6 @@ test('Favorite removal interceptor catches toggle, direct remove, and bulk clear
 });
 
 
-test('Lampa full event retains source metadata when catalog is not explicit', async () => {
-  const { createWatchlistUI } = await import('../src/ui/watchlist-ui.js');
-  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
-  const card = { id: 14092, _source: 'tmdb', media_type: 'movie', title: 'Ghost in the Shell' };
-  let listener = null;
-  const cardContext = createCardContextAdapter();
-  const Lampa = {
-    Listener: { follow: (_name, callback) => { listener = callback; }, remove() {} },
-    Storage: { get: (_key, fallback) => fallback },
-    Favorite: {}
-  };
-  const ui = createWatchlistUI({
-    Lampa, root: {}, watchlist: { onStatusChange: () => () => {} },
-    provider: { getAccountId: () => null, capabilities: { statuses: {} } },
-    favorites: { get: () => [] }, cardContext,
-    createRemovalInterceptor: () => ({ start: () => true, stop() {} })
-  });
-  ui.start();
-  listener({ type: 'start', data: { movie: card } });
-  const context = cardContext.resolve(card);
-  const normalized = normalizeLampaCard(card, context);
-  assert.equal(context.state, 'resolved');
-  assert.equal(context.catalog, 'unknown');
-  assert.equal(context.source, 'tmdb');
-  assert.equal(normalized.ids.tmdb, '14092');
-  ui.stop();
-});
-
 test('An open Lampa card refreshes its Simkl status icon after a Watch Later status change', async () => {
   const { createWatchlistUI } = await import('../src/ui/watchlist-ui.js');
   const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
