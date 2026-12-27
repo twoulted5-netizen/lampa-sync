@@ -30,13 +30,20 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22.23.2
+
       - name: Check Node and npm
         run: |
           node --version
           npm --version
 
-      - name: Install locked dependencies
-        run: npm ci
+      - name: Verify package manifests and install locked dependencies
+        run: |
+          node -e "for (const f of ['package.json','package-lock.json']) JSON.parse(require('node:fs').readFileSync(f,'utf8'));"
+          npm ci
 
       - name: Validate release version on pull requests
         if: github.event_name == 'pull_request'

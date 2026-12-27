@@ -1,7 +1,7 @@
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.5
+ * @version 0.1.6
  */
 (() => {
   // src/runtime/logger.js
@@ -256,7 +256,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.5",
+    version: "0.1.6",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -997,8 +997,7 @@
   function createFavoritesAdapter(Lampa) {
     const favorite = Lampa == null ? void 0 : Lampa.Favorite;
     function requireMethod(name) {
-      if (!favorite || typeof favorite[name] !== "function") {
-        throw new Error("Lampa Favorite." + name + " is unavailable");
+      if (!favorite || typeof favorite[name] !== "function") {        throw new Error("Lampa Favorite." + name + " is unavailable");
       }
       return favorite[name].bind(favorite);
     }
@@ -1997,8 +1996,7 @@
       const value = parseInteger(setting("lampa_sync_scrobble_completion_percent", 80));
       return value !== null && value >= 50 && value <= 100 ? value : 80;
     }
-    function autoAddEnabled() {
-      const value = setting("lampa_sync_auto_add_show_watching", true);
+    function autoAddEnabled() {      const value = setting("lampa_sync_auto_add_show_watching", true);
       return value !== false && value !== "false";
     }
     function log(level, event, details = {}) {
@@ -2997,8 +2995,7 @@
           state: "ambiguous",
           reason: identityConflicts.length ? "external_identity_conflict" : "multiple_provider_records",
           candidates: matches.concat(ambiguous, identityConflicts),
-          normalized,
-          context
+          normalized,          context
         };
       }
       if (!hint) {
@@ -3997,8 +3994,7 @@
       if (started) return;
       started = true;
       unsubscribePlayback = playback.onEvent(onPlaybackEvent);
-      unsubscribeActivity = ((_a = activity == null ? void 0 : activity.onChange) == null ? void 0 : _a.call(activity, (change) => {
-        laterViewActive = (change == null ? void 0 : change.watchLaterActive) === true;
+      unsubscribeActivity = ((_a = activity == null ? void 0 : activity.onChange) == null ? void 0 : _a.call(activity, (change) => {        laterViewActive = (change == null ? void 0 : change.watchLaterActive) === true;
         scheduleLaterRefresh();
         if (!laterViewActive) return;
         log("info", "later_view_opened", { refreshActivities: true, initial: change.initial === true });
@@ -4382,23 +4378,25 @@
       });
     }
     function collectionForTarget(target, card) {
-      const statuses = provider.capabilities && provider.capabilities.statuses;
-      if (target && target.collection && statuses && statuses[target.collection]) return target.collection;
+      var _a2, _b, _c, _d;
+      if ((target == null ? void 0 : target.collection) && ((_a2 = provider.capabilities.statuses) == null ? void 0 : _a2[target.collection])) {
+        return target.collection;
+      }
       const context = cardContext.resolve(card);
       const catalogs = [
-        target && target.normalized && target.normalized.catalog,
-        target && target.context && target.context.catalog,
-        context && context.catalog,
-        card && card.lampa_sync_catalog,
-        card && card.catalog,
-        card && card.category
+        (_b = target == null ? void 0 : target.normalized) == null ? void 0 : _b.catalog,
+        (_c = target == null ? void 0 : target.context) == null ? void 0 : _c.catalog,
+        context == null ? void 0 : context.catalog,
+        card == null ? void 0 : card.lampa_sync_catalog,
+        card == null ? void 0 : card.catalog,
+        card == null ? void 0 : card.category
       ].map((value) => String(value || "").toLowerCase());
       for (const catalog of catalogs) {
         if (catalog === "anime" || catalog.includes("anime")) return "anime";
-        if (["movie", "movies", "film", "films"].includes(catalog)) return "movies";
-        if (["tv", "show", "shows", "series"].includes(catalog)) return "shows";
+        if (catalog === "movie" || catalog === "movies" || catalog === "film" || catalog === "films") return "movies";
+        if (catalog === "tv" || catalog === "show" || catalog === "shows" || catalog === "series") return "shows";
       }
-      const format = String(target && target.normalized && target.normalized.mediaFormat || card && (card.media_type || card.type) || "").toLowerCase();
+      const format = String(((_d = target == null ? void 0 : target.normalized) == null ? void 0 : _d.mediaFormat) || (card == null ? void 0 : card.media_type) || (card == null ? void 0 : card.type) || "").toLowerCase();
       if (["movie", "movies", "film", "films"].includes(format)) return "movies";
       if (["tv", "show", "shows", "series", "tvshow", "tvshows"].includes(format)) return "shows";
       if (format === "anime") return "anime";
@@ -4466,15 +4464,13 @@
       return "";
     }
     function rememberContext(card, event) {
-      var _a2;
+      var _a2, _b, _c;
       if (!card || typeof card !== "object") return;
       const catalog = explicitCatalog(card, event);
-      if (!catalog) return;
-      cardContext.remember(card, {
-        catalog,
-        source: card.source || ((_a2 = event == null ? void 0 : event.data) == null ? void 0 : _a2.source) || "lampa",
-        mediaFormat: card.media_type || card.type || "unknown"
-      });
+      const source = card.source || card._source || ((_a2 = event == null ? void 0 : event.data) == null ? void 0 : _a2.source) || ((_c = (_b = event == null ? void 0 : event.object) == null ? void 0 : _b.activity) == null ? void 0 : _c.source) || "lampa";
+      const mediaFormat = card.media_type || card.type || "unknown";
+      if (!catalog && source === "lampa" && mediaFormat === "unknown") return;
+      cardContext.remember(card, { catalog: catalog || "unknown", source, mediaFormat });
     }
     async function refreshButton(card, button) {
       const activeRevision = (activeCardButton == null ? void 0 : activeCardButton.button) === button ? activeCardRevision : null;
@@ -4495,7 +4491,7 @@
       }
     }
     async function openMenu(card, button) {
-      var _a2;
+      var _a2, _b;
       if (!provider.getAccountId()) {
         notify(tr("disconnected"));
         render(button, null, "disconnected");
@@ -4523,7 +4519,7 @@
           notify(tr("unknown"));
           log("warn", "status_menu_collection_unresolved", {
             collection: target.collection || null,
-            mediaFormat: target.normalized && target.normalized.mediaFormat || card && (card.media_type || card.type) || null
+            mediaFormat: ((_b = target.normalized) == null ? void 0 : _b.mediaFormat) || (card == null ? void 0 : card.media_type) || (card == null ? void 0 : card.type) || null
           });
           return;
         }
@@ -4534,7 +4530,7 @@
           subtitle: current === status ? tr("current") : "",
           selected: current === status,
           onSelect: async () => {
-            var _a3, _b;
+            var _a3, _b2;
             if (current === status) return;
             render(button, null, "loading");
             try {
@@ -4542,7 +4538,7 @@
               render(button, result.status || status, "ready");
               let message = tr("changed") + label(status) + ".";
               if ((_a3 = result.local) == null ? void 0 : _a3.changed) message += " " + (status === "plantowatch" ? tr("laterAdded") : tr("laterRemoved"));
-              else if ((_b = result.local) == null ? void 0 : _b.error) message += " " + tr("laterSyncFailed") + result.local.error;
+              else if ((_b2 = result.local) == null ? void 0 : _b2.error) message += " " + tr("laterSyncFailed") + result.local.error;
               notify(message);
             } catch (error) {
               render(button, current, "error");
@@ -4997,8 +4993,7 @@
       });
     }
     function renderClientId(item) {
-      var _a, _b;
-      if (!$ || !(item == null ? void 0 : item.append)) return;
+      var _a, _b;      if (!$ || !(item == null ? void 0 : item.append)) return;
       clientIdValue = $('<div class="settings-param__value"></div>');
       clientIdValue.text(((_b = (_a = getRuntime()) == null ? void 0 : _a.getSettings()) == null ? void 0 : _b.clientId) || t("unset"));
       item.append(clientIdValue);

@@ -388,12 +388,14 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
   function rememberContext(card, event) {
     if (!card || typeof card !== 'object') return;
     const catalog = explicitCatalog(card, event);
-    if (!catalog) return;
-    cardContext.remember(card, {
-      catalog,
-      source: card.source || event?.data?.source || 'lampa',
-      mediaFormat: card.media_type || card.type || 'unknown'
-    });
+    const source = card.source || card._source || event?.data?.source || event?.object?.activity?.source || 'lampa';
+    const mediaFormat = card.media_type || card.type || 'unknown';
+    // Keep source/format metadata even when the catalog itself is unknown.
+    // normalizeLampaCard uses a TMDB/IMDb/TVDB source plus the Lampa ID to
+    // reconstruct external IDs; without this, the card becomes unresolved
+    // before the service can search all Simkl collections.
+    if (!catalog && source === 'lampa' && mediaFormat === 'unknown') return;
+    cardContext.remember(card, { catalog: catalog || 'unknown', source, mediaFormat });
   }
 
   async function refreshButton(card, button) {
