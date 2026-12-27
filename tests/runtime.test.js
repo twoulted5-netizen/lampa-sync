@@ -1759,29 +1759,31 @@ test('An open Lampa card refreshes its Simkl status icon after a Watch Later sta
   const cardContext = createCardContextAdapter();
   let fullListener = null;
   let statusListener = null;
-  let installedButton = null;
 
-  const button = {
-    length: 1,
-    attributes: {},
-    icon: '',
-    textValue: '',
-    attr(name, value) { this.attributes[name] = value; return this; },
-    find(selector) {
-      if (selector === 'svg') return { html: (value) => { this.icon = value; return this; } };
-      if (selector === 'span') return { text: (value) => { this.textValue = value; return this; } };
-      return { length: 0 };
-    },
-    on() { return this; }
-  };
+  function createButton() {
+    return {
+      length: 1,
+      attributes: {},
+      icon: '',
+      textValue: '',
+      attr(name, value) { this.attributes[name] = value; return this; },
+      find(selector) {
+        if (selector === 'svg') return { html: (value) => { this.icon = value; return this; } };
+        if (selector === 'span') return { text: (value) => { this.textValue = value; return this; } };
+        return { length: 0 };
+      },
+      on() { return this; }
+    };
+  }
+  let renderedButton = null;
   const actions = {
     length: 1,
     find(selector) {
-      if (selector === '.lampa-sync-watchlist-button') return installedButton || { length: 0 };
+      if (selector === '.lampa-sync-watchlist-button') return renderedButton || { length: 0 };
       if (selector === '.button--book') return { last: () => ({ length: 0 }) };
       return { length: 0 };
     },
-    append(value) { installedButton = value; return this; }
+    append(value) { renderedButton = value; return this; }
   };
   const activity = { render: () => ({ find: () => actions }) };
   const Lampa = {
@@ -1813,7 +1815,9 @@ test('An open Lampa card refreshes its Simkl status icon after a Watch Later sta
   const favorites = { get: () => [], on: () => () => {} };
   const root = {
     jQuery: (value) => {
-      if (typeof value === 'string' && value.includes('lampa-sync-watchlist-button')) return button;
+      if (typeof value === 'string' && value.includes('lampa-sync-watchlist-button')) {
+        return createButton();
+      }
       return { text() { return this; } };
     },
     console
@@ -1827,7 +1831,8 @@ test('An open Lampa card refreshes its Simkl status icon after a Watch Later sta
   fullListener({ type: 'start', data: { movie: card }, object: { activity: { catalog: 'movies' } } });
   fullListener({ type: 'complite', data: { movie: card }, object: { activity } });
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(button.attributes['data-lampa-sync-status'], 'dropped');
+  const originalButton = renderedButton;
+  assert.equal(originalButton.attributes['data-lampa-sync-status'], 'dropped');
 
   // A repeated completion event may start another initial status read. Keep
   // that response pending to prove it cannot overwrite a newer event.
@@ -1836,13 +1841,19 @@ test('An open Lampa card refreshes its Simkl status icon after a Watch Later sta
 
   // This is the event emitted after the native Lampa Later action has been
   // confirmed by Simkl. The detail view remains open throughout.
+  // Lampa may re-render the action strip while keeping the same detail card
+  // open. The updater must locate the newly attached button, not a stale node.
+  renderedButton = createButton();
+  const currentButton = renderedButton;
   currentStatus = 'plantowatch';
   statusListener({ card, status: 'plantowatch', collection: 'movies' });
-  assert.equal(button.attributes['data-lampa-sync-status'], 'plantowatch');
+  assert.equal(currentButton.attributes['data-lampa-sync-status'], 'plantowatch');
+  assert.equal(currentButton.textValue, 'Plan to Watch');
+  assert.notEqual(originalButton.attributes['data-lampa-sync-status'], 'plantowatch',
+    'the detached button mock must not be mistaken for the currently rendered button');
   resolveStaleRead({ state: 'resolved', collection: 'movies', status: 'dropped' });
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(button.attributes['data-lampa-sync-status'], 'plantowatch');
-  assert.equal(button.textValue, 'Plan to Watch');
+  assert.equal(currentButton.attributes['data-lampa-sync-status'], 'plantowatch');
 
   // An unrelated title must not change the currently open card's icon.
   statusListener({
@@ -1850,7 +1861,7 @@ test('An open Lampa card refreshes its Simkl status icon after a Watch Later sta
     status: 'completed',
     collection: 'movies'
   });
-  assert.equal(button.attributes['data-lampa-sync-status'], 'plantowatch');
+  assert.equal(currentButton.attributes['data-lampa-sync-status'], 'plantowatch');
 
   ui.stop();
   assert.equal(statusListener, null);

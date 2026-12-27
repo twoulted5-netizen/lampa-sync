@@ -115,10 +115,32 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
     return !leftSource || !rightSource || leftSource === rightSource;
   }
 
+  function getCurrentActiveButton() {
+    if (!activeCardButton) return null;
+    try {
+      const view = typeof activeCardButton.activity?.render === 'function'
+        ? activeCardButton.activity.render()
+        : null;
+      const actions = view?.find?.('.full-start-new__buttons');
+      const currentButton = actions?.find?.('.lampa-sync-watchlist-button');
+      if (currentButton?.length) {
+        activeCardButton.button = currentButton;
+        return currentButton;
+      }
+    } catch (error) {
+      log('debug', 'active_card_button_lookup_failed', {
+        message: String(error?.message || error).slice(0, 120)
+      });
+    }
+    return activeCardButton.button;
+  }
+
   function onStatusChanged(change) {
     if (!activeCardButton || !cardsMatch(activeCardButton.card, change?.card)) return;
+    const button = getCurrentActiveButton();
+    if (!button?.length) return;
     activeCardRevision += 1;
-    render(activeCardButton.button, change.status || null, 'ready');
+    render(button, change.status || null, 'ready');
     log('info', 'active_card_status_refreshed', {
       collection: change.collection || '',
       status: change.status || null
@@ -484,7 +506,7 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
       if (!actions.length) return;
       const existingButton = actions.find('.lampa-sync-watchlist-button');
       if (existingButton.length) {
-        activeCardButton = { card, button: existingButton };
+        activeCardButton = { card, button: existingButton, activity };
         activeCardRevision += 1;
         refreshButton(card, existingButton);
         return;
@@ -494,7 +516,7 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
         '<div class="full-start__button selector lampa-sync-watchlist-button">' +
           '<svg viewBox="0 0 24 24" aria-hidden="true"></svg><span></span></div>'
       );
-      activeCardButton = { card, button };
+      activeCardButton = { card, button, activity };
       activeCardRevision += 1;
       render(button, null, provider.getAccountId() ? 'loading' : 'disconnected');
       button.on('hover:enter', () => openMenu(card, button));
