@@ -1,7 +1,7 @@
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.4-alpha.7
+ * @version 0.1.4-alpha.8
  */
 (() => {
   // src/runtime/logger.js
@@ -256,7 +256,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.4-alpha.7",
+    version: "0.1.4-alpha.8",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -2793,6 +2793,7 @@
     const stateKey = "lampa_sync_watchlater_sync_v1";
     let mutationDepth = 0;
     const expectedLocalMutations = /* @__PURE__ */ new Map();
+    const statusListeners = /* @__PURE__ */ new Set();
     let unsubscribeAdd = null;
     let unsubscribeRemove = null;
     function localMutationKey(method, card) {
@@ -2813,6 +2814,28 @@
     function log(level, event, details = {}) {
       var _a;
       (_a = logger == null ? void 0 : logger[level]) == null ? void 0 : _a.call(logger, "watchlist." + event, details);
+    }
+    function emitStatusChange(card, status, target) {
+      const change = Object.freeze({
+        card,
+        status: status || null,
+        collection: (target == null ? void 0 : target.collection) || null,
+        target: target || null
+      });
+      for (const listener of statusListeners) {
+        try {
+          listener(change);
+        } catch (error) {
+          log("warn", "status_listener_failed", {
+            message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 160)
+          });
+        }
+      }
+    }
+    function onStatusChange(listener) {
+      if (typeof listener !== "function") throw new TypeError("Status change listener must be a function");
+      statusListeners.add(listener);
+      return () => statusListeners.delete(listener);
     }
     function getState() {
       const accountId = library.getAccountId();
@@ -3358,6 +3381,7 @@
         simklId: canonicalSimklId(refreshed.item.ids) || null,
         laterChanged: local.changed
       });
+      emitStatusChange(card, status, refreshed);
       return { ...refreshed, response, local };
     }
     async function setStatuses(cards, status = "plantowatch", { force = false } = {}) {
@@ -3451,6 +3475,7 @@
                 simklId: canonicalSimklId(refreshed.item.ids) || null,
                 laterChanged: local.changed
               });
+              emitStatusChange(target.card, status, refreshed);
             } catch (error) {
               report.failed.push({ card: target.card, message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180) });
             }
@@ -3478,6 +3503,7 @@
         throw error;
       }
       const local = await updateLater(target, null);
+      emitStatusChange(card, null, target);
       return { state: "not-found", status: null, response, local };
     }
     async function onFavoriteAdded(event) {
@@ -3537,6 +3563,7 @@
       getStatus,
       setStatus,
       setStatuses,
+      onStatusChange,
       removeFromSimkl,
       isMutating: () => mutationDepth > 0,
       getLocalState: getState,
@@ -4119,6 +4146,9 @@
     const removalQueue = [];
     const queuedRemovalKeys = /* @__PURE__ */ new Set();
     let removalQueueRunning = false;
+    let activeCardButton = null;
+    let activeCardRevision = 0;
+    let unsubscribeStatusChange = null;
     function cardQueueKey(card) {
       var _a2;
       const ids = Object.keys((card == null ? void 0 : card.ids) || {}).sort().map((key) => key + "=" + String(card.ids[key])).join("|");
@@ -4130,6 +4160,38 @@
         ids,
         (card == null ? void 0 : card.title) || (card == null ? void 0 : card.name) || ""
       ].join(":");
+    }
+    function cardsMatch(left, right) {
+      var _a2, _b;
+      if (left === right) return true;
+      if (!left || !right) return false;
+      const leftCatalog = ((_a2 = cardContext.resolve(left)) == null ? void 0 : _a2.catalog) || "";
+      const rightCatalog = ((_b = cardContext.resolve(right)) == null ? void 0 : _b.catalog) || "";
+      if (leftCatalog && rightCatalog && leftCatalog !== rightCatalog) return false;
+      const leftFormat = String(left.media_type || left.type || "").toLowerCase();
+      const rightFormat = String(right.media_type || right.type || "").toLowerCase();
+      if (leftFormat && rightFormat && leftFormat !== rightFormat) return false;
+      const leftIds = left.ids || {};
+      const rightIds = right.ids || {};
+      const sharedIds = Object.keys(leftIds).filter(
+        (key) => leftIds[key] !== null && typeof leftIds[key] !== "undefined" && leftIds[key] !== "" && rightIds[key] !== null && typeof rightIds[key] !== "undefined" && rightIds[key] !== ""
+      );
+      if (sharedIds.length) {
+        return sharedIds.every((key) => String(leftIds[key]) === String(rightIds[key]));
+      }
+      if (left.id === null || typeof left.id === "undefined" || right.id === null || typeof right.id === "undefined" || String(left.id) !== String(right.id)) return false;
+      const leftSource = String(left.source || "").toLowerCase();
+      const rightSource = String(right.source || "").toLowerCase();
+      return !leftSource || !rightSource || leftSource === rightSource;
+    }
+    function onStatusChanged(change) {
+      if (!activeCardButton || !cardsMatch(activeCardButton.card, change == null ? void 0 : change.card)) return;
+      activeCardRevision += 1;
+      render(activeCardButton.button, change.status || null, "ready");
+      log("info", "active_card_status_refreshed", {
+        collection: change.collection || "",
+        status: change.status || null
+      });
     }
     function queueRemoval(card) {
       if (!card || !provider.getAccountId()) return;
@@ -4336,6 +4398,7 @@
       });
     }
     async function refreshButton(card, button) {
+      const activeRevision = (activeCardButton == null ? void 0 : activeCardButton.button) === button ? activeCardRevision : null;
       if (!provider.getAccountId()) {
         render(button, null, "disconnected");
         return;
@@ -4343,6 +4406,7 @@
       render(button, null, "loading");
       try {
         const target = await watchlist.getStatus(card);
+        if (activeRevision !== null && ((activeCardButton == null ? void 0 : activeCardButton.button) !== button || activeCardRevision !== activeRevision)) return;
         if (target.state === "resolved" || target.state === "not-found") render(button, target.status || null, "ready");
         else render(button, null, target.state === "ambiguous" ? "ambiguous" : "unknown");
       } catch (error) {
@@ -4473,6 +4537,8 @@
       if (!event) return;
       const card = (_a2 = event.data) == null ? void 0 : _a2.movie;
       if (event.type === "start") {
+        activeCardButton = null;
+        activeCardRevision += 1;
         rememberContext(card, event);
         return;
       }
@@ -4482,10 +4548,19 @@
         const view = typeof (activity == null ? void 0 : activity.render) === "function" ? activity.render() : null;
         if (!(view == null ? void 0 : view.find)) return;
         const actions = view.find(".full-start-new__buttons");
-        if (!actions.length || actions.find(".lampa-sync-watchlist-button").length) return;
+        if (!actions.length) return;
+        const existingButton = actions.find(".lampa-sync-watchlist-button");
+        if (existingButton.length) {
+          activeCardButton = { card, button: existingButton };
+          activeCardRevision += 1;
+          refreshButton(card, existingButton);
+          return;
+        }
         const button = $(
           '<div class="full-start__button selector lampa-sync-watchlist-button"><svg viewBox="0 0 24 24" aria-hidden="true"></svg><span></span></div>'
         );
+        activeCardButton = { card, button };
+        activeCardRevision += 1;
         render(button, null, provider.getAccountId() ? "loading" : "disconnected");
         button.on("hover:enter", () => openMenu(card, button));
         const favoriteButton = actions.find(".button--book").last();
@@ -4499,10 +4574,11 @@
     let listenerRegistered = false;
     let removalInterceptor = null;
     function start() {
-      var _a2, _b;
+      var _a2, _b, _c;
       if (!((_a2 = Lampa == null ? void 0 : Lampa.Listener) == null ? void 0 : _a2.follow) || listenerRegistered) return;
       removalInterceptor = createRemovalInterceptor(queueRemoval);
-      const removalInterception = ((_b = removalInterceptor == null ? void 0 : removalInterceptor.start) == null ? void 0 : _b.call(removalInterceptor)) === true;
+      unsubscribeStatusChange = ((_b = watchlist.onStatusChange) == null ? void 0 : _b.call(watchlist, onStatusChanged)) || null;
+      const removalInterception = ((_c = removalInterceptor == null ? void 0 : removalInterceptor.start) == null ? void 0 : _c.call(removalInterceptor)) === true;
       if (!removalInterception) {
         log("error", "removal_interception_unavailable", { reason: "Lampa Favorite API is incomplete" });
       }
@@ -4521,6 +4597,10 @@
       }
       removalInterceptor == null ? void 0 : removalInterceptor.stop();
       removalInterceptor = null;
+      unsubscribeStatusChange == null ? void 0 : unsubscribeStatusChange();
+      unsubscribeStatusChange = null;
+      activeCardButton = null;
+      activeCardRevision += 1;
       removalQueue.length = 0;
       queuedRemovalKeys.clear();
     }

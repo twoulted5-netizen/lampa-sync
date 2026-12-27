@@ -67,6 +67,9 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
   const removalQueue = [];
   const queuedRemovalKeys = new Set();
   let removalQueueRunning = false;
+  let activeCardButton = null;
+  let activeCardRevision = 0;
+  let unsubscribeStatusChange = null;
 
   function cardQueueKey(card) {
     const ids = Object.keys(card?.ids || {}).sort()
@@ -79,6 +82,47 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
       ids,
       card?.title || card?.name || ''
     ].join(':');
+  }
+
+  function cardsMatch(left, right) {
+    if (left === right) return true;
+    if (!left || !right) return false;
+
+    const leftCatalog = cardContext.resolve(left)?.catalog || '';
+    const rightCatalog = cardContext.resolve(right)?.catalog || '';
+    if (leftCatalog && rightCatalog && leftCatalog !== rightCatalog) return false;
+
+    const leftFormat = String(left.media_type || left.type || '').toLowerCase();
+    const rightFormat = String(right.media_type || right.type || '').toLowerCase();
+    if (leftFormat && rightFormat && leftFormat !== rightFormat) return false;
+
+    const leftIds = left.ids || {};
+    const rightIds = right.ids || {};
+    const sharedIds = Object.keys(leftIds).filter((key) =>
+      leftIds[key] !== null && typeof leftIds[key] !== 'undefined' && leftIds[key] !== '' &&
+      rightIds[key] !== null && typeof rightIds[key] !== 'undefined' && rightIds[key] !== ''
+    );
+    if (sharedIds.length) {
+      return sharedIds.every((key) => String(leftIds[key]) === String(rightIds[key]));
+    }
+
+    if (left.id === null || typeof left.id === 'undefined' ||
+        right.id === null || typeof right.id === 'undefined' ||
+        String(left.id) !== String(right.id)) return false;
+
+    const leftSource = String(left.source || '').toLowerCase();
+    const rightSource = String(right.source || '').toLowerCase();
+    return !leftSource || !rightSource || leftSource === rightSource;
+  }
+
+  function onStatusChanged(change) {
+    if (!activeCardButton || !cardsMatch(activeCardButton.card, change?.card)) return;
+    activeCardRevision += 1;
+    render(activeCardButton.button, change.status || null, 'ready');
+    log('info', 'active_card_status_refreshed', {
+      collection: change.collection || '',
+      status: change.status || null
+    });
   }
 
   function queueRemoval(card) {
@@ -291,6 +335,7 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
   }
 
   async function refreshButton(card, button) {
+    const activeRevision = activeCardButton?.button === button ? activeCardRevision : null;
     if (!provider.getAccountId()) {
       render(button, null, 'disconnected');
       return;
@@ -298,6 +343,8 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
     render(button, null, 'loading');
     try {
       const target = await watchlist.getStatus(card);
+      if (activeRevision !== null &&
+          (activeCardButton?.button !== button || activeCardRevision !== activeRevision)) return;
       if (target.state === 'resolved' || target.state === 'not-found') render(button, target.status || null, 'ready');
       else render(button, null, target.state === 'ambiguous' ? 'ambiguous' : 'unknown');
     } catch (error) {
@@ -420,6 +467,8 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
     if (!event) return;
     const card = event.data?.movie;
     if (event.type === 'start') {
+      activeCardButton = null;
+      activeCardRevision += 1;
       rememberContext(card, event);
       return;
     }
@@ -430,12 +479,21 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
       const view = typeof activity?.render === 'function' ? activity.render() : null;
       if (!view?.find) return;
       const actions = view.find('.full-start-new__buttons');
-      if (!actions.length || actions.find('.lampa-sync-watchlist-button').length) return;
+      if (!actions.length) return;
+      const existingButton = actions.find('.lampa-sync-watchlist-button');
+      if (existingButton.length) {
+        activeCardButton = { card, button: existingButton };
+        activeCardRevision += 1;
+        refreshButton(card, existingButton);
+        return;
+      }
 
       const button = $(
         '<div class="full-start__button selector lampa-sync-watchlist-button">' +
           '<svg viewBox="0 0 24 24" aria-hidden="true"></svg><span></span></div>'
       );
+      activeCardButton = { card, button };
+      activeCardRevision += 1;
       render(button, null, provider.getAccountId() ? 'loading' : 'disconnected');
       button.on('hover:enter', () => openMenu(card, button));
       const favoriteButton = actions.find('.button--book').last();
@@ -453,6 +511,7 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
   function start() {
     if (!Lampa?.Listener?.follow || listenerRegistered) return;
     removalInterceptor = createRemovalInterceptor(queueRemoval);
+    unsubscribeStatusChange = watchlist.onStatusChange?.(onStatusChanged) || null;
     const removalInterception = removalInterceptor?.start?.() === true;
     if (!removalInterception) {
       log('error', 'removal_interception_unavailable', { reason: 'Lampa Favorite API is incomplete' });
@@ -469,6 +528,10 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
     }
     removalInterceptor?.stop();
     removalInterceptor = null;
+    unsubscribeStatusChange?.();
+    unsubscribeStatusChange = null;
+    activeCardButton = null;
+    activeCardRevision += 1;
     removalQueue.length = 0;
     queuedRemovalKeys.clear();
   }

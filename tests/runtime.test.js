@@ -1519,6 +1519,7 @@ test('Watchlist updates Simkl and adds/removes the same card in Lampa Watch Late
     on(type, fn) { listeners[type] = fn; return () => { delete listeners[type]; }; }
   };
   let remoteStatus = null;
+  const statusChanges = [];
   const library = {
     getAccountId: () => '101',
     getCollections: async (collections = ['movies']) => ({
@@ -1545,6 +1546,7 @@ test('Watchlist updates Simkl and adds/removes the same card in Lampa Watch Late
     cardContext,
     statusService: { assertAllowed: () => true }
   });
+  const unsubscribeStatusChange = service.onStatusChange((change) => statusChanges.push(change));
   service.start();
 
   const added = await service.setStatus(card, 'plantowatch');
@@ -1554,6 +1556,7 @@ test('Watchlist updates Simkl and adds/removes the same card in Lampa Watch Late
   assert.equal(list.length, 1);
   assert.equal(added.local.changed, true);
   assert.equal(calls.length, 1);
+  assert.deepEqual(statusChanges.map((change) => change.status), ['plantowatch']);
 
   // A later real user action on the same item must not be swallowed by the
   // marker created for the synchronous Favorite.add event above.
@@ -1562,6 +1565,7 @@ test('Watchlist updates Simkl and adds/removes the same card in Lampa Watch Late
   assert.equal(calls.length, 2);
   assert.equal(calls[1].body.to, undefined);
   assert.equal(calls[1].body.movies[0].to, 'plantowatch');
+  assert.deepEqual(statusChanges.map((change) => change.status), ['plantowatch', 'plantowatch']);
 
   const completed = await service.setStatus(card, 'completed');
   assert.equal(calls[2].body.to, undefined);
@@ -1570,6 +1574,8 @@ test('Watchlist updates Simkl and adds/removes the same card in Lampa Watch Late
   assert.equal(completed.local.changed, true);
   assert.deepEqual(Object.keys(service.getLocalState().links), []);
   assert.equal(service.getLocalState().suppressed, undefined);
+  assert.deepEqual(statusChanges.map((change) => change.status), ['plantowatch', 'plantowatch', 'completed']);
+  unsubscribeStatusChange();
   service.stop();
 });
 
@@ -1744,6 +1750,97 @@ test('Favorite removal interceptor catches toggle, direct remove, and bulk clear
   assert.deepEqual(nativeCalls.at(-1), ['toggle', 'wath', 1]);
 });
 
+
+test('An open Lampa card refreshes its Simkl status icon after a Watch Later status change', async () => {
+  const { createWatchlistUI } = await import('../src/ui/watchlist-ui.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+
+  const card = { id: 700, source: 'tmdb', media_type: 'movie', type: 'movie', title: 'Live status test', year: 2020, ids: { tmdb: 700 } };
+  const cardContext = createCardContextAdapter();
+  let fullListener = null;
+  let statusListener = null;
+  let installedButton = null;
+
+  const button = {
+    length: 1,
+    attributes: {},
+    icon: '',
+    textValue: '',
+    attr(name, value) { this.attributes[name] = value; return this; },
+    find(selector) {
+      if (selector === 'svg') return { html: (value) => { this.icon = value; return this; } };
+      if (selector === 'span') return { text: (value) => { this.textValue = value; return this; } };
+      return { length: 0 };
+    },
+    on() { return this; }
+  };
+  const actions = {
+    length: 1,
+    find(selector) {
+      if (selector === '.lampa-sync-watchlist-button') return { length: installedButton ? 1 : 0, ...installedButton };
+      if (selector === '.button--book') return { last: () => ({ length: 0 }) };
+      return { length: 0 };
+    },
+    append(value) { installedButton = value; return this; }
+  };
+  const activity = { render: () => ({ find: () => actions }) };
+  const Lampa = {
+    Listener: {
+      follow(name, listener) { assert.equal(name, 'full'); fullListener = listener; },
+      remove(name, listener) { if (name === 'full' && fullListener === listener) fullListener = null; }
+    },
+    Storage: { get: (key, fallback) => key === 'language' ? 'en' : fallback },
+    Favorite: {},
+    Select: { show() {} },
+    Notice: { show() {} }
+  };
+  const provider = {
+    getAccountId: () => '101',
+    capabilities: { statuses: { movies: ['plantowatch', 'completed', 'dropped'] } }
+  };
+  let currentStatus = 'dropped';
+  const watchlist = {
+    async getStatus() { return { state: 'resolved', collection: 'movies', status: currentStatus }; },
+    async setStatus(_card, status) { currentStatus = status; return { status, local: { changed: true } }; },
+    onStatusChange(listener) { statusListener = listener; return () => { statusListener = null; }; }
+  };
+  const favorites = { get: () => [], on: () => () => {} };
+  const root = {
+    jQuery: (value) => {
+      if (typeof value === 'string' && value.includes('lampa-sync-watchlist-button')) return button;
+      return { text() { return this; } };
+    },
+    console
+  };
+  const ui = createWatchlistUI({
+    Lampa, root, watchlist, provider, favorites, cardContext,
+    createRemovalInterceptor: () => ({ start: () => true, stop() {} })
+  });
+
+  ui.start();
+  fullListener({ type: 'start', data: { movie: card }, object: { activity: { catalog: 'movies' } } });
+  fullListener({ type: 'complite', data: { movie: card }, object: { activity } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(button.attributes['data-lampa-sync-status'], 'dropped');
+
+  // This is the event emitted after the native Lampa Later action has been
+  // confirmed by Simkl. The detail view remains open throughout.
+  currentStatus = 'plantowatch';
+  statusListener({ card, status: 'plantowatch', collection: 'movies' });
+  assert.equal(button.attributes['data-lampa-sync-status'], 'plantowatch');
+  assert.equal(button.textValue, 'Plan to Watch');
+
+  // An unrelated title must not change the currently open card's icon.
+  statusListener({
+    card: { id: 999, source: 'tmdb', media_type: 'movie', type: 'movie', title: 'Other movie', year: 2021, ids: { tmdb: 999 } },
+    status: 'completed',
+    collection: 'movies'
+  });
+  assert.equal(button.attributes['data-lampa-sync-status'], 'plantowatch');
+
+  ui.stop();
+  assert.equal(statusListener, null);
+});
 
 test('Manual Later removal offers only supported replacement statuses and a separately confirmed full deletion', async () => {
   const { createWatchlistUI } = await import('../src/ui/watchlist-ui.js');

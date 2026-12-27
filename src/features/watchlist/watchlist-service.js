@@ -74,6 +74,7 @@ export function createWatchlistService({
   const stateKey = 'lampa_sync_watchlater_sync_v1';
   let mutationDepth = 0;
   const expectedLocalMutations = new Map();
+  const statusListeners = new Set();
   let unsubscribeAdd = null;
   let unsubscribeRemove = null;
 
@@ -96,6 +97,29 @@ export function createWatchlistService({
 
   function log(level, event, details = {}) {
     logger?.[level]?.('watchlist.' + event, details);
+  }
+
+  function emitStatusChange(card, status, target) {
+    const change = Object.freeze({
+      card,
+      status: status || null,
+      collection: target?.collection || null,
+      target: target || null
+    });
+    for (const listener of statusListeners) {
+      try { listener(change); }
+      catch (error) {
+        log('warn', 'status_listener_failed', {
+          message: String(error?.message || 'unknown').slice(0, 160)
+        });
+      }
+    }
+  }
+
+  function onStatusChange(listener) {
+    if (typeof listener !== 'function') throw new TypeError('Status change listener must be a function');
+    statusListeners.add(listener);
+    return () => statusListeners.delete(listener);
   }
 
   function getState() {
@@ -664,6 +688,7 @@ export function createWatchlistService({
       simklId: canonicalSimklId(refreshed.item.ids) || null,
       laterChanged: local.changed
     });
+    emitStatusChange(card, status, refreshed);
     return { ...refreshed, response, local };
   }
 
@@ -761,6 +786,7 @@ export function createWatchlistService({
               simklId: canonicalSimklId(refreshed.item.ids) || null,
               laterChanged: local.changed
             });
+            emitStatusChange(target.card, status, refreshed);
           } catch (error) {
             report.failed.push({ card: target.card, message: String(error?.message || 'unknown').slice(0, 180) });
           }
@@ -792,6 +818,7 @@ export function createWatchlistService({
       throw error;
     }
     const local = await updateLater(target, null);
+    emitStatusChange(card, null, target);
     return { state: 'not-found', status: null, response, local };
   }
 
@@ -850,6 +877,7 @@ export function createWatchlistService({
     getStatus,
     setStatus,
     setStatuses,
+    onStatusChange,
     removeFromSimkl,
     isMutating: () => mutationDepth > 0,
     getLocalState: getState,
