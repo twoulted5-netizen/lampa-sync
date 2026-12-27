@@ -356,6 +356,30 @@ export function createWatchlistService({
     };
   }
 
+  function findLocalLaterCard(card) {
+    const cards = favorites.get('wath');
+    const byReference = cards.find((item) => item === card);
+    if (byReference) return byReference;
+    if (card?.id === null || typeof card?.id === 'undefined') return null;
+
+    const requestedFormat = String(card.media_type || card.type || cardContext.resolve(card)?.mediaFormat || '').toLowerCase();
+    const matches = cards.filter((item) => {
+      if (!item || String(item.id) !== String(card.id)) return false;
+      const itemFormat = String(item.media_type || item.type || cardContext.resolve(item)?.mediaFormat || '').toLowerCase();
+      return !requestedFormat || !itemFormat || requestedFormat === itemFormat;
+    });
+    return matches.length === 1 ? matches[0] : null;
+  }
+
+  async function waitForLocalCardRemoval(card, timeoutMs = 5000) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() <= deadline) {
+      if (!favorites.get('wath').includes(card)) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error('Lampa did not confirm Watch Later removal');
+  }
+
   function findLaterCard(target) {
     const cards = favorites.get('wath');
     const expectedCollection = lampaFavoriteCollection(target.normalized || {});
@@ -575,14 +599,14 @@ export function createWatchlistService({
       normalized,
       card
     };
-    const existing = findLaterCard(target);
+    const existing = findLaterCard(target) || findLocalLaterCard(card);
     if (!existing) return { state: 'already-absent' };
     markLocalMutation('remove', existing);
     mutationDepth += 1;
     try { favorites.remove(existing, 'wath'); }
     catch (error) { consumeLocalMutation('remove', existing); throw error; }
     finally { mutationDepth -= 1; }
-    await waitForLaterCard(target, false);
+    await waitForLocalCardRemoval(existing);
     removeLink(target, existing);
     return { state: 'removed', card: existing };
   }
