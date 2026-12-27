@@ -24,7 +24,7 @@ function externalKey(ids) {
 }
 
 function collectionFromMediaFormat(value) {
-  const format = String(value || '').toLowerCase().replace(/[\\s_-]+/g, '');
+  const format = String(value || '').toLowerCase().replace(/[\s_-]+/g, '');
   if (['movie', 'movies', 'film', 'films'].includes(format)) return 'movies';
   if (['tv', 'show', 'shows', 'series', 'tvshow', 'tvshows'].includes(format)) return 'shows';
   return null;
