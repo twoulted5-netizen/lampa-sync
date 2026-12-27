@@ -123,8 +123,8 @@ jobs:
             --output _preserved-test-bundle.js
           test -s _preserved-test-bundle.js
           grep -Fq '@name Lampa Sync Test' _preserved-test-bundle.js
-          version="$(sed -n 's/^ \\* @version //p' _preserved-test-bundle.js | head -n 1)"
-          if ! [[ "${version}" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+-alpha\\.[0-9]+$ ]]; then
+          version="$(sed -n 's/^ \* @version //p' _preserved-test-bundle.js | head -n 1)"
+          if ! [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]]; then
             echo "Published test bundle has invalid version: ${version}" >&2
             exit 1
           fi
@@ -141,7 +141,7 @@ jobs:
           cp production/dist/Lampa-Sync.js _site/Lampa-Sync.js
           if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
             test_version="$(cat _test-artifact/test-channel.version)"
-            if ! [[ "${test_version}" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+-alpha\\.[0-9]+$ ]]; then
+            if ! [[ "${test_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]]; then
               echo "Test artifact has invalid version: ${test_version}" >&2
               exit 1
             fi
@@ -153,7 +153,7 @@ jobs:
           else
             test -s _preserved-test-bundle.js
             cp _preserved-test-bundle.js _site/Lampa-Sync-test.js
-            test_version="$(sed -n 's/^ \\* @version //p' _site/Lampa-Sync-test.js | head -n 1)"
+            test_version="$(sed -n 's/^ \* @version //p' _site/Lampa-Sync-test.js | head -n 1)"
           fi
           touch _site/.nojekyll
           node --check _site/Lampa-Sync.js
