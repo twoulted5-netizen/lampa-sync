@@ -1,5 +1,3 @@
-
-import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createStorageAdapter, migrateLegacyStorage } from '../src/runtime/storage.js';
 import { createRequestGovernor, ProviderCooldownError } from '../src/infrastructure/request-governor.js';
@@ -998,3 +996,2944 @@ test('Scrobbling sends an Anime Movie to the Anime collection and preserves Simk
   assert.equal(calls.length, 2);
   assert.equal(feature.getState().pendingCount, 0);
   feature.stop();
+});
+
+test('Scrobbling refuses to guess an Anime series is a movie when episode metadata is missing', async () => {
+  const { createScrobblingFeature } = await import('../src/features/scrobbling/scrobbling.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const playback = createFakePlayback();
+  const clock = createFakeClock();
+  const native = fakeStorage({ lampa_sync_scrobble_enabled: true });
+  const storage = createStorageAdapter(native);
+  const cardContext = createCardContextAdapter();
+  const card = {
+    id: 14092,
+    source: 'tmdb',
+    media_type: 'tv',
+    title: 'Example Anime Series',
+    year: 2020,
+    ids: { tmdb: 14092 }
+  };
+  cardContext.remember(card, { catalog: 'anime', source: 'tmdb' });
+  const calls = [];
+  const feature = createScrobblingFeature({
+    provider: { request: async (...args) => { calls.push(args); } },
+    storage,
+    playback,
+    cardContext,
+    now: clock.now,
+    setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer
+  });
+  feature.start();
+  playback.emit({ type: 'player:start', playdata: { card }, activity: { movie: card } });
+  playback.emit({ type: 'video:play', details: { currentTime: 0, videoDuration: 100, readyState: 3 } });
+  await clock.advance(5000);
+
+  assert.equal(calls.length, 0);
+  assert.equal(feature.getState().pendingCount, 0);
+  feature.stop();
+});
+
+test('Scrobbling sends TMDB Anime TV episodes through the standard show payload', async () => {
+  const { createScrobblingFeature } = await import('../src/features/scrobbling/scrobbling.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const playback = createFakePlayback();
+  const clock = createFakeClock();
+  const storage = createStorageAdapter(fakeStorage({ lampa_sync_scrobble_enabled: true }));
+  const cardContext = createCardContextAdapter();
+  const card = {
+    id: 14092,
+    source: 'tmdb',
+    media_type: 'tv',
+    title: 'Example Anime Series',
+    year: 2020,
+    ids: { tmdb: 14092 }
+  };
+  cardContext.remember(card, { catalog: 'anime', source: 'tmdb' });
+  const calls = [];
+  const feature = createScrobblingFeature({
+    provider: { request: async (method, path, body, options) => { options?.onDispatch?.(); calls.push({ method, path, body }); return {}; } },
+    storage,
+    playback,
+    cardContext,
+    now: clock.now,
+    setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer
+  });
+  feature.start();
+  playback.emit({
+    type: 'player:start',
+    playdata: { card, fields: { season: 1, episode: 2 } },
+    activity: { movie: card, fields: { type: 'tv' } }
+  });
+  playback.emit({ type: 'video:play', details: { currentTime: 0, videoDuration: 100, readyState: 3 } });
+  await clock.advance(3000);
+
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].body.show);
+  assert.equal(calls[0].body.anime, undefined);
+  assert.deepEqual(calls[0].body.episode, { season: 1, number: 2 });
+  feature.stop();
+});
+
+
+test('Simkl library repository loads each collection once and caches an empty collection', async () => {
+  const { createSimklLibraryRepository } = await import('../src/providers/simkl/library-repository.js');
+  const native = fakeStorage({});
+  const calls = [];
+  const provider = {
+    id: 'simkl',
+    getAccountId: () => '101',
+    async request(method, path, body, options) {
+      calls.push({ method, path, options });
+      if (path === '/sync/activities') {
+        return {
+          movies: { all: 'm1', completed: 'm1' },
+          tv_shows: { all: 's1', watching: 's1' },
+          anime: { all: 'a1', completed: 'a1' }
+        };
+      }
+      throw new Error('Unexpected request: ' + path);
+    },
+    async getAllItems(collection) {
+      calls.push({ method: 'GET', path: '/sync/all-items/' + collection });
+      return { [collection]: null };
+    },
+    invalidateCache() {}
+  };
+  const repository = createSimklLibraryRepository({
+    provider,
+    storage: createStorageAdapter(native),
+    now: () => 1000
+  });
+
+  assert.deepEqual(await repository.getCollection('anime'), []);
+  assert.deepEqual(await repository.getCollection('anime'), []);
+  assert.deepEqual(calls.map((call) => call.path), [
+    '/sync/activities',
+    '/sync/all-items/anime'
+  ]);
+  assert.deepEqual(native.data.get('lampa_sync_watchlist_cache_v1').anime, []);
+  assert.equal(native.data.get('lampa_sync_watchlist_cache_v1').activity_anime.all, 'a1');
+});
+
+test('Simkl library enriches only ambiguous identities through cached detail endpoints', async () => {
+  const { createSimklLibraryRepository } = await import('../src/providers/simkl/library-repository.js');
+  const calls = [];
+  const repository = createSimklLibraryRepository({
+    provider: {
+      getAccountId: () => '101',
+      async request(method, path, _body, options) {
+        calls.push({ method, path, options });
+        if (path === '/movies/2934727') return { title: 'Beethoven', year: 1991, runtime: 4 };
+        if (path === '/movies/66374') return { title: 'Beethoven', year: 1991, runtime: 87 };
+        throw new Error('Unexpected request: ' + path);
+      },
+      invalidateCache() {}
+    },
+    storage: createStorageAdapter(fakeStorage({}))
+  });
+  const entries = [
+    { status: 'plantowatch', movie: { title: 'Beethoven', year: 1991, ids: { simkl: 2934727, tmdb: 15635 } } },
+    { status: 'plantowatch', movie: { title: 'Beethoven', year: 1992, ids: { simkl: 66374, tmdb: 15635 } } }
+  ];
+  const target = {
+    provider: { id: null, collection: 'movies' },
+    externalIds: { tmdb: '15635' },
+    title: 'Beethoven', year: 1991, runtime: 87
+  };
+
+  const enriched = await repository.enrichIdentityCandidates('movies', entries, target);
+  const result = resolveMediaIdentity(target, enriched.map((entry) => simklEntryIdentity(entry, 'movies')));
+  assert.equal(result.state, 'resolved');
+  assert.equal(result.candidate.provider.id, '66374');
+  assert.deepEqual(enriched.map((entry) => entry.movie.runtime), [4, 87]);
+  assert.deepEqual(calls.map((call) => call.path), ['/movies/2934727', '/movies/66374']);
+  assert.ok(calls.every((call) => call.options.cacheTtlMs === 30 * 24 * 60 * 60 * 1000));
+});
+
+test('Simkl library delta replaces a changed canonical record and preserves unrelated entries', async () => {
+  const { createSimklLibraryRepository } = await import('../src/providers/simkl/library-repository.js');
+  const native = fakeStorage({
+    lampa_sync_watchlist_cache_v1: {
+      account_id: '101',
+      movies: [
+        { status: 'completed', movie: { title: 'Old title', year: 2001, ids: { simkl: 11, tmdb: 1 } } },
+        { status: 'plantowatch', movie: { title: 'Keep title', year: 2002, ids: { simkl: 22, tmdb: 2 } } }
+      ],
+      shows: [],
+      anime: [],
+      activity_movies: { all: 'old-all', completed: 'old-completed', plantowatch: 'same' }
+    }
+  });
+  const calls = [];
+  const provider = {
+    getAccountId: () => '101',
+    async request(method, path) {
+      calls.push(path);
+      if (path === '/sync/activities') {
+        return { movies: { all: 'new-all', completed: 'new-completed', plantowatch: 'same' } };
+      }
+      if (path === '/sync/all-items/movies?date_from=old-all') {
+        return { movies: [
+          { status: 'plantowatch', movie: { title: 'New title', year: 2001, ids: { simkl: 11, tmdb: 1 } } }
+        ] };
+      }
+      throw new Error('Unexpected request: ' + path);
+    },
+    async getAllItems() { throw new Error('Full snapshot should not be requested'); },
+    invalidateCache() {}
+  };
+  const repository = createSimklLibraryRepository({ provider, storage: createStorageAdapter(native) });
+  const rows = await repository.getCollection('movies');
+
+  assert.deepEqual(calls, ['/sync/activities', '/sync/all-items/movies?date_from=old-all']);
+  assert.equal(rows.length, 2);
+  assert.equal(rows.find((entry) => entry.movie.ids.simkl === 11).status, 'plantowatch');
+  assert.equal(rows.find((entry) => entry.movie.ids.simkl === 22).status, 'plantowatch');
+  assert.equal(native.data.get('lampa_sync_watchlist_cache_v1').activity_movies.all, 'new-all');
+});
+
+test('Simkl library removes records absent from the ID-only response', async () => {
+  const { createSimklLibraryRepository } = await import('../src/providers/simkl/library-repository.js');
+  const native = fakeStorage({
+    lampa_sync_watchlist_cache_v1: {
+      account_id: '101',
+      movies: [
+        { status: 'completed', movie: { title: 'Keep', year: 2001, ids: { simkl: 11 } } },
+        { status: 'completed', movie: { title: 'Remove', year: 2002, ids: { simkl: 22 } } }
+      ],
+      shows: [],
+      anime: [],
+      activity_movies: { all: 'same', completed: 'same', removed_from_list: 'old-remove' }
+    }
+  });
+  const calls = [];
+  const provider = {
+    getAccountId: () => '101',
+    async request(method, path) {
+      calls.push(path);
+      if (path === '/sync/activities') {
+        return { movies: { all: 'same', completed: 'same', removed_from_list: 'new-remove' } };
+      }
+      if (path === '/sync/all-items/movies?extended=simkl_ids_only') {
+        return { movies: [{ movie: { ids: { simkl: 11 } } }] };
+      }
+      throw new Error('Unexpected request: ' + path);
+    },
+    async getAllItems() { throw new Error('Full snapshot should not be requested'); },
+    invalidateCache() {}
+  };
+  const repository = createSimklLibraryRepository({ provider, storage: createStorageAdapter(native) });
+  const rows = await repository.getCollection('movies');
+
+  assert.deepEqual(calls, ['/sync/activities', '/sync/all-items/movies?extended=simkl_ids_only']);
+  assert.deepEqual(rows.map((entry) => entry.movie.ids.simkl), [11]);
+});
+
+test('Simkl library in-flight work is scoped by account ID', async () => {
+  const { createSimklLibraryRepository } = await import('../src/providers/simkl/library-repository.js');
+  const native = fakeStorage({});
+  let accountId = '101';
+  const pending = [];
+  const provider = {
+    getAccountId: () => accountId,
+    request(method, path) {
+      return new Promise((resolve) => pending.push({ accountId, path, resolve }));
+    },
+    getAllItems(collection) {
+      return Promise.resolve({ [collection]: [{ movie: { ids: { simkl: accountId === '101' ? 1 : 2 } } }] });
+    },
+    invalidateCache() {}
+  };
+  const repository = createSimklLibraryRepository({ provider, storage: createStorageAdapter(native) });
+
+  const oldRequest = repository.getCollection('movies');
+  await new Promise((resolve) => setImmediate(resolve));
+  accountId = '202';
+  const newRequest = repository.getCollection('movies');
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(pending.length, 2);
+  pending.find((item) => item.accountId === '101').resolve({ movies: { all: 'old' } });
+  pending.find((item) => item.accountId === '202').resolve({ movies: { all: 'new' } });
+
+  const [oldResult, newRows] = await Promise.allSettled([oldRequest, newRequest]);
+  assert.equal(oldResult.status, 'rejected');
+  assert.equal(oldResult.reason.code, 'ACCOUNT_CONTEXT_CHANGED');
+  assert.equal(newRows.status, 'fulfilled');
+  assert.equal(newRows.value[0].movie.ids.simkl, 2);
+  assert.equal(native.data.get('lampa_sync_watchlist_cache_v1').account_id, '202');
+});
+
+test('Watchlist infers Movies collection from media_type when Lampa omits catalog context', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const card = { id: 100, source: 'tmdb', media_type: 'movie', title: 'The Accountant 2', year: 2025, ids: { tmdb: 100 } };
+  const movie = { status: 'plantowatch', movie: { title: 'The Accountant 2', year: 2025, ids: { simkl: 200, tmdb: 100 } } };
+  const service = createWatchlistService({
+    provider: { getAccountId: () => '101', request: async () => ({}) },
+    library: {
+      getAccountId: () => '101',
+      getCollections: async (collections) => ({
+        movies: collections.includes('movies') ? [movie] : undefined,
+        shows: collections.includes('shows') ? [] : undefined,
+        anime: collections.includes('anime') ? [] : undefined
+      }),
+      getCachedCollections: () => ({ movies: [movie], shows: [], anime: [] }),
+      invalidate() {}
+    },
+    storage: createStorageAdapter(fakeStorage({})),
+    favorites: { get: () => [], add() {}, remove() {}, on: () => () => {} },
+    cardContext: createCardContextAdapter(),
+    statusService: { assertAllowed: () => true }
+  });
+
+  const result = await service.getStatus(card);
+  assert.equal(result.state, 'resolved');
+  assert.equal(result.collection, 'movies');
+  assert.equal(result.status, 'plantowatch');
+});
+
+test('An unclassified movie with no Simkl match defaults new status writes to Movies', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const card = { id: 100, source: 'tmdb', media_type: 'movie', title: 'The Accountant 2', year: 2025, ids: { tmdb: 100 } };
+  let movieEntry = null;
+  const writes = [];
+  const favorites = { get: () => [card], add() {}, remove() {}, on: () => () => {} };
+  const library = {
+    getAccountId: () => '101',
+    async getCollections() { return { movies: movieEntry ? [movieEntry] : [], shows: [], anime: [] }; },
+    getCachedCollections() { return { movies: movieEntry ? [movieEntry] : [], shows: [], anime: [] }; },
+    invalidate() {}
+  };
+  const service = createWatchlistService({
+    provider: {
+      getAccountId: () => '101',
+      async request(method, path, body) {
+        writes.push({ method, path, body });
+        const item = body.movies[0];
+        assert.equal(item.to, 'plantowatch');
+        assert.equal(body.to, undefined);
+        movieEntry = { status: item.to, movie: { title: 'The Accountant 2', year: 2025, ids: { simkl: 200, tmdb: 100 } } };
+        return { added: { movies: 1 } };
+      }
+    },
+    library,
+    storage: createStorageAdapter(fakeStorage({})),
+    favorites,
+    cardContext: createCardContextAdapter(),
+    statusService: { assertAllowed(identity) { assert.equal(identity.provider.collection, 'movies'); } }
+  });
+
+  const before = await service.getStatus(card);
+  assert.equal(before.state, 'not-found');
+  assert.equal(before.collection, 'movies');
+  const after = await service.setStatus(card, 'plantowatch');
+  assert.equal(after.state, 'resolved');
+  assert.equal(after.collection, 'movies');
+  assert.equal(after.status, 'plantowatch');
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].body.movies[0].ids.tmdb, '100');
+});
+
+test('Watchlist status resolution enriches duplicate Simkl identities and selects the matching cut', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const { createSimklLibraryRepository } = await import('../src/providers/simkl/library-repository.js');
+  const detailCalls = [];
+  const repository = createSimklLibraryRepository({
+    provider: {
+      getAccountId: () => '101',
+      async request(_method, path) {
+        detailCalls.push(path);
+        if (path === '/movies/2934727') return { runtime: 4 };
+        if (path === '/movies/66374') return { year: 1992, runtime: 87 };
+        throw new Error('Unexpected request: ' + path);
+      },
+      invalidateCache() {}
+    },
+    storage: createStorageAdapter(fakeStorage({}))
+  });
+  const entries = [
+    { status: 'completed', movie: { title: 'Beethoven', year: 1991, ids: { simkl: 2934727, tmdb: 15635 } } },
+    { status: 'plantowatch', movie: { title: 'Beethoven', year: 1992, ids: { simkl: 66374, tmdb: 15635 } } }
+  ];
+  const card = {
+    id: 15635, source: 'tmdb', media_type: 'movie', title: 'Beethoven', year: 1991,
+    ids: { tmdb: 15635 }
+  };
+  const cardContext = createCardContextAdapter();
+  cardContext.remember(card, { catalog: 'movies', source: 'tmdb' });
+  const tmdbRequests = [];
+  const mediaResolver = (await import('../src/lampa/media-resolver.js')).createLampaMediaResolver({
+    Lampa: { Api: { sources: { tmdb: { get(path, _params, success) {
+      tmdbRequests.push(path);
+      success({ id: 15635, title: 'Beethoven', original_title: 'Beethoven', release_date: '1991-04-03', runtime: 87 });
+    } } } } },
+    cardContext
+  });
+  const library = {
+    ...repository,
+    getAccountId: () => '101',
+    getCollections: async () => ({ movies: entries, shows: [], anime: [] }),
+    getCachedCollections: () => ({ movies: entries, shows: [], anime: [] })
+  };
+  const service = createWatchlistService({
+    provider: { getAccountId: () => '101', request: async () => ({}) },
+    library,
+    storage: createStorageAdapter(fakeStorage({})),
+    favorites: { get: () => [], add() {}, remove() {}, on: () => () => {} },
+    cardContext,
+    statusService: { assertAllowed: () => true },
+    enrichCardIdentity: mediaResolver.enrichCardIdentity
+  });
+
+  const result = await service.getStatus(card);
+  assert.equal(result.state, 'resolved');
+  assert.equal(result.item.ids.simkl, 66374);
+  assert.equal(result.status, 'plantowatch');
+  assert.equal(result.item.runtime, 87);
+  assert.deepEqual(tmdbRequests, ['movie/15635']);
+  assert.deepEqual(detailCalls, ['/movies/2934727', '/movies/66374']);
+});
+
+test('Watchlist searches Anime before defaulting an unclassified movie card to Movies', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const card = { id: 14092, source: 'tmdb', media_type: 'movie', title: 'Ghost in the Shell', year: 1995, ids: { tmdb: 14092 } };
+  const animeEntry = { status: 'completed', anime_type: 'movie', show: { title: 'Ghost in the Shell', year: 1995, ids: { simkl: 37585, tmdb: 14092 } } };
+  const service = createWatchlistService({
+    provider: { getAccountId: () => '101', request: async () => ({}) },
+    library: {
+      getAccountId: () => '101',
+      getCollections: async () => ({ movies: [], shows: [], anime: [animeEntry] }),
+      getCachedCollections: () => ({ movies: [], shows: [], anime: [animeEntry] }),
+      invalidate() {}
+    },
+    storage: createStorageAdapter(fakeStorage({})),
+    favorites: { get: () => [], add() {}, remove() {}, on: () => () => {} },
+    cardContext: createCardContextAdapter(),
+    statusService: { assertAllowed: () => true }
+  });
+  const result = await service.getStatus(card);
+  assert.equal(result.state, 'resolved');
+  assert.equal(result.collection, 'anime');
+  assert.equal(result.status, 'completed');
+});
+
+test('Watchlist resolves an Anime Movie from Simkl Anime, reads status and saves its link', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const native = fakeStorage({});
+  const cardContext = createCardContextAdapter();
+  const card = {
+    id: 14092,
+    source: 'tmdb',
+    media_type: 'movie',
+    title: 'Ghost in the Shell',
+    year: 1995,
+    ids: { tmdb: 14092, imdb: 'tt0113568' }
+  };
+  cardContext.remember(card, { catalog: 'anime', source: 'tmdb' });
+  const animeEntry = {
+    status: 'completed',
+    anime_type: 'movie',
+    show: { title: 'Ghost in the Shell', year: 1995, ids: { simkl: 37585, tmdb: 14092, imdb: 'tt0113568' } }
+  };
+  const library = {
+    getAccountId: () => '101',
+    getCollections: async (collections) => ({
+      movies: collections.includes('movies') ? [] : undefined,
+      shows: collections.includes('shows') ? [] : undefined,
+      anime: collections.includes('anime') ? [animeEntry] : undefined
+    }),
+    getCachedCollections: () => ({ movies: [], shows: [], anime: [animeEntry] }),
+    invalidate() {}
+  };
+  const favorites = {
+    get: () => [],
+    add() {},
+    remove() {},
+    on: () => () => {}
+  };
+  const service = createWatchlistService({
+    provider: { getAccountId: () => '101', request: async () => ({}) },
+    library,
+    storage: createStorageAdapter(native),
+    favorites,
+    cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+
+  const result = await service.getStatus(card);
+  assert.equal(result.state, 'resolved');
+  assert.equal(result.collection, 'anime');
+  assert.equal(result.status, 'completed');
+  assert.equal(native.data.get('lampa_sync_watchlater_sync_v1').links['anime:37585'].catalog, 'anime');
+});
+
+test('Watchlist does not match two Simkl versions that share TMDB ID and year/title context is required', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const cardContext = createCardContextAdapter();
+  const card = { id: 7, source: 'tmdb', media_type: 'movie', title: 'Ghost in the Shell', year: 1995, ids: { tmdb: 14092 } };
+  cardContext.remember(card, { catalog: 'anime', source: 'tmdb' });
+  const rows = [
+    { status: 'completed', anime_type: 'movie', show: { title: 'Ghost in the Shell', year: 1995, ids: { simkl: 37585, tmdb: 14092 } } },
+    { status: 'plantowatch', anime_type: 'movie', show: { title: 'Ghost in the Shell 2.0', year: 2008, ids: { simkl: 39956, tmdb: 14092 } } }
+  ];
+  const storage = createStorageAdapter(fakeStorage({}));
+  const service = createWatchlistService({
+    provider: { getAccountId: () => '101', request: async () => ({}) },
+    library: {
+      getAccountId: () => '101',
+      getCollections: async () => ({ anime: rows, movies: [], shows: [] }),
+      getCachedCollections: () => ({ anime: rows, movies: [], shows: [] }),
+      invalidate() {}
+    },
+    storage,
+    favorites: { get: () => [], add() {}, remove() {}, on: () => () => {} },
+    cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+
+  const result = await service.getStatus(card);
+  assert.equal(result.state, 'resolved');
+  assert.equal(result.item.ids.simkl, 37585);
+  assert.equal(result.status, 'completed');
+});
+
+test('Watchlist refuses ambiguous catalog matches and does not mutate Simkl', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const cardContext = createCardContextAdapter();
+  const card = { id: 7, source: 'tmdb', media_type: 'movie', title: 'Ghost in the Shell', year: 1995, ids: { tmdb: 14092 } };
+  cardContext.remember(card, { catalog: 'anime', source: 'tmdb' });
+  const rows = ['37585', '39956'].map((id) => ({
+    status: 'completed',
+    anime_type: 'movie',
+    show: { title: 'Ghost in the Shell', year: 1995, ids: { simkl: id, tmdb: 14092 } }
+  }));
+  let writeCount = 0;
+  const service = createWatchlistService({
+    provider: { getAccountId: () => '101', request: async () => { writeCount += 1; return {}; } },
+    library: { getAccountId: () => '101', getCollections: async () => ({ anime: rows, movies: [], shows: [] }), getCachedCollections: () => ({ anime: rows, movies: [], shows: [] }), invalidate() {} },
+    storage: createStorageAdapter(fakeStorage({})),
+    favorites: { get: () => [], add() {}, remove() {}, on: () => () => {} },
+    cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+
+  await assert.rejects(service.setStatus(card, 'completed'), (error) => error.code === 'AMBIGUOUS_IDENTITY');
+  assert.equal(writeCount, 0);
+});
+
+test('Watchlist updates Simkl and adds/removes the same card in Lampa Watch Later', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const cardContext = createCardContextAdapter();
+  const card = { id: 7, source: 'tmdb', media_type: 'movie', title: 'Movie', year: 2020, ids: { tmdb: 700 } };
+  cardContext.remember(card, { catalog: 'movies', source: 'tmdb' });
+  const list = [];
+  const calls = [];
+  const listeners = {};
+  const favorites = {
+    get: () => list,
+    add(item, type) {
+      assert.equal(type, 'wath');
+      list.push(item);
+      listeners.add?.({ where: 'wath', card: item });
+    },
+    remove(item, type) {
+      assert.equal(type, 'wath');
+      const index = list.indexOf(item);
+      if (index >= 0) list.splice(index, 1);
+      listeners.remove?.({ where: 'wath', method: 'id', card: item });
+    },
+    on(type, fn) { listeners[type] = fn; return () => { delete listeners[type]; }; }
+  };
+  let remoteStatus = null;
+  const statusChanges = [];
+  const library = {
+    getAccountId: () => '101',
+    getCollections: async (collections = ['movies']) => ({
+      movies: collections.includes('movies') && remoteStatus ? [{ status: remoteStatus, movie: { title: 'Movie', year: 2020, ids: { simkl: 777, tmdb: 700 } } }] : [],
+      shows: [],
+      anime: []
+    }),
+    getCachedCollections: () => ({ movies: [], shows: [], anime: [] }),
+    invalidate() {}
+  };
+  const service = createWatchlistService({
+    provider: {
+      getAccountId: () => '101',
+      async request(method, path, body) {
+        calls.push({ method, path, body });
+        assert.equal(body.to, undefined);
+        remoteStatus = body.movies[0].to;
+        return { added: { movies: [{ ...body.movies[0] }] } };
+      }
+    },
+    library,
+    storage: createStorageAdapter(fakeStorage({})),
+    favorites,
+    cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+  const unsubscribeStatusChange = service.onStatusChange((change) => statusChanges.push(change));
+  service.start();
+
+  const added = await service.setStatus(card, 'plantowatch');
+  assert.equal(calls[0].path, '/sync/add-to-list');
+  assert.equal(calls[0].body.to, undefined);
+  assert.equal(calls[0].body.movies[0].to, 'plantowatch');
+  assert.equal(list.length, 1);
+  assert.equal(added.local.changed, true);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(statusChanges.map((change) => change.status), ['plantowatch']);
+
+  // A later real user action on the same item must not be swallowed by the
+  // marker created for the synchronous Favorite.add event above.
+  listeners.add({ where: 'wath', card });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].body.to, undefined);
+  assert.equal(calls[1].body.movies[0].to, 'plantowatch');
+  assert.deepEqual(statusChanges.map((change) => change.status), ['plantowatch', 'plantowatch']);
+
+  const completed = await service.setStatus(card, 'completed');
+  assert.equal(calls[2].body.to, undefined);
+  assert.equal(calls[2].body.movies[0].to, 'completed');
+  assert.equal(list.length, 0);
+  assert.equal(completed.local.changed, true);
+  assert.deepEqual(Object.keys(service.getLocalState().links), []);
+  assert.equal(service.getLocalState().suppressed, undefined);
+  assert.deepEqual(statusChanges.map((change) => change.status), ['plantowatch', 'plantowatch', 'completed']);
+  unsubscribeStatusChange();
+  service.stop();
+});
+
+test('Confirmed Simkl status refreshes the UI even when Lampa Watch Later reconciliation fails', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const cardContext = createCardContextAdapter();
+  const card = { id: 8, source: 'tmdb', media_type: 'movie', title: 'Local failure', year: 2021, ids: { tmdb: 808 } };
+  cardContext.remember(card, { catalog: 'movies', source: 'tmdb' });
+  let remoteStatus = null;
+  const changes = [];
+  const service = createWatchlistService({
+    provider: {
+      getAccountId: () => '101',
+      async request(method, path, body) {
+        assert.equal(method, 'POST');
+        assert.equal(path, '/sync/add-to-list');
+        remoteStatus = body.movies[0].to;
+        return { added: { movies: [{}] } };
+      }
+    },
+    library: {
+      getAccountId: () => '101',
+      async getCollections(collections) {
+        return { movies: collections.includes('movies') && remoteStatus
+          ? [{ status: remoteStatus, movie: { title: 'Local failure', year: 2021, ids: { simkl: 888, tmdb: 808 } } }]
+          : [], shows: [], anime: [] };
+      },
+      getCachedCollections: () => ({ movies: [], shows: [], anime: [] }),
+      invalidate() {}
+    },
+    storage: createStorageAdapter(fakeStorage({})),
+    favorites: { get: () => [], add() { throw new Error('Lampa Favorites write failed'); }, remove() {}, on: () => () => {} },
+    cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+  service.onStatusChange((change) => changes.push(change));
+
+  const result = await service.setStatus(card, 'plantowatch');
+  assert.equal(remoteStatus, 'plantowatch');
+  assert.equal(result.status, 'plantowatch');
+  assert.equal(result.local.changed, false);
+  assert.match(result.local.error, /Favorites write failed/);
+  assert.deepEqual(changes.map((change) => change.status), ['plantowatch']);
+});
+
+test('Confirmed Simkl deletion refreshes the UI even when Lampa Later cleanup fails', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const cardContext = createCardContextAdapter();
+  const card = { id: 18, source: 'tmdb', media_type: 'movie', title: 'Local delete failure', year: 2021, ids: { tmdb: 818 } };
+  cardContext.remember(card, { catalog: 'movies', source: 'tmdb' });
+  let remoteStatus = 'completed';
+  const changes = [];
+  const service = createWatchlistService({
+    provider: {
+      getAccountId: () => '101',
+      async request(method, path) {
+        assert.equal(method, 'POST');
+        assert.equal(path, '/sync/history/remove');
+        remoteStatus = null;
+        return { removed: { movies: 1 } };
+      }
+    },
+    library: {
+      getAccountId: () => '101',
+      async getCollections(collections) {
+        return { movies: collections.includes('movies') && remoteStatus
+          ? [{ status: remoteStatus, movie: { title: 'Local delete failure', year: 2021, ids: { simkl: 898, tmdb: 818 } } }]
+          : [], shows: [], anime: [] };
+      },
+      getCachedCollections: () => ({ movies: [], shows: [], anime: [] }),
+      invalidate() {}
+    },
+    storage: createStorageAdapter(fakeStorage({})),
+    favorites: {
+      get: () => [card],
+      add() {},
+      remove() { throw new Error('Lampa Favorites remove failed'); },
+      on: () => () => {}
+    },
+    cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+  service.onStatusChange((change) => changes.push(change));
+
+  const result = await service.removeFromSimkl(card);
+  assert.equal(remoteStatus, null);
+  assert.equal(result.state, 'not-found');
+  assert.equal(result.status, null);
+  assert.equal(result.local.changed, false);
+  assert.match(result.local.error, /Favorites remove failed/);
+  assert.deepEqual(changes.map((change) => change.status), [null]);
+});
+
+test('Plugin-owned status reconciliation bypasses the manual Later removal interceptor', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createFavoritesAdapter } = await import('../src/lampa/favorites-adapter.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const card = { id: 100, source: 'tmdb', media_type: 'movie', title: 'The Accountant', year: 2016, ids: { tmdb: 100 } };
+  let later = [card];
+  let providerStatus = 'plantowatch';
+  let intercepted = 0;
+  const Favorite = {
+    get({ type }) { return type === 'wath' ? later : []; },
+    check(item) { return { wath: later.some((entry) => String(entry.id) === String(item.id)) }; },
+    toggle() { throw new Error('unexpected native toggle'); },
+    remove(type, item) {
+      assert.equal(type, 'wath');
+      later = later.filter((entry) => String(entry.id) !== String(item.id));
+      return true;
+    },
+    clear() { later = []; return true; }
+  };
+  const Lampa = { Favorite };
+  const favorites = createFavoritesAdapter(Lampa);
+  const cardContext = createCardContextAdapter();
+  cardContext.remember(card, { catalog: 'movies', source: 'tmdb' });
+  const entry = { status: providerStatus, movie: { title: 'The Accountant', year: 2016, ids: { simkl: 600, tmdb: 100 } } };
+  const library = {
+    getAccountId: () => '101',
+    async getCollections() { return { movies: [entry], shows: [], anime: [] }; },
+    getCachedCollections() { return { movies: [entry], shows: [], anime: [] }; },
+    invalidate() {}
+  };
+  const service = createWatchlistService({
+    provider: {
+      getAccountId: () => '101',
+      async request(method, path, body) {
+        assert.equal(method, 'POST');
+        assert.equal(path, '/sync/add-to-list');
+        assert.equal(body.to, undefined);
+        providerStatus = body.movies[0].to;
+        entry.status = providerStatus;
+        return { added: { movies: 1 } };
+      }
+    },
+    library,
+    storage: createStorageAdapter(fakeStorage({})),
+    favorites,
+    cardContext,
+    statusService: { assertAllowed() { return true; } }
+  });
+  const interceptor = createFavoriteRemovalInterceptor({
+    Lampa, favorites, isEnabled: () => true,
+    isInternalMutation: () => service.isMutating(),
+    onRemove: () => { intercepted += 1; }
+  });
+  interceptor.start();
+
+  const result = await service.setStatus(card, 'completed');
+
+  assert.equal(result.status, 'completed');
+  assert.deepEqual(later, [], 'the linked Later card must be removed after Simkl leaves Plan to Watch');
+  assert.equal(intercepted, 0, 'the sync-owned Favorite.remove must not be treated as a manual user action');
+  interceptor.stop();
+});
+
+test('Manual Watch Later removal never persists a local suppression exception', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const cardContext = createCardContextAdapter();
+  const card = { id: 7, source: 'tmdb', media_type: 'movie', title: 'Movie', year: 2020, ids: { tmdb: 700 } };
+  cardContext.remember(card, { catalog: 'movies', source: 'tmdb' });
+  const list = [card];
+  const storage = createStorageAdapter(fakeStorage({
+    lampa_sync_watchlater_sync_v1: {
+      account_id: '101', links: {}, suppressed: [{ collection: 'movies', ids: { tmdb: 700 } }],
+      initial_sync_completed_at: ''
+    }
+  }));
+  const service = createWatchlistService({
+    provider: { getAccountId: () => '101', request: async () => { throw new Error('must not call Simkl'); } },
+    library: { getAccountId: () => '101', getCollections: async () => ({ movies: [], shows: [], anime: [] }), getCachedCollections: () => ({ movies: [], shows: [], anime: [] }), invalidate() {} },
+    storage,
+    favorites: {
+      get: () => list,
+      add() {},
+      remove(item) { const index = list.indexOf(item); if (index >= 0) list.splice(index, 1); },
+      on() { return () => {}; }
+    },
+    cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+  const result = await service.removeFromLater(card);
+  assert.equal(result.state, 'removed');
+  assert.deepEqual(list, []);
+  assert.equal(service.getLocalState().suppressed, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(storage.get('lampa_sync_watchlater_sync_v1', {}), 'suppressed'), false);
+});
+
+test('A Lampa Later card absent from every Simkl collection can still be removed without a local exception', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const cardContext = createCardContextAdapter();
+  const card = { id: 700, source: 'tmdb', media_type: 'movie', title: 'Not in Simkl', year: 2020 };
+  const list = [card];
+  const service = createWatchlistService({
+    provider: { getAccountId: () => '101', request: async () => { throw new Error('no provider write expected'); } },
+    library: {
+      getAccountId: () => '101',
+      getCollections: async () => ({ movies: [], shows: [], anime: [] }),
+      getCachedCollections: () => ({ movies: [], shows: [], anime: [] }),
+      invalidate() {}
+    },
+    storage: createStorageAdapter(fakeStorage({})),
+    favorites: {
+      get: () => list,
+      add() {},
+      remove(item) { const index = list.indexOf(item); if (index >= 0) list.splice(index, 1); },
+      on() { return () => {}; }
+    },
+    cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+
+  const target = await service.getStatus(card);
+  assert.equal(target.state, 'not-found');
+  const result = await service.removeFromLater(card);
+  assert.equal(result.state, 'removed');
+  assert.deepEqual(list, []);
+  assert.equal(service.getLocalState().suppressed, undefined);
+});
+
+test('Favorite removal interceptor catches toggle, direct remove, and bulk clear before mutation', () => {
+  const first = { id: 1, media_type: 'movie' };
+  const second = { id: 2, media_type: 'tv' };
+  const later = [first, second];
+  const nativeCalls = [];
+  const queued = [];
+  let internalMutation = false;
+  const favorite = {
+    check(card) { return { wath: later.some((item) => String(item.id) === String(card.id)) }; },
+    toggle(where, card) { nativeCalls.push(['toggle', where, card.id]); return 'native-toggle'; },
+    remove(where, card) { nativeCalls.push(['remove', where, card.id]); return 'native-remove'; },
+    clear(where, card) { nativeCalls.push(['clear', where, card?.id]); return 'native-clear'; }
+  };
+  const Lampa = { Favorite: favorite };
+  const favorites = { get(type) { assert.equal(type, 'wath'); return later; } };
+  const interceptor = createFavoriteRemovalInterceptor({
+    Lampa, favorites, isEnabled: () => true,
+    isInternalMutation: () => internalMutation,
+    onRemove: (card) => queued.push(card.id)
+  });
+
+  assert.equal(interceptor.start(), true);
+  assert.equal(favorite.toggle('wath', first), false);
+  assert.equal(favorite.remove('wath', first), false);
+  assert.equal(favorite.clear('wath'), false);
+  assert.equal(favorite.toggle('like', first), 'native-toggle');
+  assert.equal(favorite.toggle('wath', { id: 3 }), 'native-toggle');
+  assert.deepEqual(queued, [1, 1, 1, 2]);
+  assert.deepEqual(nativeCalls, [['toggle', 'like', 1], ['toggle', 'wath', 3]]);
+
+  internalMutation = true;
+  assert.equal(favorite.remove('wath', first), 'native-remove');
+  internalMutation = false;
+  assert.deepEqual(queued, [1, 1, 1, 2], 'plugin-owned removal must not open the manual-removal flow');
+  assert.deepEqual(nativeCalls.at(-1), ['remove', 'wath', 1]);
+
+  assert.equal(interceptor.stop(), true);
+  assert.equal(favorite.toggle('wath', first), 'native-toggle');
+  assert.deepEqual(nativeCalls.at(-1), ['toggle', 'wath', 1]);
+});
+
+
+test('An open Lampa card refreshes its Simkl status icon after a Watch Later status change', async () => {
+  const { createWatchlistUI } = await import('../src/ui/watchlist-ui.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+
+  const card = { id: 700, source: 'tmdb', media_type: 'movie', type: 'movie', title: 'Live status test', year: 2020, ids: { tmdb: 700 } };
+  const cardContext = createCardContextAdapter();
+  let fullListener = null;
+  let statusListener = null;
+
+  function createButton() {
+    return {
+      length: 1,
+      attributes: {},
+      icon: '',
+      textValue: '',
+      attr(name, value) { this.attributes[name] = value; return this; },
+      find(selector) {
+        if (selector === 'svg') return { html: (value) => { this.icon = value; return this; } };
+        if (selector === 'span') return { text: (value) => { this.textValue = value; return this; } };
+        return { length: 0 };
+      },
+      on() { return this; }
+    };
+  }
+  let renderedButton = null;
+  let bodyButton = null;
+  const actions = {
+    length: 1,
+    find(selector) {
+      if (selector === '.lampa-sync-watchlist-button') return bodyButton || { length: 0 };
+      if (selector === '.button--book') return { last: () => ({ length: 0 }) };
+      return { length: 0 };
+    },
+    append(value) { bodyButton = value; renderedButton = value; return this; }
+  };
+  const body = { find: () => actions };
+  let activityRenderCalls = 0;
+  const activity = { render: () => {
+    activityRenderCalls += 1;
+    return { find: () => ({ find: () => ({ length: 0 }) }) };
+  } };
+  const Lampa = {
+    Listener: {
+      follow(name, listener) { assert.equal(name, 'full'); fullListener = listener; },
+      remove(name, listener) { if (name === 'full' && fullListener === listener) fullListener = null; }
+    },
+    Storage: { get: (key, fallback) => key === 'language' ? 'en' : fallback },
+    Favorite: {},
+    Select: { show() {} },
+    Notice: { show() {} }
+  };
+  const provider = {
+    getAccountId: () => '101',
+    capabilities: { statuses: { movies: ['plantowatch', 'completed', 'dropped'] } }
+  };
+  let currentStatus = 'dropped';
+  let statusReads = 0;
+  let resolveStaleRead = null;
+  const watchlist = {
+    getStatus() {
+      statusReads += 1;
+      if (statusReads === 1) return Promise.resolve({ state: 'resolved', collection: 'movies', status: currentStatus });
+      return new Promise((resolve) => { resolveStaleRead = resolve; });
+    },
+    async setStatus(_card, status) { currentStatus = status; return { status, local: { changed: true } }; },
+    onStatusChange(listener) { statusListener = listener; return () => { statusListener = null; }; }
+  };
+  const favorites = { get: () => [], on: () => () => {} };
+  const root = {
+    jQuery: (value) => {
+      if (value === '.full-start-new__buttons .lampa-sync-watchlist-button') {
+        return renderedButton || { length: 0 };
+      }
+      if (typeof value === 'string' && value.includes('lampa-sync-watchlist-button')) {
+        return createButton();
+      }
+      return { text() { return this; } };
+    },
+    console
+  };
+  const ui = createWatchlistUI({
+    Lampa, root, watchlist, provider, favorites, cardContext,
+    createRemovalInterceptor: () => ({ start: () => true, stop() {} })
+  });
+
+  ui.start();
+  fullListener({ type: 'start', data: { movie: card }, object: { activity: { catalog: 'movies' } } });
+  fullListener({ type: 'complite', data: { movie: card }, body, object: { activity } });
+  await new Promise((resolve) => setImmediate(resolve));
+  const originalButton = renderedButton;
+  assert.equal(originalButton.attributes['data-lampa-sync-status'], 'dropped');
+  assert.equal(activityRenderCalls, 0, 'the active detail-card DOM must come from the full event body');
+
+  // A repeated completion event may start another initial status read. Keep
+  // that response pending to prove it cannot overwrite a newer event.
+  fullListener({ type: 'complite', data: { movie: card }, body, object: { activity } });
+  assert.equal(statusReads, 2);
+
+  // This is the event emitted after the native Lampa Later action has been
+  // confirmed by Simkl. The detail view remains open throughout.
+  // Lampa may replace the complete action strip while keeping the same detail
+  // card open. The event.body and its old button are now stale; a fresh document
+  // query must locate the current button.
+  renderedButton = createButton();
+  const currentButton = renderedButton;
+  currentStatus = 'plantowatch';
+  statusListener({ card, status: 'plantowatch', collection: 'movies' });
+  assert.equal(currentButton.attributes['data-lampa-sync-status'], 'plantowatch');
+  assert.equal(currentButton.textValue, 'Plan to Watch');
+  assert.notEqual(originalButton.attributes['data-lampa-sync-status'], 'plantowatch',
+    'the detached button mock must not be mistaken for the currently rendered button');
+  resolveStaleRead({ state: 'resolved', collection: 'movies', status: 'dropped' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(currentButton.attributes['data-lampa-sync-status'], 'plantowatch');
+
+  // An unrelated title must not change the currently open card's icon.
+  statusListener({
+    card: { id: 999, source: 'tmdb', media_type: 'movie', type: 'movie', title: 'Other movie', year: 2021, ids: { tmdb: 999 } },
+    status: 'completed',
+    collection: 'movies'
+  });
+  assert.equal(currentButton.attributes['data-lampa-sync-status'], 'plantowatch');
+
+  ui.stop();
+  assert.equal(statusListener, null);
+});
+
+test('Manual Later removal offers only supported replacement statuses and a separately confirmed full deletion', async () => {
+  const { createWatchlistUI } = await import('../src/ui/watchlist-ui.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+
+  async function run(collection, expectedStatuses, action = 'delete', expectedStatus = '') {
+    const card = { id: 90, media_type: collection === 'movies' ? 'movie' : 'tv', title: 'Removal test' };
+    let menu = null;
+    let modal = null;
+    const calls = [];
+    const favorite = {
+      check: () => ({ wath: true }),
+      toggle: () => 'native-toggle',
+      remove: () => 'native-remove',
+      clear: () => 'native-clear'
+    };
+    const Lampa = {
+      Favorite: favorite,
+      Listener: { follow() {}, remove() {} },
+      Storage: { get: (key, fallback) => key === 'language' ? 'en' : fallback },
+      Select: { show: (value) => { menu = value; }, close() {} },
+      Modal: { open: (value) => { modal = value; }, close() {} },
+      Notice: { show() {} }
+    };
+    const favorites = { get: () => [card], remove() {} };
+    const provider = {
+      getAccountId: () => '101',
+      capabilities: SIMKL_CAPABILITIES
+    };
+    const watchlist = {
+      getStatus: async () => ({ state: 'resolved', collection, status: 'plantowatch' }),
+      setStatus: async (_card, status) => { calls.push(status); return { status, local: { changed: true } }; },
+      removeFromSimkl: async () => { calls.push('full-remove'); return { state: 'not-found' }; },
+      removeFromLater: async () => { calls.push('local-remove'); return { state: 'removed' }; }
+    };
+    const root = {
+      jQuery: () => ({ text(value) { this.value = value; return this; } }),
+      console
+    };
+    const ui = createWatchlistUI({
+      Lampa, root, watchlist, provider, favorites, cardContext: createCardContextAdapter(),
+      createRemovalInterceptor: (onRemove) => createFavoriteRemovalInterceptor({
+        Lampa, favorites, isEnabled: () => true, onRemove
+      })
+    });
+
+    ui.start();
+    assert.equal(favorite.toggle('wath', card), false);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(menu);
+    const titles = menu.items.map((item) => item.title);
+    assert.deepEqual(titles.slice(0, expectedStatuses.length), expectedStatuses);
+    const cancelItem = menu.items[expectedStatuses.length];
+    assert.equal(cancelItem.title, 'Cancel');
+    assert.equal(cancelItem.template, 'selectbox_icon');
+    assert.match(cancelItem.icon, /M19 12H5/);
+    assert.equal(titles.at(-1), 'Remove from Simkl');
+
+    if (action === 'status') {
+      await menu.items[0].onSelect();
+      assert.deepEqual(calls, [expectedStatus]);
+      assert.equal(modal, null);
+    } else if (action === 'cancel') {
+      await menu.items[expectedStatuses.length].onSelect();
+      assert.deepEqual(calls, []);
+      assert.equal(modal, null);
+    } else {
+      const removePromise = menu.items.at(-1).onSelect();
+      assert.ok(modal);
+      assert.equal(modal.buttons.length, 2);
+      assert.equal(calls.includes('full-remove'), false);
+      await modal.buttons[1].onSelect();
+      await removePromise;
+      assert.deepEqual(calls, ['full-remove']);
+    }
+    ui.stop();
+  }
+
+  await run('movies', ['Completed', 'Dropped'], 'delete');
+  await run('movies', ['Completed', 'Dropped'], 'status', 'completed');
+  await run('shows', ['Watching', 'Completed', 'On Hold', 'Dropped'], 'status', 'watching');
+  await run('anime', ['Watching', 'Completed', 'On Hold', 'Dropped'], 'cancel');
+});
+
+test('Watchlist Sync imports only Simkl Plan to Watch entries and persists remote checkpoint', async () => {
+  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
+  const playback = createFakePlayback();
+  const card = { id: 55, media_type: 'tv', title: 'Example Show', year: 2022, ids: { tmdb: 55 } };
+  const entry = { status: 'plantowatch', show: { title: 'Example Show', year: 2022, ids: { simkl: 555, tmdb: 55 } } };
+  const imported = [];
+  let saved = { account_id: '101', links: {}, initial_sync_completed_at: '' };
+  let libraryCalls = 0;
+  const watchlist = {
+    getLocalState: () => structuredClone(saved),
+    saveLocalState: (value) => { saved = structuredClone(value); },
+    importFromProvider: async (item, collection, resolve) => {
+      const resolved = await resolve();
+      imported.push({ item, collection, resolved });
+      return { state: 'imported', card: resolved };
+    }
+  };
+  const feature = createWatchlistSyncFeature({
+    library: {
+      getAccountId: () => '101',
+      getCollections: async () => {
+        libraryCalls += 1;
+        return { movies: [], shows: [entry], anime: [] };
+      }
+    },
+    watchlist,
+    favorites: { get: () => [] },
+    mediaResolver: { resolve: async () => card },
+    playback,
+    storage: createStorageAdapter(fakeStorage({})),
+    setTimer: () => 1,
+    clearTimer() {},
+    setRepeater: () => 2,
+    clearRepeater() {}
+  });
+
+  feature.start();
+  const report = await feature.poll();
+  assert.equal(report.state, 'complete');
+  assert.equal(imported.length, 1);
+  assert.equal(imported[0].collection, 'shows');
+  assert.equal(imported[0].resolved, card);
+  assert.equal(libraryCalls, 1);
+  assert.ok(saved.last_remote_sync_at);
+  feature.stop();
+});
+
+test('Watchlist Sync defers provider list reads while playback is active', async () => {
+  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
+  const playback = createFakePlayback();
+  let calls = 0;
+  const feature = createWatchlistSyncFeature({
+    library: { getAccountId: () => '101', getCollections: async () => { calls += 1; return { movies: [], shows: [], anime: [] }; } },
+    watchlist: { getLocalState: () => ({ account_id: '101', links: {} }), saveLocalState() {}, importFromProvider: async () => ({ state: 'already-present' }) },
+    favorites: { get: () => [] },
+    mediaResolver: { resolve: async () => null },
+    playback,
+    storage: createStorageAdapter(fakeStorage({})),
+    setTimer: () => 1,
+    clearTimer() {},
+    setRepeater: () => 2,
+    clearRepeater() {}
+  });
+  feature.start();
+
+  playback.emit({ type: 'player:start' });
+  const deferred = await feature.poll();
+  assert.equal(deferred.state, 'deferred-playback');
+  assert.equal(calls, 0);
+
+  playback.emit({ type: 'player:close' });
+  const completed = await feature.poll();
+  assert.equal(completed.state, 'complete');
+  assert.equal(calls, 1);
+  feature.stop();
+});
+
+test('Watchlist Sync removes linked Later cards when Simkl status leaves Plan to Watch', async () => {
+  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
+  const playback = createFakePlayback();
+  const entry = { status: 'completed', movie: { title: 'Movie', year: 2020, ids: { simkl: 77 } } };
+  const removed = [];
+  const saved = {
+    account_id: '101',
+    links: { 'movies:77': { collection: 'movies', ids: { simkl: 77 }, title: 'Movie', year: 2020, lampa_id: 7 } },
+  };
+  const feature = createWatchlistSyncFeature({
+    library: { getAccountId: () => '101', getCollections: async () => ({ movies: [entry], shows: [], anime: [] }) },
+    watchlist: {
+      getLocalState: () => structuredClone(saved),
+      saveLocalState() {},
+        findLinkForProviderEntry: () => ({ key: 'movies:77', link: saved.links['movies:77'] }),
+      removeFromProvider: async (item, collection) => { removed.push({ item, collection }); return { state: 'removed' }; },
+      importFromProvider: async () => ({ state: 'already-present' })
+    },
+    favorites: { get: () => [] },
+    mediaResolver: { resolve: async () => null },
+    playback,
+    storage: createStorageAdapter(fakeStorage({})),
+    setTimer: () => 1,
+    clearTimer() {},
+    setRepeater: () => 2,
+    clearRepeater() {}
+  });
+  feature.start();
+  const report = await feature.poll();
+  assert.equal(report.removed, 1);
+  assert.equal(removed.length, 1);
+  assert.equal(removed[0].collection, 'movies');
+  feature.stop();
+});
+
+test('Initial Watch Later sync uploads Lampa-only entries and marks completion only after reconcile', async () => {
+  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
+  const playback = createFakePlayback();
+  const card = { id: 7, media_type: 'movie', title: 'Local Movie', year: 2020, ids: { tmdb: 700 } };
+  let addedToSimkl = false;
+  let saved = { account_id: '101', links: {}, initial_sync_completed_at: '' };
+  const feature = createWatchlistSyncFeature({
+    library: {
+      getAccountId: () => '101',
+      async getCollections(_collections, options = {}) {
+        return {
+          movies: addedToSimkl ? [{ status: 'plantowatch', movie: { title: 'Local Movie', year: 2020, ids: { simkl: 777, tmdb: 700 } } }] : [],
+          shows: [],
+          anime: []
+        };
+      }
+    },
+    watchlist: {
+      getLocalState: () => structuredClone(saved),
+      saveLocalState: (value) => { saved = structuredClone(value); },
+      getStatus: async () => ({ state: 'not-found', collection: 'movies' }),
+      setStatuses: async (cards, status) => { assert.equal(status, 'plantowatch'); assert.equal(cards.length, 1); addedToSimkl = true; return { uploaded: 1, unchanged: 0, conflicts: [], unresolved: [], failed: [] }; },
+        importFromProvider: async () => ({ state: 'already-present' })
+    },
+    favorites: { get: () => [card] },
+    mediaResolver: { resolve: async () => card },
+    playback,
+    storage: createStorageAdapter(fakeStorage({})),
+    setTimer: () => 1,
+    clearTimer() {},
+    setRepeater: () => 2,
+    clearRepeater() {}
+  });
+
+  const result = await feature.runInitialSync();
+  assert.equal(result.state, 'complete');
+  assert.equal(result.uploaded, 1);
+  assert.equal(saved.initial_sync_revision, 6);
+  assert.ok(saved.initial_sync_completed_at);
+});
+
+test('Initial Watch Later sync leaves the completion marker unset when a conflict is unresolved', async () => {
+  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
+  const playback = createFakePlayback();
+  const card = { id: 7, media_type: 'movie', title: 'Local Movie', year: 2020, ids: { tmdb: 700 } };
+  let saved = { account_id: '101', links: {}, initial_sync_completed_at: '' };
+  const feature = createWatchlistSyncFeature({
+    library: { getAccountId: () => '101', getCollections: async () => ({ movies: [], shows: [], anime: [] }) },
+    watchlist: {
+      getLocalState: () => structuredClone(saved),
+      saveLocalState: (value) => { saved = structuredClone(value); },
+      getStatus: async () => ({ state: 'resolved', status: 'completed', collection: 'movies', item: { ids: { simkl: 1 }, title: 'Local Movie', year: 2020 } }),
+      setStatus: async () => { throw new Error('must not overwrite without a conflict choice'); },
+        importFromProvider: async () => ({ state: 'already-present' })
+    },
+    favorites: { get: () => [card] },
+    mediaResolver: { resolve: async () => card },
+    playback,
+    storage: createStorageAdapter(fakeStorage({})),
+    setTimer: () => 1,
+    clearTimer() {},
+    setRepeater: () => 2,
+    clearRepeater() {}
+  });
+
+  const result = await feature.runInitialSync();
+  assert.equal(result.state, 'incomplete');
+  assert.equal(result.conflicts.length, 1);
+  assert.equal(saved.initial_sync_completed_at, '');
+});
+
+
+test('Request Governor enforces Simkl 10 GET/s and 1 POST/s limits in one sequential queue', async () => {
+  const clock = createFakeClock(1000);
+  const governor = createRequestGovernor({
+    now: clock.now,
+    setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer,
+    maxConcurrent: 1
+  });
+  const calls = [];
+  const getOne = governor.execute({
+    providerId: 'simkl',
+    accountId: '101',
+    method: 'GET',
+    operation: 'GET /sync/activities',
+    run: async () => { calls.push(['GET', clock.now()]); return 1; }
+  });
+  const getTwo = governor.execute({
+    providerId: 'simkl',
+    accountId: '101',
+    method: 'GET',
+    operation: 'GET /sync/all-items/anime',
+    run: async () => { calls.push(['GET', clock.now()]); return 2; }
+  });
+
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.length, 1);
+  await clock.advance(99);
+  assert.equal(calls.length, 1);
+  await clock.advance(1);
+  assert.deepEqual(await Promise.all([getOne, getTwo]), [1, 2]);
+  assert.equal(calls[1][1] - calls[0][1], 100);
+
+  const postOne = governor.execute({
+    providerId: 'simkl',
+    accountId: '101',
+    method: 'POST',
+    operation: 'POST /sync/add-to-list',
+    run: async () => { calls.push(['POST', clock.now()]); return 3; }
+  });
+  const postTwo = governor.execute({
+    providerId: 'simkl',
+    accountId: '101',
+    method: 'POST',
+    operation: 'POST /scrobble/start',
+    run: async () => { calls.push(['POST', clock.now()]); return 4; }
+  });
+
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.filter((entry) => entry[0] === 'POST').length, 1);
+  await clock.advance(999);
+  assert.equal(calls.filter((entry) => entry[0] === 'POST').length, 1);
+  await clock.advance(1);
+  assert.deepEqual(await Promise.all([postOne, postTwo]), [3, 4]);
+  const posts = calls.filter((entry) => entry[0] === 'POST');
+  assert.equal(posts[1][1] - posts[0][1], 1000);
+});
+
+test('Watchlist Sync does not create a periodic background polling timer', async () => {
+  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
+  const playback = createFakePlayback();
+  let timeoutCount = 0;
+  const feature = createWatchlistSyncFeature({
+    library: { getAccountId: () => '', getCollections: async () => ({ movies: [], shows: [], anime: [] }) },
+    watchlist: { getLocalState: () => ({ account_id: '', links: {} }), saveLocalState() {}, importFromProvider: async () => ({ state: 'already-present' }) },
+    favorites: { get: () => [] },
+    mediaResolver: { resolve: async () => null },
+    playback,
+    storage: createStorageAdapter(fakeStorage({})),
+    setTimer: () => { timeoutCount += 1; return timeoutCount; },
+    clearTimer() {},
+    setRepeater: () => { throw new Error('periodic timers are not allowed'); },
+    clearRepeater() {}
+  });
+  feature.start();
+  assert.equal(timeoutCount, 1);
+  feature.stop();
+});
+
+
+test('Watchlist batch upload sends at most one add-to-list POST per collection and verifies links', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const cardContext = createCardContextAdapter();
+  const cards = [
+    { id: 1, source: 'tmdb', media_type: 'movie', title: 'Movie One', year: 2020, ids: { tmdb: 101 } },
+    { id: 2, source: 'tmdb', media_type: 'movie', title: 'Movie Two', year: 2021, ids: { tmdb: 102 } },
+    { id: 3, source: 'tmdb', media_type: 'tv', title: 'Show One', year: 2022, ids: { tmdb: 103 } }
+  ];
+  cardContext.remember(cards[0], { catalog: 'movies', source: 'tmdb' });
+  cardContext.remember(cards[1], { catalog: 'movies', source: 'tmdb' });
+  cardContext.remember(cards[2], { catalog: 'shows', source: 'tmdb' });
+
+  let remote = { movies: [], shows: [], anime: [] };
+  const posts = [];
+  const favoriteCards = [];
+  const storage = createStorageAdapter(fakeStorage({}));
+  const library = {
+    getAccountId: () => '101',
+    getCollections: async () => structuredClone(remote),
+    getCachedCollections: () => structuredClone(remote),
+    invalidate(collection) {
+      if (collection) remote[collection] = remote[collection] || [];
+    },
+    async getCollection(collection) { return remote[collection]; }
+  };
+  const favorites = {
+    get: () => favoriteCards,
+    add(card, type) { assert.equal(type, 'wath'); favoriteCards.push(card); },
+    remove(card, type) { const index = favoriteCards.indexOf(card); if (index >= 0) favoriteCards.splice(index, 1); },
+    on: () => () => {}
+  };
+  const service = createWatchlistService({
+    provider: {
+      getAccountId: () => '101',
+      async request(method, path, payload) {
+        posts.push({ method, path, payload });
+        const collection = ['movies', 'shows', 'anime'].find((name) => Array.isArray(payload[name]));
+        remote[collection] = payload[collection].map((item, index) => {
+          assert.equal(item.to, 'plantowatch');
+          const simklId = collection === 'movies' ? 500 + index : 700;
+          return {
+            status: item.to,
+            ...(collection === 'movies'
+              ? { movie: { ...item, ids: { ...item.ids, simkl: simklId } } }
+              : { show: { ...item, ids: { ...item.ids, simkl: simklId } } })
+          };
+        });
+        return { added: { [collection]: payload[collection].map((item) => ({ ...item })) } };
+      }
+    },
+    library,
+    storage,
+    favorites,
+    cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+
+  const report = await service.setStatuses(cards, 'plantowatch');
+  assert.equal(posts.length, 2);
+  assert.ok(posts.every((entry) => entry.payload.to === undefined));
+  assert.deepEqual(posts.map((entry) => entry.payload.movies?.[0]?.to || entry.payload.shows?.[0]?.to), [
+    'plantowatch', 'plantowatch'
+  ]);
+  assert.equal(posts.find((entry) => entry.payload.movies)?.payload.movies.length, 2);
+  assert.equal(posts.find((entry) => entry.payload.shows)?.payload.shows.length, 1);
+  assert.equal(report.uploaded, 3);
+  assert.equal(favoriteCards.length, 3);
+  assert.equal(Object.keys(service.getLocalState().links).length, 3);
+});
+
+test('Watchlist identity resolution writes the matched Simkl catalog back to Lampa context', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const cardContext = createCardContextAdapter();
+  const card = { id: 14092, source: 'tmdb', media_type: 'movie', title: 'Ghost in the Shell', year: 1995, ids: { tmdb: 14092 } };
+  const animeEntry = {
+    status: 'completed',
+    anime_type: 'movie',
+    show: { title: 'Ghost in the Shell', year: 1995, ids: { simkl: 37585, tmdb: 14092 } }
+  };
+  const service = createWatchlistService({
+    provider: { getAccountId: () => '101', request: async () => ({}) },
+    library: {
+      getAccountId: () => '101',
+      getCollections: async () => ({ movies: [], shows: [], anime: [animeEntry] }),
+      getCachedCollections: () => ({ movies: [], shows: [], anime: [animeEntry] }),
+      invalidate() {}
+    },
+    storage: createStorageAdapter(fakeStorage({})),
+    favorites: { get: () => [], add() {}, remove() {}, on: () => () => {} },
+    cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+
+  const result = await service.getStatus(card);
+  assert.equal(result.collection, 'anime');
+  assert.equal(cardContext.resolve(card).catalog, 'anime');
+  const cloned = structuredClone(card);
+  assert.equal(cardContext.resolve(cloned).catalog, 'anime');
+});
+
+
+test('Three-collection Simkl sync uses one full request, one delta request, and one deletion diff', async () => {
+  const { createSimklLibraryRepository } = await import('../src/providers/simkl/library-repository.js');
+  const native = fakeStorage({});
+  let now = 1000;
+  let activities = {
+    all: 'snapshot-1',
+    movies: { all: 'm1', completed: 'm1' },
+    tv_shows: { all: 's1', watching: 's1' },
+    anime: { all: 'a1', completed: 'a1' }
+  };
+  const calls = [];
+  let phase = 0;
+  const provider = {
+    getAccountId: () => '101',
+    async request(method, path) {
+      calls.push({ method, path });
+      if (path === '/sync/activities') return structuredClone(activities);
+      if (path === '/sync/all-items') return { movies: [], shows: [], anime: [] };
+      if (path === '/sync/all-items?date_from=snapshot-1' && phase === 1) {
+        return {
+          movies: [{ status: 'plantowatch', movie: { title: 'New movie', year: 2020, ids: { simkl: 10 } } }],
+          shows: [{ status: 'watching', show: { title: 'New show', year: 2021, ids: { simkl: 20 } } }],
+          anime: [{ status: 'completed', show: { title: 'New anime', year: 2022, ids: { simkl: 30 } }, anime_type: 'movie' }]
+        };
+      }
+      if (path === '/sync/all-items?extended=simkl_ids_only' && phase === 2) {
+        return {
+          movies: [{ movie: { ids: { simkl: 10 } } }],
+          shows: [{ show: { ids: { simkl: 20 } } }],
+          anime: [{ show: { ids: { simkl: 30 } } }]
+        };
+      }
+      throw new Error('Unexpected request: ' + path);
+    },
+    async getAllItems(collection) { throw new Error('Per-collection request is not expected: ' + collection); },
+    invalidateCache() {}
+  };
+  const repository = createSimklLibraryRepository({
+    provider,
+    storage: createStorageAdapter(native),
+    now: () => now
+  });
+
+  const initial = await repository.getCollections(['movies', 'shows', 'anime'], { forceFull: true });
+  assert.deepEqual(Object.keys(initial), ['movies', 'shows', 'anime']);
+  assert.deepEqual(calls.map((call) => call.path), ['/sync/activities', '/sync/all-items']);
+
+  phase = 1;
+  now += 20_001;
+  activities = {
+    all: 'snapshot-2',
+    movies: { all: 'm2', completed: 'm2', plantowatch: 'm2' },
+    tv_shows: { all: 's2', watching: 's2' },
+    anime: { all: 'a2', completed: 'a2' }
+  };
+  const delta = await repository.getCollections(['movies', 'shows', 'anime']);
+  assert.equal(delta.movies.length, 1);
+  assert.equal(delta.shows.length, 1);
+  assert.equal(delta.anime.length, 1);
+  assert.deepEqual(calls.slice(2).map((call) => call.path), ['/sync/activities', '/sync/all-items?date_from=snapshot-1']);
+
+  phase = 2;
+  now += 20_001;
+  activities = {
+    all: 'snapshot-3',
+    movies: { all: 'm3', completed: 'm2', plantowatch: 'm2', removed_from_list: 'mr3' },
+    tv_shows: { all: 's3', watching: 's2', removed_from_list: 'sr3' },
+    anime: { all: 'a3', completed: 'a2', removed_from_list: 'ar3' }
+  };
+  const afterRemoval = await repository.getCollections(['movies', 'shows', 'anime']);
+  assert.deepEqual(afterRemoval.movies.map((item) => item.movie.ids.simkl), [10]);
+  assert.deepEqual(afterRemoval.shows.map((item) => item.show.ids.simkl), [20]);
+  assert.deepEqual(afterRemoval.anime.map((item) => item.show.ids.simkl), [30]);
+  assert.deepEqual(calls.slice(4).map((call) => call.path), ['/sync/activities', '/sync/all-items?extended=simkl_ids_only']);
+});
+
+
+test('AUTH V2 Device Authorization respects authorization_pending and slow_down intervals', async () => {
+  const { createSimklAuthAdapter } = await import('../src/providers/simkl/auth.js');
+  let currentTime = 1000;
+  const native = fakeStorage({
+    lampa_sync_simkl_client_id: 'client-1',
+    lampa_sync_remember_auth: true
+  });
+  const calls = [];
+  const sleeps = [];
+  const auth = createSimklAuthAdapter({
+    storage: createStorageAdapter(native),
+    now: () => currentTime,
+    http: {
+      async oauthPost(path, values) {
+        calls.push({ path, values });
+        if (calls.length === 1 || calls.length === 2) {
+          const error = new Error(calls.length === 1 ? 'pending' : 'slow down');
+          error.status = 400;
+          error.apiCode = calls.length === 1 ? 'authorization_pending' : 'slow_down';
+          throw error;
+        }
+        return {
+          access_token: 'device-access',
+          refresh_token: 'device-refresh',
+          expires_in: 604800,
+          scope: 'media:read media:write'
+        };
+      }
+    }
+  });
+  const result = await auth.pollDeviceAuthorization({
+    device_code: 'device-code',
+    expires_in: 900,
+    interval: 5
+  }, {
+    sleep: async (milliseconds) => { sleeps.push(milliseconds); currentTime += milliseconds; }
+  });
+
+  assert.deepEqual(sleeps, [5000, 5000, 10000]);
+  assert.equal(calls.length, 3);
+  assert.equal(result.access_token, 'device-access');
+  assert.equal(auth.isConnected(), true);
+});
+
+test('AUTH V2 Device Authorization cancels without accepting a late token', async () => {
+  const { createSimklAuthAdapter } = await import('../src/providers/simkl/auth.js');
+  const native = fakeStorage({ lampa_sync_simkl_client_id: 'client-1' });
+  const auth = createSimklAuthAdapter({
+    storage: createStorageAdapter(native),
+    http: {
+      oauthPost: async () => {
+        const error = new Error('authorization pending');
+        error.status = 400;
+        error.apiCode = 'authorization_pending';
+        throw error;
+      }
+    }
+  });
+
+  await assert.rejects(auth.pollDeviceAuthorization({
+    device_code: 'device-code',
+    expires_in: 900,
+    interval: 5
+  }, {
+    sleep: async () => auth.cancelDeviceAuthorization()
+  }), (error) => error.code === 'AUTH_CANCELLED');
+  assert.equal(auth.isConnected(), false);
+});
+
+test('AUTH V2 Device Authorization reports expiry instead of polling past the deadline', async () => {
+  const { createSimklAuthAdapter } = await import('../src/providers/simkl/auth.js');
+  const native = fakeStorage({ lampa_sync_simkl_client_id: 'client-1' });
+  let currentTime = 1000;
+  const auth = createSimklAuthAdapter({
+    storage: createStorageAdapter(native),
+    now: () => currentTime,
+    http: { oauthPost: async () => { throw new Error('must not poll after expiry'); } }
+  });
+
+  await assert.rejects(auth.pollDeviceAuthorization({
+    device_code: 'device-code',
+    expires_in: 1,
+    interval: 5
+  }, {
+    sleep: async (milliseconds) => { currentTime += milliseconds; }
+  }), (error) => error.code === 'EXPIRED_TOKEN');
+});
+
+
+test('Single-collection full refresh persists the global activities.all baseline', async () => {
+  const { createSimklLibraryRepository } = await import('../src/providers/simkl/library-repository.js');
+  const native = fakeStorage({});
+  const repository = createSimklLibraryRepository({
+    provider: {
+      getAccountId: () => '101',
+      request: async (_method, path) => {
+        assert.equal(path, '/sync/activities');
+        return { all: 'global-activity-time', anime: { all: 'anime-activity-time', completed: 'anime-completed' } };
+      },
+      getAllItems: async (collection) => ({ [collection]: [] }),
+      invalidateCache() {}
+    },
+    storage: createStorageAdapter(native)
+  });
+
+  await repository.getCollection('anime');
+  const cache = native.data.get('lampa_sync_watchlist_cache_v1');
+  assert.equal(cache.activity_all, 'global-activity-time');
+  assert.equal(cache.activity_anime.all, 'anime-activity-time');
+});
+
+test('TMDB Anime episode scrobbling uses show coordinates; anime-native IDs use flat anime episode numbers', async () => {
+  const { createScrobblingFeature } = await import('../src/features/scrobbling/scrobbling.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+
+  async function scrobble(card, fields) {
+    const playback = createFakePlayback();
+    const clock = createFakeClock();
+    const storage = createStorageAdapter(fakeStorage({ lampa_sync_scrobble_enabled: true }));
+    const cardContext = createCardContextAdapter();
+    cardContext.remember(card, { catalog: 'anime', source: card.source || 'tmdb' });
+    const calls = [];
+    const feature = createScrobblingFeature({
+      provider: { request: async (_method, _path, body, options) => { options?.onDispatch?.(); calls.push(body); return {}; } },
+      storage, playback, cardContext, now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer
+    });
+    feature.start();
+    playback.emit({
+      type: 'player:start',
+      playdata: { card, fields },
+      activity: { movie: card, fields: { media_type: card.media_type } }
+    });
+    playback.emit({ type: 'video:play', details: { currentTime: 0, videoDuration: 100, readyState: 3 } });
+    await clock.advance(3000);
+    feature.stop();
+    return calls[0];
+  }
+
+  const westernCoordinates = await scrobble({
+    id: 10, source: 'tmdb', media_type: 'tv', title: 'Anime TV', year: 2024, ids: { tmdb: 10, tvdb: 20 }
+  }, { season: 2, episode: 4 });
+  assert.ok(westernCoordinates.show);
+  assert.deepEqual(westernCoordinates.episode, { season: 2, number: 4 });
+  assert.equal(westernCoordinates.anime, undefined);
+
+  const absoluteCoordinates = await scrobble({
+    id: 11, source: 'anilist', media_type: 'tv', title: 'Anime TV', year: 2024,
+    ids: { anilist: 123, mal: 456 }
+  }, { episode: 31 });
+  assert.ok(absoluteCoordinates.anime);
+  assert.deepEqual(absoluteCoordinates.episode, { number: 31 });
+  assert.equal(absoluteCoordinates.show, undefined);
+});
+
+
+test('TMDB resolver refuses a shared IMDb/TMDB ID when the returned cut has a different title and year', async () => {
+  const { createLampaMediaResolver } = await import('../src/lampa/media-resolver.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const cardContext = createCardContextAdapter();
+  const returnedMovie = {
+    id: 14092,
+    title: 'Ghost in the Shell',
+    original_title: 'Ghost in the Shell',
+    release_date: '1995-11-18',
+    imdb_id: 'tt1260502',
+    ids: { tmdb: 14092, imdb: 'tt1260502' }
+  };
+  const resolver = createLampaMediaResolver({
+    Lampa: {
+      Api: {
+        sources: {
+          tmdb: {
+            get: (_path, _params, success) => success(returnedMovie)
+          }
+        }
+      }
+    },
+    cardContext
+  });
+  const entry = {
+    status: 'plantowatch',
+    anime_type: 'movie',
+    show: {
+      title: 'Ghost in the Shell 2.0',
+      year: 2008,
+      ids: { simkl: 39956, tmdb: 14092, imdb: 'tt1260502' }
+    }
+  };
+
+  await assert.rejects(
+    resolver.resolve(entry, 'anime'),
+    (error) => error.code === 'TMDB_IDENTITY_NOT_FOUND'
+  );
+});
+
+test('TMDB resolver accepts an exact title/year match even when TMDB and IMDb IDs overlap', async () => {
+  const { createLampaMediaResolver } = await import('../src/lampa/media-resolver.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const cardContext = createCardContextAdapter();
+  const resolver = createLampaMediaResolver({
+    Lampa: {
+      Api: {
+        sources: {
+          tmdb: {
+            get: (_path, _params, success) => success({
+              id: 14092,
+              title: 'Ghost in the Shell',
+              original_title: 'Ghost in the Shell',
+              release_date: '1995-11-18',
+              imdb_id: 'tt1260502',
+              ids: { tmdb: 14092, imdb: 'tt1260502' }
+            })
+          }
+        }
+      }
+    },
+    cardContext
+  });
+  const entry = {
+    status: 'completed',
+    anime_type: 'movie',
+    show: {
+      title: 'Ghost in the Shell',
+      year: 1995,
+      ids: { simkl: 37585, tmdb: 14092, imdb: 'tt1260502' }
+    }
+  };
+
+  const resolved = await resolver.resolve(entry, 'anime');
+  assert.equal(resolved.title, 'Ghost in the Shell');
+  assert.equal(resolved.year, 1995);
+  assert.equal(cardContext.resolve(resolved).catalog, 'anime');
+});
+
+
+test('Sync Engine rolls back already-started modules when a later module fails to start', async () => {
+  const { createSyncEngine } = await import('../src/sync/sync-engine.js');
+  const order = [];
+  const provider = {
+    id: 'simkl',
+    capabilities: SIMKL_CAPABILITIES,
+    request: async () => ({})
+  };
+  const engine = createSyncEngine({
+    provider,
+    modules: [
+      { id: 'first', start: () => { order.push('start:first'); }, stop: () => { order.push('stop:first'); } },
+      { id: 'broken', start: () => { order.push('start:broken'); throw new Error('startup failure'); }, stop: () => { order.push('stop:broken'); } },
+      { id: 'never', start: () => { order.push('start:never'); }, stop: () => { order.push('stop:never'); } }
+    ]
+  });
+
+  await assert.rejects(engine.start(), /startup failure/);
+  assert.deepEqual(order, ['start:first', 'start:broken', 'stop:first']);
+  assert.equal(engine.isStarted(), false);
+  assert.deepEqual(engine.getStartedModules(), []);
+});
+
+test('Sync Engine attempts every module cleanup even when one stop handler fails', async () => {
+  const { createSyncEngine } = await import('../src/sync/sync-engine.js');
+  const order = [];
+  const provider = { id: 'simkl', capabilities: SIMKL_CAPABILITIES, request: async () => ({}) };
+  const engine = createSyncEngine({
+    provider,
+    modules: [
+      { id: 'first', start() {}, stop() { order.push('first'); throw new Error('cannot stop first'); } },
+      { id: 'second', start() {}, stop() { order.push('second'); } }
+    ]
+  });
+
+  await engine.start();
+  await assert.rejects(engine.stop(), (error) => error.code === 'FEATURE_STOP_FAILED');
+  assert.deepEqual(order, ['second', 'first']);
+  assert.equal(engine.isStarted(), false);
+});
+
+test('Watchlist Sync reports disconnected rather than throwing when Simkl AUTH V2 is absent', async () => {
+  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
+  const playback = createFakePlayback();
+  const feature = createWatchlistSyncFeature({
+    library: {
+      getAccountId() { throw new Error('Simkl account is not available'); },
+      getCollections: async () => { throw new Error('must not call API'); }
+    },
+    watchlist: { getLocalState: () => ({}), saveLocalState() {}, importFromProvider: async () => ({ state: 'already-present' }) },
+    favorites: { get: () => [] },
+    mediaResolver: { resolve: async () => null },
+    playback,
+    storage: createStorageAdapter(fakeStorage({})),
+    setTimer: () => 1,
+    clearTimer() {}
+  });
+
+  feature.start();
+  assert.deepEqual(await feature.poll(), { state: 'disconnected' });
+  assert.deepEqual(await feature.runInitialSync(), { state: 'disconnected' });
+  feature.stop();
+});
+
+
+test('Remote status changes remove linked Later cards regardless of their original owner', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const cardContext = createCardContextAdapter();
+  const card = { id: 7, media_type: 'movie', title: 'My local movie', year: 2020, ids: { tmdb: 700 } };
+  cardContext.remember(card, { catalog: 'movies', source: 'tmdb' });
+  const list = [card];
+  const entry = {
+    status: 'completed',
+    movie: { title: 'My local movie', year: 2020, ids: { simkl: 77, tmdb: 700 } }
+  };
+  const service = createWatchlistService({
+    provider: { getAccountId: () => '101', request: async () => ({}) },
+    library: {
+      getAccountId: () => '101',
+      getCollections: async () => ({ movies: [entry], shows: [], anime: [] }),
+      getCachedCollections: () => ({ movies: [entry], shows: [], anime: [] }),
+      invalidate() {}
+    },
+    storage: createStorageAdapter(fakeStorage({})),
+    favorites: { get: () => list, add() {}, remove(item) { list.splice(list.indexOf(item), 1); }, on: () => () => {} },
+    cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+
+  await service.getStatus(card);
+  assert.equal(service.getLocalState().links['movies:77'].imported, undefined);
+  const result = await service.removeFromProvider(entry, 'movies');
+  assert.equal(result.state, 'removed');
+  assert.deepEqual(list, []);
+  assert.equal(service.getLocalState().links['movies:77'], undefined);
+});
+
+test('When a remote Simkl item disappears, every linked Later card is removed regardless of origin', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const cardContext = createCardContextAdapter();
+
+  async function run(imported) {
+    const card = { id: imported ? 8 : 9, media_type: 'movie', title: 'Local movie', year: 2020, ids: { tmdb: 800 } };
+    cardContext.remember(card, { catalog: 'movies', source: 'tmdb' });
+    const list = [card];
+    const native = fakeStorage({
+      lampa_sync_watchlater_sync_v1: {
+        account_id: '101',
+        links: {
+          'movies:88': {
+            collection: 'movies', ids: { simkl: 88, tmdb: 800 }, title: 'Local movie',
+            year: 2020, lampa_collection: 'movies', catalog: 'movies', lampa_id: card.id,
+            imported
+          }
+        },
+        initial_sync_completed_at: ''
+      }
+    });
+    const service = createWatchlistService({
+      provider: { getAccountId: () => '101', request: async () => ({}) },
+      library: {
+        getAccountId: () => '101',
+        getCollections: async () => ({ movies: [], shows: [], anime: [] }),
+        getCachedCollections: () => ({ movies: [], shows: [], anime: [] }),
+        invalidate() {}
+      },
+      storage: createStorageAdapter(native),
+      favorites: {
+        get: () => list,
+        add(item) { list.push(item); },
+        remove(item) { const index = list.indexOf(item); if (index >= 0) list.splice(index, 1); },
+        on: () => () => {}
+      },
+      cardContext,
+      statusService: { assertAllowed: () => true }
+    });
+
+    const result = await service.removeMissingLink('movies:88');
+    return { result, list, state: service.getLocalState() };
+  }
+  const importedResult = await run(true);
+  assert.equal(importedResult.result.state, 'removed');
+  assert.equal(importedResult.list.length, 0);
+  assert.equal(importedResult.state.links['movies:88'], undefined);
+
+  const userResult = await run(false);
+  assert.equal(userResult.result.state, 'removed');
+  assert.equal(userResult.list.length, 0);
+  assert.equal(userResult.state.links['movies:88'], undefined);
+});
+
+
+test('Explicit Lampa-wins initial-sync decision force-moves an existing Simkl record to Plan to Watch', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const cardContext = createCardContextAdapter();
+  const card = { id: 18, source: 'tmdb', media_type: 'movie', title: 'Conflict Movie', year: 2021, ids: { tmdb: 1800 } };
+  cardContext.remember(card, { catalog: 'movies', source: 'tmdb' });
+  let remoteStatus = 'completed';
+  const calls = [];
+  const list = [card];
+  const service = createWatchlistService({
+    provider: {
+      getAccountId: () => '101',
+      async request(method, path, body) {
+        calls.push({ method, path, body });
+        assert.equal(body.to, undefined);
+        remoteStatus = body.movies[0].to;
+        return { added: { movies: [{ ...body.movies[0] }] } };
+      }
+    },
+    library: {
+      getAccountId: () => '101',
+      async getCollections(collections = ['movies']) {
+        return {
+          movies: collections.includes('movies') ? [{
+            status: remoteStatus,
+            movie: { title: 'Conflict Movie', year: 2021, ids: { simkl: 918, tmdb: 1800 } }
+          }] : [],
+          shows: [],
+          anime: []
+        };
+      },
+      getCachedCollections: () => ({ movies: [], shows: [], anime: [] }),
+      invalidate() {}
+    },
+    storage: createStorageAdapter(fakeStorage({})),
+    favorites: {
+      get: () => list,
+      add(item) { list.push(item); },
+      remove(item) { const index = list.indexOf(item); if (index >= 0) list.splice(index, 1); },
+      on: () => () => {}
+    },
+    cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+
+  const guarded = await service.setStatuses([card], 'plantowatch');
+  assert.equal(guarded.conflicts.length, 1);
+  assert.equal(calls.length, 0);
+
+  const forced = await service.setStatuses([card], 'plantowatch', { force: true });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.to, undefined);
+  assert.equal(calls[0].body.movies[0].to, 'plantowatch');
+  assert.deepEqual(calls[0].body.movies[0].ids, { tmdb: 1800, simkl: 918 });
+  assert.equal(forced.uploaded, 1);
+  assert.equal(remoteStatus, 'plantowatch');
+});
+
+
+test('Lampa playback adapter prefers the live Player start payload over stale Player.playdata', async () => {
+  const { createPlaybackAdapter } = await import('../src/lampa/playback-adapter.js');
+  const playerHandlers = new Map();
+  const videoHandlers = new Map();
+  const stale = { card: { title: 'Old episode' }, fields: { season: 1, episode: 1 } };
+  const current = { card: { title: 'Current episode' }, fields: { season: 4, episode: 9 } };
+  const Lampa = {
+    Player: {
+      listener: {
+        follow(name, handler) { playerHandlers.set(name, handler); },
+        remove() {}
+      },
+      playdata: () => stale
+    },
+    PlayerVideo: {
+      listener: {
+        follow(name, handler) { videoHandlers.set(name, handler); },
+        remove() {}
+      },
+      video: () => null
+    },
+    Activity: { active: () => null }
+  };
+  const playback = createPlaybackAdapter({ Lampa });
+  const events = [];
+  playback.onEvent((event) => events.push(event));
+  playback.start();
+  playerHandlers.get('start')(current);
+
+  assert.equal(events.length, 1);
+  assert.equal(events[0].type, 'player:start');
+  assert.equal(events[0].playdata, current);
+  assert.notEqual(events[0].playdata, stale);
+  playback.stop();
+});
+
+test('Player start payload drives episode scrobbling even when Player.playdata is stale', async () => {
+  const { createScrobblingFeature } = await import('../src/features/scrobbling/scrobbling.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const playback = createFakePlayback();
+  const clock = createFakeClock();
+  const storage = createStorageAdapter(fakeStorage({ lampa_sync_scrobble_enabled: true }));
+  const cardContext = createCardContextAdapter();
+  const card = {
+    id: 321, source: 'tmdb', media_type: 'tv', title: 'Currently playing series',
+    first_air_date: '2024-01-01', ids: { tmdb: 321, tvdb: 654 }
+  };
+  cardContext.remember(card, { catalog: 'shows', source: 'tmdb' });
+  const calls = [];
+  const feature = createScrobblingFeature({
+    provider: {
+      isConnected: () => true,
+      request: async (method, path, body, options) => {
+        options?.onDispatch?.();
+        calls.push({ method, path, body });
+        return { action: 'scrobble_started' };
+      }
+    },
+    storage, playback, cardContext,
+    now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer
+  });
+  feature.start();
+
+  playback.emit({
+    type: 'player:start',
+    playdata: {
+      card,
+      fields: { season: 3, episode: 7, title: 'Episode title' }
+    },
+    activity: { movie: card, fields: { type: 'tv' } }
+  });
+  playback.emit({ type: 'video:play', details: { currentTime: 0, videoDuration: 1200, readyState: 3 } });
+  await clock.advance(3000);
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].path, '/scrobble/start?min_progress=80');
+  assert.deepEqual(calls[0].body.show.ids, { tmdb: 321, tvdb: 654 });
+  assert.deepEqual(calls[0].body.episode, { season: 3, number: 7, title: 'Episode title' });
+  feature.stop();
+});
+
+test('New series can be added to Watching when playback progress scrobbling is disabled', async () => {
+  const { createScrobblingFeature } = await import('../src/features/scrobbling/scrobbling.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const playback = createFakePlayback();
+  const cardContext = createCardContextAdapter();
+  const card = {
+    id: 777, source: 'tmdb', media_type: 'tv', title: 'New series',
+    first_air_date: '2025-01-01', ids: { tmdb: 777 }
+  };
+  cardContext.remember(card, { catalog: 'shows', source: 'tmdb' });
+  const libraryCalls = [];
+  const providerCalls = [];
+  const storage = createStorageAdapter(fakeStorage({
+    lampa_sync_scrobble_enabled: false,
+    lampa_sync_auto_add_show_watching: true
+  }));
+  const feature = createScrobblingFeature({
+    provider: {
+      isConnected: () => true,
+      async request(method, path, body) {
+        providerCalls.push({ method, path, body });
+        return { added: { shows: 1 } };
+      }
+    },
+    library: {
+      async getCollections(collections) {
+        libraryCalls.push(collections);
+        return { shows: [], anime: [] };
+      },
+      invalidate() {}
+    },
+    storage, playback, cardContext
+  });
+  feature.start();
+  playback.emit({
+    type: 'player:start',
+    playdata: { card },
+    activity: { movie: card, fields: { type: 'tv' } }
+  });
+  playback.emit({ type: 'video:play', details: { currentTime: 0, videoDuration: 1200, readyState: 3 } });
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(libraryCalls, [['shows', 'anime']]);
+  assert.equal(providerCalls.length, 1);
+  assert.equal(providerCalls[0].method, 'POST');
+  assert.equal(providerCalls[0].path, '/sync/add-to-list');
+  assert.deepEqual(providerCalls[0].body, { shows: [{ ids: { tmdb: 777 }, to: 'watching' }] });
+  assert.equal(feature.getState().pendingCount, 0);
+  feature.stop();
+});
+
+test('Scrobbling does not duplicate Watching when an Anime series already exists in Simkl Anime', async () => {
+  const { createScrobblingFeature } = await import('../src/features/scrobbling/scrobbling.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const playback = createFakePlayback();
+  const clock = createFakeClock();
+  const storage = createStorageAdapter(fakeStorage({
+    lampa_sync_scrobble_enabled: true,
+    lampa_sync_auto_add_show_watching: true
+  }));
+  const cardContext = createCardContextAdapter();
+  const card = {
+    id: 42, source: 'tmdb', media_type: 'tv', title: 'Anime series', year: 2024,
+    ids: { tmdb: 42, tvdb: 420 }
+  };
+  cardContext.remember(card, { catalog: 'anime', source: 'tmdb' });
+  const libraryCalls = [];
+  const providerCalls = [];
+  const feature = createScrobblingFeature({
+    provider: {
+      isConnected: () => true,
+      request: async (method, path, body, options) => {
+        options?.onDispatch?.();
+        providerCalls.push({ method, path, body });
+        return {};
+      }
+    },
+    library: {
+      async getCollections(collections) {
+        libraryCalls.push(collections);
+        return {
+          shows: [],
+          anime: [{
+            status: 'watching',
+            show: { title: 'Anime series', year: 2024, ids: { simkl: 4200, tmdb: 42, tvdb: 420 } }
+          }]
+        };
+      }
+    },
+    storage,
+    playback,
+    cardContext,
+    now: clock.now,
+    setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer
+  });
+  feature.start();
+  playback.emit({
+    type: 'player:start',
+    playdata: { card, fields: { season: 1, episode: 1 } },
+    activity: { movie: card, fields: { type: 'tv' } }
+  });
+  playback.emit({ type: 'video:play', details: { currentTime: 0, videoDuration: 100, readyState: 3 } });
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(libraryCalls, [['shows', 'anime']]);
+  assert.equal(providerCalls.some((call) => call.path === '/sync/add-to-list'), false);
+  feature.stop();
+});
+
+
+test('Removing one Simkl cut does not erase a sibling link that shares the same Lampa/TMDB card ID', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const cardContext = createCardContextAdapter();
+  const card = {
+    id: 14092, source: 'tmdb', media_type: 'movie', title: 'Ghost in the Shell',
+    year: 1995, ids: { tmdb: 14092, imdb: 'tt1260502' }
+  };
+  cardContext.remember(card, { catalog: 'anime', source: 'tmdb' });
+  const list = [card];
+  const original = {
+    status: 'completed',
+    anime_type: 'movie',
+    show: { title: 'Ghost in the Shell', year: 1995, ids: { simkl: 37585, tmdb: 14092, imdb: 'tt1260502' } }
+  };
+  const remote = [original];
+  const native = fakeStorage({
+    lampa_sync_watchlater_sync_v1: {
+      account_id: '101',
+      links: {
+        'anime:37585': {
+          collection: 'anime', ids: { simkl: 37585, tmdb: 14092, imdb: 'tt1260502' },
+          title: 'Ghost in the Shell', year: 1995, lampa_collection: 'movies', catalog: 'anime',
+          lampa_id: 14092
+        },
+        'anime:39956': {
+          collection: 'anime', ids: { simkl: 39956, tmdb: 14092, imdb: 'tt1260502' },
+          title: 'Ghost in the Shell 2.0', year: 2008, lampa_collection: 'movies', catalog: 'anime',
+          lampa_id: 14092
+        }
+      },
+        initial_sync_completed_at: ''
+    }
+  });
+  const service = createWatchlistService({
+    provider: {
+      getAccountId: () => '101',
+      async request(method, path) {
+        assert.equal(path, '/sync/history/remove');
+        remote.splice(0, 1);
+        return { removed: { anime: 1 } };
+      }
+    },
+    library: {
+      getAccountId: () => '101',
+      getCollections: async () => ({ movies: [], shows: [], anime: remote }),
+      getCachedCollections: () => ({ movies: [], shows: [], anime: remote }),
+      invalidate() {}
+    },
+    storage: createStorageAdapter(native),
+    favorites: {
+      get: () => list,
+      add(item) { list.push(item); },
+      remove(item) { const index = list.indexOf(item); if (index >= 0) list.splice(index, 1); },
+      on: () => () => {}
+    },
+    cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+
+  const result = await service.removeFromSimkl(card);
+  assert.equal(result.state, 'not-found');
+  assert.equal(list.length, 0);
+  const links = service.getLocalState().links;
+  assert.equal(links['anime:37585'], undefined);
+  assert.ok(links['anime:39956']);
+});
+
+
+function createLampaStorageFixture(initial = {}) {
+  const raw = new Map(Object.entries(initial).map(([key, value]) => [
+    key,
+    value !== null && typeof value === 'object' ? JSON.stringify(value) : String(value)
+  ]));
+  const readed = {};
+  const browserStorage = {
+    getItem(key) { return raw.has(key) ? raw.get(key) : null; },
+    removeItem(key) { raw.delete(key); }
+  };
+  const nativeStorage = {
+    get(name, empty) {
+      let item;
+      let value = readed[name];
+      if (typeof value === 'undefined') {
+        item = raw.has(name) ? raw.get(name) : null;
+        value = item;
+      }
+      value = value || empty || '';
+      if (value === 'true' || value === 'false') return value === 'true';
+      if (readed[name] && typeof readed[name] === 'object') return readed[name];
+      const convert = parseInt(value);
+      if (!Number.isNaN(convert) && /^\d+$/.test(String(value))) return convert;
+      const first = typeof value === 'string' ? value[0] : '';
+      if (first === '[' || first === '{') {
+        try { value = JSON.parse(value); } catch {}
+      }
+      readed[name] = value;
+      return value;
+    },
+    set(name, value) {
+      readed[name] = value;
+      const stored = value !== null && typeof value === 'object' ? JSON.stringify(value) : String(value);
+      raw.set(name, stored);
+    },
+    // The real Lampa.Storage.remove is a sync-list helper, not key deletion.
+    remove() {}
+  };
+  return { nativeStorage, browserStorage, raw };
+}
+
+test('legacy settings and AUTH V2 refresh token migrate with real Lampa Storage semantics', async () => {
+  const { nativeStorage, browserStorage, raw } = createLampaStorageFixture({
+    bylampa_simkl_client_id: 'public-client-id',
+    bylampa_simkl_remember_auth: true,
+    bylampa_simkl_scrobble_enabled: false,
+    bylampa_simkl_auto_add_show_watching: false,
+    bylampa_simkl_min_progress: 85,
+    bylampa_simkl_remembered_refresh_v1: {
+      client_id: 'public-client-id',
+      refresh_token: 'existing-refresh-token',
+      refresh_expires_at: Date.now() + 30 * 86400000,
+      saved_at: '2026-12-01T00:00:00.000Z'
+    }
+  });
+  const storage = createStorageAdapter(nativeStorage, browserStorage);
+  const report = migrateLegacyStorage({ storage });
+
+  assert.ok(report.migrated.includes('simkl-client-id'));
+  assert.ok(report.migrated.includes('remember-auth'));
+  assert.ok(report.migrated.includes('simkl-refresh-token'));
+  assert.ok(report.migrated.includes('scrobble-enabled'));
+  assert.ok(report.migrated.includes('auto-add-watching'));
+  assert.ok(report.migrated.includes('completion-threshold'));
+  assert.deepEqual(report.failed, []);
+  assert.equal(storage.get('lampa_sync_scrobble_enabled', true), false);
+  assert.equal(storage.get('lampa_sync_auto_add_show_watching', true), false);
+  assert.equal(storage.get('lampa_sync_scrobble_completion_percent', 80), 85);
+  assert.equal(raw.has('bylampa_simkl_client_id'), false);
+  assert.equal(raw.has('bylampa_simkl_remembered_refresh_v1'), false);
+
+  const { createSimklAuthAdapter } = await import('../src/providers/simkl/auth.js');
+  const auth = createSimklAuthAdapter({
+    storage,
+    http: {
+      async oauthPost(path, body) {
+        assert.equal(path, '/oauth2/token');
+        assert.equal(body.grant_type, 'refresh_token');
+        assert.equal(body.refresh_token, 'existing-refresh-token');
+        return {
+          access_token: 'refreshed-access-token',
+          refresh_token: 'rotated-refresh-token',
+          expires_in: 3600,
+          scope: 'media:read media:write'
+        };
+      }
+    }
+  });
+  const restored = await auth.restore();
+  assert.equal(restored.state, 'restored');
+  assert.equal(auth.isConnected(), true);
+  assert.equal(auth.getClientId(), 'public-client-id');
+  assert.equal(auth.rememberEnabled(), true);
+});
+
+test('manual production and test URL installs receive distinct display names', () => {
+  const installed = [
+    { url: 'https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync.js?cache=true', status: 1 },
+    { url: 'https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync-test.js', status: 1 },
+    { url: 'https://example.com/other.js', status: 1, name: 'Other Plugin' }
+  ];
+  let saved = 0;
+  const Lampa = {
+    Plugins: {
+      get: () => installed,
+      save: () => { saved += 1; }
+    }
+  };
+
+  const result = setInstalledPluginName(Lampa);
+  assert.deepEqual(result, { matched: true, changed: true });
+  assert.equal(installed[0].name, 'Lampa Sync');
+  assert.equal(installed[1].name, 'Lampa Sync Test');
+  assert.equal(installed[2].name, 'Other Plugin');
+  assert.equal(saved, 1);
+});
+
+test('plugin name registration does nothing when the current Pages URL is not installed', () => {
+  const installed = [{ url: 'https://example.com/plugin.js', status: 1 }];
+  let saved = 0;
+  const result = setInstalledPluginName({
+    Plugins: { get: () => installed, save: () => { saved += 1; } }
+  });
+  assert.deepEqual(result, { matched: false, changed: false });
+  assert.equal(saved, 0);
+});
+
+
+test('Lampa Sync settings entry includes the actual runtime version and an original sync icon', () => {
+  assert.equal(settingsComponentName('0.1.0-alpha.1'), 'Lampa Sync · 0.1.0-alpha.1');
+  assert.equal(settingsComponentName(' 2.4.1 '), 'Lampa Sync · 2.4.1');
+  assert.equal(settingsComponentName('', 'Custom name'), 'Custom name');
+  assert.match(SETTINGS_COMPONENT_ICON, /^<svg\b/);
+  assert.match(SETTINGS_COMPONENT_ICON, /viewBox="0 0 24 24"/);
+  const iconStrokeColors = [...SETTINGS_COMPONENT_ICON.matchAll(/stroke="([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual([...new Set(iconStrokeColors)], ['currentColor']);
+  assert.doesNotMatch(SETTINGS_COMPONENT_ICON, /#FFBF00|yellow/i);
+  assert.doesNotMatch(SETTINGS_COMPONENT_ICON, /Simkl|<text/i);
+});
+
+test('account subscription status explains connection, plan, verification date and stale state', () => {
+  assert.equal(
+    accountStatusDescription({ connected: false, language: 'ru' }),
+    'Подключите Simkl, чтобы проверить тариф аккаунта.'
+  );
+  assert.equal(
+    accountStatusDescription({ connected: true, language: 'en' }),
+    'The Simkl account plan has not been checked yet.'
+  );
+  const accountStatus = { plan: 'free', checked_at: '2026-12-25T10:15:00.000Z' };
+  const formatDate = () => '25.12.2026 14:15';
+  assert.equal(
+    accountStatusDescription({ accountStatus, connected: true, language: 'ru', formatDate }),
+    'Тариф: FREE · проверено: 25.12.2026 14:15'
+  );
+  assert.equal(
+    accountStatusDescription({ accountStatus, connected: true, loading: true, language: 'en', formatDate }),
+    'Checking… Last known plan: FREE · checked: 25.12.2026 14:15'
+  );
+  assert.equal(
+    accountStatusDescription({ accountStatus, connected: true, error: true, language: 'ru', formatDate }),
+    'Не удалось обновить. Последнее значение: FREE · проверено: 25.12.2026 14:15'
+  );
+  assert.equal(
+    accountStatusDescription({ connected: true, error: true, language: 'en' }),
+    'Could not retrieve the Simkl account status.'
+  );
+});
+
+
+test('Simkl daily quota reset is calculated at midnight in New York across DST', () => {
+  const winterNow = Date.parse('2026-12-25T02:00:00.000Z');
+  assert.equal(nextSimklQuotaResetAt(winterNow), Date.parse('2026-12-25T05:00:00.000Z'));
+
+  // On the 2026 spring-forward date, the following local midnight is EDT.
+  const dstNow = Date.parse('2026-03-08T06:30:00.000Z');
+  assert.equal(nextSimklQuotaResetAt(dstNow), Date.parse('2026-03-09T04:00:00.000Z'));
+});
+
+test('API quota setting shows consumed requests out of the account limit and reset countdown', () => {
+  const status = {
+    limit: 500,
+    remaining: 400,
+    observedAt: Date.parse('2026-12-25T01:50:00.000Z'),
+    resetAt: Date.parse('2026-12-25T05:00:00.000Z')
+  };
+  const en = rateLimitDescription({
+    rateLimitStatus: status,
+    connected: true,
+    now: Date.parse('2026-12-25T02:00:00.000Z'),
+    language: 'en',
+    formatTime: () => '20:50'
+  });
+  assert.match(en, /Used: 100 of 500 requests/);
+  assert.match(en, /updated 20:50/);
+  assert.match(en, /shared across apps/);
+  assert.match(en, /resets in 3h 0m/);
+
+  const ru = rateLimitDescription({
+    rateLimitStatus: status,
+    connected: true,
+    now: Date.parse('2026-12-25T02:00:00.000Z'),
+    language: 'ru',
+    formatTime: () => '20:50'
+  });
+  assert.match(ru, /Потрачено: 100 из 500 запросов/);
+  assert.match(ru, /квота общая для приложений/);
+  assert.match(ru, /сброс через 3 ч 0 мин/);
+});
+
+test('API quota setting does not present expired or missing headers as a live balance', () => {
+  const waiting = rateLimitDescription({ connected: true, language: 'ru' });
+  assert.match(waiting, /Ожидаю заголовки лимита Simkl/);
+
+  const expired = rateLimitDescription({
+    rateLimitStatus: {
+      limit: 500, remaining: 0,
+      observedAt: Date.parse('2026-12-24T22:00:00.000Z'),
+      resetAt: Date.parse('2026-12-25T05:00:00.000Z')
+    },
+    connected: true,
+    now: Date.parse('2026-12-25T05:01:00.000Z'),
+    language: 'en'
+  });
+  assert.match(expired, /Waiting for Simkl rate-limit headers/);
+});
+
+test('Watchlist status icons follow Simkl status metaphors and keep remove distinct from Dropped', () => {
+  assert.match(SIMKL_STATUS_ICONS.watching, /M2\.5 12s.*circle cx="12" cy="12"/s);
+  assert.match(SIMKL_STATUS_ICONS.plantowatch, /<rect x="3\.6" y="4\.6"/);
+  assert.match(SIMKL_STATUS_ICONS.plantowatch, /circle cx="16\.6" cy="16\.2"/);
+  assert.doesNotMatch(SIMKL_STATUS_ICONS.plantowatch, /M6\.2 3\.25h11\.6v17\.5/);
+  assert.match(SIMKL_STATUS_ICONS.completed, /circle cx="12" cy="12".*m7\.3 12\.2/s);
+  assert.match(SIMKL_STATUS_ICONS.hold, /M9\.2 8\.2v7\.6m5\.6/);
+  assert.match(SIMKL_STATUS_ICONS.dropped, /M17 14V2/);
+  assert.match(SIMKL_STATUS_ICONS.remove, /M4 7h16/);
+  assert.notEqual(SIMKL_STATUS_ICONS.dropped, SIMKL_STATUS_ICONS.remove);
+  for (const status of ['watching', 'plantowatch', 'completed', 'hold', 'dropped', 'remove']) {
+    assert.match(simklStatusSvg(status), /^<svg viewBox="0 0 24 24"/);
+  }
+});
+
+test('Settings component registration uses the current runtime version and component SVG icon', async () => {
+  const { createSettingsUI } = await import('../src/ui/settings-ui.js');
+  const components = [];
+  const params = [];
+  const Lampa = {
+    Storage: { get: (key, fallback) => key === 'language' ? 'en' : fallback },
+    SettingsApi: {
+      removeComponent() {},
+      addComponent(value) { components.push(value); },
+      addParam(value) { params.push(value); }
+    }
+  };
+  const runtime = {
+    version: '0.1.0-alpha.1',
+    getSettings: () => ({ clientId: '' }),
+    getState: () => ({ connected: false, accountStatus: null })
+  };
+  const ui = createSettingsUI({
+    Lampa,
+    root: {},
+    storage: fakeStorage({}),
+    getRuntime: () => runtime
+  });
+
+  assert.equal(ui.start(), undefined);
+  assert.equal(components[0].name, 'Lampa Sync · 0.1.0-alpha.1');
+  assert.equal(components[0].icon, SETTINGS_COMPONENT_ICON);
+  assert.ok(params.some((entry) => entry.param.name === 'lampa_sync_account_status'));
+  assert.ok(params.some((entry) => entry.param.name === 'lampa_sync_api_quota'));
+});
+
+test('Settings are split into native root navigation and three subpages', async () => {
+  const { createSettingsUI } = await import('../src/ui/settings-ui.js');
+  const components = [];
+  const params = [];
+  const templates = [];
+  const navigations = [];
+  const Lampa = {
+    Storage: { get: (key, fallback) => key === 'language' ? 'en' : fallback },
+    Template: { add: (...args) => templates.push(args) },
+    Settings: { create: (component, options) => navigations.push({ component, options }) },
+    SettingsApi: {
+      removeComponent() {},
+      addComponent(value) { components.push(value); },
+      addParam(value) { params.push(value); }
+    }
+  };
+  const ui = createSettingsUI({
+    Lampa,
+    root: {},
+    storage: fakeStorage({}),
+    getRuntime: () => ({
+      version: '0.1.0-alpha.5',
+      getSettings: () => ({ clientId: '' }),
+      getState: () => ({ connected: false, accountStatus: null })
+    })
+  });
+
+  ui.start();
+  assert.deepEqual(components.map((entry) => entry.component), ['lampa_sync_settings']);
+  assert.deepEqual(templates, [
+    ['settings_lampa_sync_settings_account', '<div></div>'],
+    ['settings_lampa_sync_settings_playback', '<div></div>'],
+    ['settings_lampa_sync_settings_watchlist', '<div></div>']
+  ]);
+  const byComponent = (component) => params.filter((entry) => entry.component === component);
+  assert.deepEqual(byComponent('lampa_sync_settings').map((entry) => entry.param.name), [
+    'lampa_sync_open_account', 'lampa_sync_open_playback', 'lampa_sync_open_watchlist'
+  ]);
+  assert.deepEqual(byComponent('lampa_sync_settings_account').map((entry) => entry.param.name), [
+    'lampa_sync_client_id', 'lampa_sync_connect', 'lampa_sync_account_status',
+    'lampa_sync_api_quota', 'lampa_sync_refresh_account', 'lampa_sync_remember_auth',
+    'lampa_sync_disconnect'
+  ]);
+  assert.deepEqual(byComponent('lampa_sync_settings_playback').map((entry) => entry.param.name), [
+    'lampa_sync_scrobble_enabled', 'lampa_sync_auto_add_show_watching', 'lampa_sync_scrobble_completion_percent'
+  ]);
+  assert.deepEqual(byComponent('lampa_sync_settings_watchlist').map((entry) => entry.param.name), [
+    'lampa_sync_watchlist_now', 'lampa_sync_initial_watchlater'
+  ]);
+  assert.equal(byComponent('lampa_sync_settings_account').find((entry) => entry.param.name === 'lampa_sync_remember_auth').param.default, false);
+  assert.equal(byComponent('lampa_sync_settings_playback').find((entry) => entry.param.name === 'lampa_sync_scrobble_enabled').param.default, false);
+  assert.equal(byComponent('lampa_sync_settings_playback').find((entry) => entry.param.name === 'lampa_sync_auto_add_show_watching').param.default, true);
+  assert.equal(byComponent('lampa_sync_settings_playback').find((entry) => entry.param.name === 'lampa_sync_scrobble_completion_percent').param.default, 80);
+
+  const navigation = params.find((entry) => entry.param.name === 'lampa_sync_open_playback');
+  assert.equal(navigation.param.type, 'button');
+  navigation.onChange();
+  assert.equal(navigations[0].component, 'lampa_sync_settings_playback');
+  assert.equal(typeof navigations[0].options.onBack, 'function');
+  navigations[0].options.onBack();
+  assert.equal(navigations[1].component, 'lampa_sync_settings');
+});
+
+test('Simkl account service owns account endpoint parsing and preserves the service contract', async () => {
+  const { createSimklAccountService } = await import('../src/providers/simkl/account.js');
+  const calls = [];
+  let status = null;
+  const auth = {
+    isConnected: () => true,
+    setAccountStatus: (value) => { status = value; return value; },
+    getAccountStatus: () => status,
+    getAccountId: () => status?.account_id ? String(status.account_id) : ''
+  };
+  const service = createSimklAccountService({
+    auth,
+    provider: { request: async (...args) => { calls.push(args); return { account: { id: 123, type: 'VIP' } }; } },
+    now: () => Date.parse('2026-12-25T10:15:00.000Z')
+  });
+
+  assert.deepEqual(await service.refresh(), {
+    account_id: 123,
+    plan: 'vip',
+    checked_at: '2026-12-25T10:15:00.000Z'
+  });
+  assert.deepEqual(calls[0].slice(0, 2), ['GET', '/users/settings']);
+  assert.equal(service.getStatus().plan, 'vip');
+
+  const invalid = createSimklAccountService({
+    auth,
+    provider: { request: async () => ({ account: { id: 123, type: 'enterprise' } }) }
+  });
+  await assert.rejects(invalid.refresh, /invalid account settings response/);
+});
+test('Simkl library refreshes activities on Later entry without discarding cached collections', async () => {
+  const { createSimklLibraryRepository } = await import('../src/providers/simkl/library-repository.js');
+  const native = fakeStorage({
+    lampa_sync_watchlist_cache_v1: {
+      account_id: '101',
+      movies: [],
+      shows: [],
+      anime: [],
+      activity_all: 'old-all',
+      activity_movies: { all: 'old-all', plantowatch: 'old-plan' },
+      activity_tv_shows: { all: 'old-shows' },
+      activity_anime: { all: 'old-anime' }
+    }
+  });
+  const calls = [];
+  let activitiesRead = 0;
+  const beethoven = {
+    status: 'plantowatch',
+    movie: { title: 'Beethoven', year: 1991, ids: { simkl: 500, tmdb: 100 } }
+  };
+  const provider = {
+    getAccountId: () => '101',
+    async request(method, path, body, options) {
+      calls.push({ method, path, options });
+      if (path === '/sync/activities') {
+        activitiesRead += 1;
+        if (activitiesRead === 1) {
+          return {
+            all: 'old-all',
+            movies: { all: 'old-all', plantowatch: 'old-plan' },
+            tv_shows: { all: 'old-shows' },
+            anime: { all: 'old-anime' }
+          };
+        }
+        return {
+          all: 'new-all',
+          movies: { all: 'new-all', plantowatch: 'new-plan' },
+          tv_shows: { all: 'old-shows' },
+          anime: { all: 'old-anime' }
+        };
+      }
+      if (path === '/sync/all-items?date_from=old-all') {
+        return { movies: [beethoven], shows: [], anime: [] };
+      }
+      throw new Error('Unexpected request: ' + path);
+    },
+    async getAllItems() { throw new Error('A delta refresh must not request full collections'); },
+    invalidateCache() {}
+  };
+  const repository = createSimklLibraryRepository({
+    provider,
+    storage: createStorageAdapter(native),
+    now: () => 1000
+  });
+
+  await repository.getCollections(['shows', 'movies', 'anime']);
+  const refreshed = await repository.getCollections(['shows', 'movies', 'anime'], { refreshActivities: true });
+
+  assert.equal(activitiesRead, 2, 'fresh activities must bypass the in-memory TTL cache');
+  assert.equal(calls[1].options.cacheTtlMs, 0);
+  assert.equal(calls.some((call) => call.path === '/sync/all-items?date_from=old-all'), true);
+  assert.equal(refreshed.movies.some((entry) => entry.movie?.ids?.simkl === 500), true);
+  assert.equal(native.data.get('lampa_sync_watchlist_cache_v1').movies.length, 1);
+});
+
+test('Opening Lampa Later triggers a fresh reconciliation and refreshes the visible list after import', async () => {
+  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
+  const playback = createFakePlayback();
+  const card = { id: 100, media_type: 'movie', title: 'Beethoven', year: 1991, ids: { tmdb: 100 } };
+  const entry = { status: 'plantowatch', movie: { title: 'Beethoven', year: 1991, ids: { simkl: 500, tmdb: 100 } } };
+  let activityListener = null;
+  let listRefreshes = 0;
+  let optionsSeen = null;
+  const imported = [];
+  const saved = { account_id: '101', links: {}, initial_sync_completed_at: '' };
+  const feature = createWatchlistSyncFeature({
+    library: {
+      getAccountId: () => '101',
+      async getCollections(collections, options) {
+        optionsSeen = { collections, ...options };
+        return { movies: [entry], shows: [], anime: [] };
+      }
+    },
+    watchlist: {
+      getLocalState: () => structuredClone(saved),
+      saveLocalState() {},
+        importFromProvider: async (item, collection, resolve) => {
+        imported.push({ item, collection, card: await resolve() });
+        return { state: 'imported', card };
+      }
+    },
+    favorites: { get: () => [] },
+    mediaResolver: { resolve: async () => card },
+    activity: {
+      onChange(listener) { activityListener = listener; return () => { activityListener = null; }; },
+      refreshWatchLater() { listRefreshes += 1; return true; }
+    },
+    playback,
+    storage: createStorageAdapter(fakeStorage({})),
+    setTimer: () => 1,
+    clearTimer() {},
+    setRepeater: () => 2,
+    clearRepeater() {}
+  });
+  feature.start();
+
+  const result = await activityListener({ watchLaterActive: true });
+
+  assert.equal(result.state, 'complete');
+  assert.equal(optionsSeen.refreshActivities, true);
+  assert.equal(optionsSeen.forceFull, false);
+  assert.deepEqual(optionsSeen.collections, ['shows', 'movies', 'anime']);
+  assert.equal(imported.length, 1);
+  assert.equal(imported[0].collection, 'movies');
+  assert.equal(imported[0].card, card);
+  assert.equal(listRefreshes, 1);
+  feature.stop();
+  assert.equal(activityListener, null);
+});
+
+test('Later stays synchronized with a low-frequency refresh while its screen remains open', async () => {
+  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
+  const playback = createFakePlayback();
+  const timers = new Map();
+  let timerId = 0;
+  let activityListener = null;
+  let collectionReads = 0;
+  const saved = { account_id: '101', links: {}, initial_sync_completed_at: '' };
+  const feature = createWatchlistSyncFeature({
+    library: {
+      getAccountId: () => '101',
+      async getCollections() { collectionReads += 1; return { movies: [], shows: [], anime: [] }; }
+    },
+    watchlist: {
+      getLocalState: () => structuredClone(saved),
+      saveLocalState() {},
+      async importFromProvider() { return { state: 'already-present' }; }
+    },
+    favorites: { get: () => [] },
+    mediaResolver: { resolve: async () => null },
+    activity: {
+      onChange(listener) { activityListener = listener; return () => { activityListener = null; }; }
+    },
+    playback,
+    storage: createStorageAdapter(fakeStorage({})),
+    focusIntervalMs: 60_000,
+    setTimer(fn, delay) { const id = ++timerId; timers.set(id, { fn, delay }); return id; },
+    clearTimer(id) { timers.delete(id); }
+  });
+  feature.start();
+
+  await activityListener({ watchLaterActive: true });
+  assert.equal(collectionReads, 1);
+  assert.equal(feature.getState().laterViewActive, true);
+  let refresh = [...timers.entries()].find(([, timer]) => timer.delay === 60_000);
+  assert.ok(refresh, 'an active Later screen should schedule a throttled refresh');
+  timers.delete(refresh[0]);
+  await refresh[1].fn();
+  assert.equal(collectionReads, 2);
+  assert.ok([...timers.values()].some((timer) => timer.delay === 60_000), 'refresh should reschedule while Later remains active');
+
+  await activityListener({ watchLaterActive: false });
+  assert.equal(feature.getState().laterViewActive, false);
+  assert.equal([...timers.values()].some((timer) => timer.delay === 60_000), false, 'leaving Later must stop the active-view refresh timer');
+  feature.stop();
+});
+
+test('Later reconciliation retries a transient Beethoven resolver failure with bounded backoff', async () => {
+  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
+  const playback = createFakePlayback();
+  const timers = new Map();
+  let timerId = 0;
+  let activityListener = null;
+  let resolveCalls = 0;
+  let importCalls = 0;
+  const card = { id: 100, media_type: 'movie', title: 'Beethoven', year: 1991, ids: { tmdb: 100 } };
+  const entry = { status: 'plantowatch', movie: { title: 'Beethoven', year: 1991, ids: { simkl: 500, tmdb: 100 } } };
+  const saved = { account_id: '101', links: {}, initial_sync_completed_at: '' };
+  const feature = createWatchlistSyncFeature({
+    library: {
+      getAccountId: () => '101',
+      async getCollections() { return { movies: [entry], shows: [], anime: [] }; }
+    },
+    watchlist: {
+      getLocalState: () => structuredClone(saved),
+      saveLocalState() {},
+      async importFromProvider(_item, _collection, resolve) {
+        importCalls += 1;
+        const resolved = await resolve();
+        return { state: 'imported', card: resolved };
+      }
+    },
+    favorites: { get: () => [] },
+    mediaResolver: {
+      async resolve() {
+        resolveCalls += 1;
+        if (resolveCalls === 1) throw new Error('TMDB temporarily unavailable');
+        return card;
+      }
+    },
+    activity: {
+      onChange(listener) { activityListener = listener; return () => { activityListener = null; }; },
+      refreshWatchLater() {}
+    },
+    playback,
+    storage: createStorageAdapter(fakeStorage({})),
+    setTimer(fn, delay) { const id = ++timerId; timers.set(id, { fn, delay }); return id; },
+    clearTimer(id) { timers.delete(id); }
+  });
+  feature.start();
+
+  const first = await activityListener({ watchLaterActive: true });
+  assert.equal(first.state, 'complete');
+  assert.equal(first.failures.length, 1);
+  assert.equal(feature.getState().pendingPoll, true);
+  const retry = [...timers.entries()].find(([, timer]) => timer.delay === 15_000);
+  assert.ok(retry, 'a transient resolver failure must schedule the first bounded retry');
+  timers.delete(retry[0]);
+  retry[1].fn();
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(resolveCalls, 2);
+  assert.equal(importCalls, 2);
+  assert.equal(feature.getState().pendingPoll, false);
+  feature.stop();
+});
+
+test('Confirmed Simkl scrobble stop notifies Later sync after API success', async () => {
+  const { createScrobblingFeature } = await import('../src/features/scrobbling/scrobbling.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const playback = createFakePlayback();
+  const clock = createFakeClock();
+  const storage = createStorageAdapter(fakeStorage({
+    lampa_sync_scrobble_enabled: true,
+    lampa_sync_scrobble_completion_percent: 80,
+    lampa_sync_auto_add_show_watching: false
+  }));
+  const cardContext = createCardContextAdapter();
+  const card = { id: 100, source: 'tmdb', media_type: 'movie', title: 'The Accountant', year: 2016, ids: { tmdb: 100 } };
+  cardContext.remember(card, { catalog: 'movies', source: 'tmdb' });
+  const calls = [];
+  const reconciliations = [];
+  const feature = createScrobblingFeature({
+    provider: {
+      async request(method, path, body, options) {
+        options?.onDispatch?.();
+        calls.push({ method, path, body });
+        return { action: path.includes('/stop') ? 'completed' : 'start' };
+      }
+    },
+    storage,
+    playback,
+    cardContext,
+    onScrobbleStop: (details) => { reconciliations.push(details); },
+    now: clock.now,
+    setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer
+  });
+  feature.start();
+
+  playback.emit({ type: 'player:start', playdata: { card }, activity: { movie: card } });
+  playback.emit({ type: 'video:play', details: { currentTime: 0, videoDuration: 100, readyState: 3 } });
+  await clock.advance(3000);
+  playback.emit({ type: 'video:ended', details: { currentTime: 100, videoDuration: 100, readyState: 4, ended: true } });
+  await clock.advance(21_000);
+
+  assert.equal(calls.some((call) => call.path.startsWith('/scrobble/stop')), true);
+  assert.equal(reconciliations.length, 1);
+  assert.equal(reconciliations[0].progress, 100);
+  feature.stop();
+});
+
+
+test('Later entry refresh is retained when playback is active and runs after player close', async () => {
+  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
+  const playback = createFakePlayback();
+  const timers = new Map();
+  let timerId = 0;
+  let activityListener = null;
+  const libraryCalls = [];
+  const feature = createWatchlistSyncFeature({
+    library: {
+      getAccountId: () => '101',
+      async getCollections(collections, options) {
+        libraryCalls.push({ collections, options });
+        return { movies: [], shows: [], anime: [] };
+      }
+    },
+    watchlist: {
+      getLocalState: () => ({ account_id: '101', links: {} }),
+      saveLocalState() {},
+        importFromProvider: async () => ({ state: 'already-present' })
+    },
+    favorites: { get: () => [] },
+    mediaResolver: { resolve: async () => null },
+    activity: {
+      onChange(listener) { activityListener = listener; return () => { activityListener = null; }; },
+      refreshWatchLater() { return true; }
+    },
+    playback,
+    storage: createStorageAdapter(fakeStorage({})),
+    setTimer(fn, delay) {
+      const id = ++timerId;
+      timers.set(id, { fn, delay });
+      return id;
+    },
+    clearTimer(id) { timers.delete(id); }
+  });
+  feature.start();
+  playback.emit({ type: 'player:start' });
+
+  const deferred = await activityListener({ watchLaterActive: true });
+  assert.equal(deferred.state, 'deferred-playback');
+  assert.equal(libraryCalls.length, 0);
+  assert.equal(feature.getState().queuedPoll.refreshActivities, true);
+
+  playback.emit({ type: 'player:close' });
+  const resume = [...timers.entries()].find(([, timer]) => timer.delay === 1000);
+  assert.ok(resume, 'player close must schedule a deferred reconciliation');
+  timers.delete(resume[0]);
+  await resume[1].fn();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(libraryCalls.length, 1);
+  assert.equal(libraryCalls[0].options.refreshActivities, true);
+  feature.stop();
+});
