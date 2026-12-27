@@ -1,7 +1,7 @@
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.3
+ * @version 0.1.2
  */
 (() => {
   // src/runtime/logger.js
@@ -256,7 +256,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.3",
+    version: "0.1.2",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -1030,63 +1030,6 @@
     });
   }
 
-  // src/lampa/activity-adapter.js
-  function createLampaActivityAdapter({ Lampa, intervalMs = 1e3 } = {}) {
-    function isWatchLaterActive() {
-      var _a;
-      try {
-        if (typeof ((_a = Lampa == null ? void 0 : Lampa.Activity) == null ? void 0 : _a.active) !== "function") return false;
-        const active = Lampa.Activity.active();
-        return Boolean(active && active.component === "favorite" && active.type === "wath");
-      } catch {
-        return false;
-      }
-    }
-    function onChange(listener) {
-      if (typeof listener !== "function") throw new TypeError("Activity listener must be a function");
-      const timer = Lampa.Timer;
-      let previous = isWatchLaterActive();
-      let active = true;
-      if (previous) listener({ watchLaterActive: true, initial: true });
-      if (typeof (timer == null ? void 0 : timer.add) !== "function" || typeof (timer == null ? void 0 : timer.remove) !== "function") {
-        return () => {
-          active = false;
-        };
-      }
-      const check = () => {
-        if (!active) return;
-        const current = isWatchLaterActive();
-        if (current === previous) return;
-        previous = current;
-        listener({ watchLaterActive: current });
-      };
-      timer.add(intervalMs, check);
-      return () => {
-        if (!active) return;
-        active = false;
-        try {
-          timer.remove(check);
-        } catch {
-        }
-      };
-    }
-    function refreshWatchLater() {
-      var _a;
-      if (!isWatchLaterActive()) return false;
-      if (typeof ((_a = Lampa.Listener) == null ? void 0 : _a.send) !== "function") return false;
-      Lampa.Listener.send("state:changed", {
-        target: "favorite",
-        reason: "read"
-      });
-      return true;
-    }
-    return Object.freeze({
-      isWatchLaterActive,
-      onChange,
-      refreshWatchLater
-    });
-  }
-
   // src/lampa/playback-adapter.js
   function safeVideoState(Lampa, event) {
     var _a, _b;
@@ -1728,7 +1671,6 @@
     cardContext,
     playback = null,
     logger = null,
-    onScrobbleStop = null,
     now = () => Date.now(),
     setTimer = setTimeout,
     clearTimer = clearTimeout
@@ -1855,8 +1797,6 @@
       body.progress = Math.max(0, Math.min(100, Math.round(item.progress * 100) / 100));
       const minProgress = item.action === "pause" ? "" : "?min_progress=" + completionPercent();
       const path = "/scrobble/" + item.action + minProgress;
-      let stopConfirmed = false;
-      let stopResponse = null;
       try {
         const response = await provider.request("POST", path, body, {
           deduplicate: false,
@@ -1865,10 +1805,6 @@
           }
         });
         item.session.lastAction = item.action;
-        if (item.action === "stop") {
-          stopConfirmed = true;
-          stopResponse = response;
-        }
         log("info", item.action, {
           sessionId: item.session.id,
           progress: body.progress,
@@ -1878,7 +1814,6 @@
       } catch (error) {
         if (item.action === "stop" && Number(error.status) === 409) {
           item.session.lastAction = "stop";
-          stopConfirmed = true;
           log("info", "already_finalized", { sessionId: item.session.id, progress: body.progress });
         } else {
           const rateLimited = Number(error.status) === 400 && /rate.?limit/i.test(String(error.apiCode || error.message || ""));
@@ -1903,17 +1838,6 @@
         if (item.followUp) upsertPending(item.followUp, false);
         inFlight = null;
         scheduleDrain();
-      }
-      if (stopConfirmed && typeof onScrobbleStop === "function") {
-        try {
-          await onScrobbleStop({ progress: body.progress, response: stopResponse });
-        } catch (error) {
-          log("warn", "watchlist_refresh_after_stop_failed", {
-            status: Number(error == null ? void 0 : error.status) || 0,
-            code: String((error == null ? void 0 : error.apiCode) || (error == null ? void 0 : error.code) || ""),
-            message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180)
-          });
-        }
       }
     }
     function enqueue(session, action, progress) {
@@ -2357,14 +2281,14 @@
       writeCache(cache);
       return Object.fromEntries(collections.map((collection) => [collection, cache[collection]]));
     }
-    async function getCollection(collection, { forceFull = false, refreshActivities = false, activitiesSnapshot = null } = {}) {
+    async function getCollection(collection, { forceFull = false, activitiesSnapshot = null } = {}) {
       if (!COLLECTIONS.includes(collection)) throw new TypeError("Unknown Simkl collection");
       const id = accountId();
       const key = id + ":" + collection;
       if (inFlight.has(key)) return inFlight.get(key);
       const task = (async () => {
         const cache = readCache();
-        const activities = activitiesSnapshot || await getActivities(forceFull || refreshActivities);
+        const activities = activitiesSnapshot || await getActivities(forceFull);
         assertAccount(id);
         if (forceFull || !isObject5(cache[snapshotKey(collection)])) {
           return loadFullCollection(collection, cache, activities, id);
@@ -2391,7 +2315,7 @@
       if (inFlight.has(key)) return inFlight.get(key);
       const task = (async () => {
         const cache = readCache();
-        const activities = options.activitiesSnapshot || await getActivities(Boolean(options.forceFull || options.refreshActivities));
+        const activities = options.activitiesSnapshot || await getActivities(Boolean(options.forceFull));
         assertAccount(id);
         const needsFull = Boolean(options.forceFull) || unique.some((collection) => !isObject5(cache[snapshotKey(collection)]) || !Array.isArray(cache[collection]));
         if (needsFull) {
@@ -3330,7 +3254,6 @@
     watchlist,
     favorites,
     mediaResolver,
-    activity = null,
     playback,
     storage,
     logger = null,
@@ -3344,36 +3267,21 @@
     if (!watchlist || typeof watchlist.importFromProvider !== "function") throw new TypeError("Watchlist service is required");
     if (!favorites || typeof favorites.get !== "function") throw new TypeError("Lampa Favorites adapter is required");
     if (!mediaResolver || typeof mediaResolver.resolve !== "function") throw new TypeError("Lampa media resolver is required");
-    if (activity && typeof activity.onChange !== "function") throw new TypeError("Lampa activity adapter is invalid");
     if (!playback || typeof playback.onEvent !== "function") throw new TypeError("Shared playback adapter is required");
     if (!storage || typeof storage.get !== "function") throw new TypeError("Storage adapter is required");
     let started = false;
     let playerActive = false;
     let pendingPoll = false;
     let pollPromise = null;
-    let trailingPollOptions = null;
     let startupTimer = null;
     let resumeTimer = null;
     let unsubscribePlayback = null;
-    let unsubscribeActivity = null;
     let visibilityHandler = null;
     let lastPollAt = 0;
     let lastReport = null;
     function log(level, event, details = {}) {
       var _a;
       (_a = logger == null ? void 0 : logger[level]) == null ? void 0 : _a.call(logger, "watchlist_sync." + event, details);
-    }
-    function queuePollOptions(options = {}) {
-      if (!trailingPollOptions) trailingPollOptions = { forceFull: false, refreshActivities: false };
-      trailingPollOptions.forceFull = trailingPollOptions.forceFull || options.forceFull === true;
-      trailingPollOptions.refreshActivities = trailingPollOptions.refreshActivities || options.refreshActivities === true;
-    }
-    function schedulePoll(options = {}, delayMs = 0) {
-      if (resumeTimer !== null) clearTimer(resumeTimer);
-      resumeTimer = setTimer(() => {
-        resumeTimer = null;
-        return poll(options);
-      }, delayMs);
     }
     function accountId() {
       try {
@@ -3481,41 +3389,26 @@
       }
       return report;
     }
-    async function poll({ forceFull = false, refreshActivities = false } = {}) {
+    async function poll({ forceFull = false } = {}) {
       if (!started && !forceFull) return { state: "stopped" };
       if (!accountId()) return { state: "disconnected" };
       if (playerActive) {
         pendingPoll = true;
-        if (forceFull || refreshActivities) queuePollOptions({ forceFull, refreshActivities });
         return { state: "deferred-playback" };
       }
-      if (pollPromise) {
-        if (forceFull || refreshActivities) queuePollOptions({ forceFull, refreshActivities });
-        return pollPromise;
-      }
+      if (pollPromise) return pollPromise;
       const task = (async () => {
-        var _a;
-        const items = await library.getCollections(COLLECTIONS3, { forceFull, refreshActivities });
+        const items = await library.getCollections(COLLECTIONS3, { forceFull });
         if (!accountId()) return { state: "account-changed" };
         const report = await reconcileCollections(items);
         lastPollAt = now();
         lastReport = report;
-        if (report.imported || report.removed) {
-          try {
-            (_a = activity == null ? void 0 : activity.refreshWatchLater) == null ? void 0 : _a.call(activity);
-          } catch (error) {
-            log("warn", "later_view_refresh_failed", {
-              message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180)
-            });
-          }
-        }
         saveCheckpoint({
           last_remote_sync_at: new Date(lastPollAt).toISOString(),
           last_remote_sync_account: accountId()
         });
         log(report.failures.length ? "warn" : "info", "poll_complete", {
           forceFull,
-          refreshActivities,
           imported: report.imported,
           removed: report.removed,
           collisions: report.collisions.length,
@@ -3546,11 +3439,6 @@
         };
       } finally {
         if (pollPromise === task) pollPromise = null;
-        if (trailingPollOptions && started && !playerActive && resumeTimer === null) {
-          const options = trailingPollOptions;
-          trailingPollOptions = null;
-          schedulePoll(options);
-        }
       }
     }
     async function runInitialSync({ decisions = {} } = {}) {
@@ -3657,11 +3545,12 @@
       }
       if (event.type === "player:destroy" || event.type === "player:close" || event.type === "player:external") {
         playerActive = false;
-        if (pendingPoll || trailingPollOptions) {
-          pendingPoll = false;
-          const options = trailingPollOptions || {};
-          trailingPollOptions = null;
-          schedulePoll(options, 1e3);
+        if (pendingPoll) {
+          if (resumeTimer !== null) clearTimer(resumeTimer);
+          resumeTimer = setTimer(() => {
+            resumeTimer = null;
+            poll();
+          }, 1e3);
         }
       }
     }
@@ -3672,21 +3561,16 @@
       if (!lastPollAt || now() - lastPollAt >= focusIntervalMs) poll();
     }
     function start() {
-      var _a, _b;
+      var _a;
       if (started) return;
       started = true;
       unsubscribePlayback = playback.onEvent(onPlaybackEvent);
-      unsubscribeActivity = ((_a = activity == null ? void 0 : activity.onChange) == null ? void 0 : _a.call(activity, (change) => {
-        if (!(change == null ? void 0 : change.watchLaterActive)) return;
-        log("info", "later_view_opened", { refreshActivities: true, initial: change.initial === true });
-        return poll({ refreshActivities: true });
-      })) || null;
       playback.start();
       startupTimer = setTimer(() => {
         startupTimer = null;
-        if (!lastPollAt) poll();
+        poll();
       }, 5e3);
-      if ((_b = root == null ? void 0 : root.document) == null ? void 0 : _b.addEventListener) {
+      if ((_a = root == null ? void 0 : root.document) == null ? void 0 : _a.addEventListener) {
         visibilityHandler = onVisibilityChange;
         root.document.addEventListener("visibilitychange", visibilityHandler);
       }
@@ -3704,9 +3588,6 @@
       visibilityHandler = null;
       unsubscribePlayback == null ? void 0 : unsubscribePlayback();
       unsubscribePlayback = null;
-      unsubscribeActivity == null ? void 0 : unsubscribeActivity();
-      unsubscribeActivity = null;
-      trailingPollOptions = null;
       started = false;
     }
     return Object.freeze({
@@ -3719,7 +3600,6 @@
         started,
         playerActive,
         pendingPoll,
-        queuedPoll: trailingPollOptions ? { ...trailingPollOptions } : null,
         lastPollAt,
         polling: Boolean(pollPromise),
         lastReport
@@ -4876,7 +4756,6 @@
     const provider = createSimklProviderAdapter({ http, auth, governor });
     const account = createSimklAccountService({ auth, provider });
     const favorites = createFavoritesAdapter(Lampa);
-    const activity = createLampaActivityAdapter({ Lampa });
     const cardContext = createCardContextAdapter();
     const playback = createPlaybackAdapter({ Lampa });
     const mediaResolver = createLampaMediaResolver({ Lampa, cardContext, logger: runtimeLogger });
@@ -4889,7 +4768,6 @@
       watchlist,
       favorites,
       mediaResolver,
-      activity,
       playback,
       storage,
       logger: runtimeLogger,
@@ -4902,8 +4780,7 @@
       storage,
       cardContext,
       playback,
-      logger: runtimeLogger,
-      onScrobbleStop: () => watchlistSync.poll({ refreshActivities: true })
+      logger: runtimeLogger
     });
     const syncEngine = createSyncEngine({ provider, modules: [scrobbling, watchlist, watchlistSync, watchlistUI], logger: runtimeLogger });
     let started = false;
