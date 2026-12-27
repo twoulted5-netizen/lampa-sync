@@ -53,6 +53,7 @@ jobs:
           npm --version
 
       - name: Enforce stable production version
+        id: production-version
         working-directory: production
         run: |
           set -euo pipefail
@@ -61,13 +62,16 @@ jobs:
             echo "Production version must be stable (X.Y.Z), got ${production_version}" >&2
             exit 1
           fi
+          echo "version=${production_version}" >> "$GITHUB_OUTPUT"
 
       - name: Install production dependencies and verify
         working-directory: production
+        env:
+          PRODUCTION_VERSION: ${{ steps.production-version.outputs.version }}
         run: |
           npm ci
           npm run check
-          grep -Fq "@version ${production_version}" dist/Lampa-Sync.js
+          grep -Fq "@version ${PRODUCTION_VERSION}" dist/Lampa-Sync.js
 
       - name: Download verified test-channel artifact
         if: ${{ github.event_name == 'workflow_run' }}
