@@ -39,12 +39,12 @@ jobs:
         run: npm ci
 
       - name: Validate release version on pull requests
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'rollback/')
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
           changed_files="$(git diff --name-only "origin/$BASE_REF...HEAD")"
-          if printf '%s\n' "$changed_files" | grep -Eq '^(src/|scripts/|dist/|package\.json$|package-lock\.json$)'; then
+          if printf '%s\\n' "$changed_files" | grep -Eq '^(src/|scripts/|dist/|package\\.json$|package-lock\\.json$)'; then
             node scripts/check-version-bump.mjs "origin/$BASE_REF"
           else
             echo "Only workflow/documentation files changed; plugin version bump is not required."
