@@ -1,3 +1,4 @@
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createStorageAdapter, migrateLegacyStorage } from '../src/runtime/storage.js';
@@ -797,8 +798,7 @@ test('Runtime exposes Simkl quota headers received during an existing account re
 
 test('Runtime starts after migrations and exposes only a narrow public API', async () => {
   const { createRuntime } = await import('../src/runtime/create-runtime.js');
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]  const native = fakeStorage({});
+  const native = fakeStorage({});
   const Lampa = {
     Storage: native,
     Favorite: {
@@ -1260,29 +1260,6 @@ test('Watchlist infers Movies collection from media_type when Lampa omits catalo
   assert.equal(result.status, 'plantowatch');
 });
 
-test('Watchlist infers Movies collection from plural media_type when no Simkl entry exists', async () => {
-  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
-  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
-  const card = { id: 101, source: 'tmdb', media_type: 'movies', title: 'Untracked feature', year: 2024, ids: { tmdb: 101 } };
-  const service = createWatchlistService({
-    provider: { getAccountId: () => '101', request: async () => ({}) },
-    library: {
-      getAccountId: () => '101',
-      getCollections: async () => ({ movies: [], shows: [], anime: [] }),
-      getCachedCollections: () => ({ movies: [], shows: [], anime: [] }),
-      invalidate() {}
-    },
-    storage: createStorageAdapter(fakeStorage({})),
-    favorites: { get: () => [], add() {}, remove() {}, on: () => () => {} },
-    cardContext: createCardContextAdapter(),
-    statusService: { assertAllowed: () => true }
-  });
-
-  const result = await service.getStatus(card);
-  assert.equal(result.state, 'not-found');
-  assert.equal(result.collection, 'movies');
-});
-
 test('An unclassified movie with no Simkl match defaults new status writes to Movies', async () => {
   const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
   const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
@@ -1598,8 +1575,7 @@ test('Watchlist updates Simkl and adds/removes the same card in Lampa Watch Late
   assert.equal(completed.local.changed, true);
   assert.deepEqual(Object.keys(service.getLocalState().links), []);
   assert.equal(service.getLocalState().suppressed, undefined);
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]  assert.deepEqual(statusChanges.map((change) => change.status), ['plantowatch', 'plantowatch', 'completed']);
+  assert.deepEqual(statusChanges.map((change) => change.status), ['plantowatch', 'plantowatch', 'completed']);
   unsubscribeStatusChange();
   service.stop();
 });
@@ -2399,8 +2375,7 @@ test('Watchlist batch upload sends at most one add-to-list POST per collection a
     statusService: { assertAllowed: () => true }
   });
 
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]  const report = await service.setStatuses(cards, 'plantowatch');
+  const report = await service.setStatuses(cards, 'plantowatch');
   assert.equal(posts.length, 2);
   assert.ok(posts.every((entry) => entry.payload.to === undefined));
   assert.deepEqual(posts.map((entry) => entry.payload.movies?.[0]?.to || entry.payload.shows?.[0]?.to), [
@@ -3200,8 +3175,7 @@ test('Removing one Simkl cut does not erase a sibling link that shares the same 
   });
   const service = createWatchlistService({
     provider: {
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]      getAccountId: () => '101',
+      getAccountId: () => '101',
       async request(method, path) {
         assert.equal(path, '/sync/history/remove');
         remote.splice(0, 1);
@@ -3929,6 +3903,31 @@ test('Later entry refresh is retained when playback is active and runs after pla
   feature.stop();
 });
 
+
+test('Watchlist infers Movies collection from plural media_type when no Simkl entry exists', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const card = { id: 101, source: 'tmdb', media_type: 'movies', title: 'Untracked feature', year: 2024, ids: { tmdb: 101 } };
+  const service = createWatchlistService({
+    provider: { getAccountId: () => '101', request: async () => ({}) },
+    library: {
+      getAccountId: () => '101',
+      getCollections: async () => ({ movies: [], shows: [], anime: [] }),
+      getCachedCollections: () => ({ movies: [], shows: [], anime: [] }),
+      invalidate() {}
+    },
+    storage: createStorageAdapter(fakeStorage({})),
+    favorites: { get: () => [], add() {}, remove() {}, on: () => () => {} },
+    cardContext: createCardContextAdapter(),
+    statusService: { assertAllowed: () => true }
+  });
+
+  const result = await service.getStatus(card);
+  assert.equal(result.state, 'not-found');
+  assert.equal(result.collection, 'movies');
+});
+
+
 test('a movie without a Simkl entry opens the available status menu instead of an empty Select', async () => {
   const { createWatchlistUI } = await import('../src/ui/watchlist-ui.js');
   const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
@@ -4001,8 +4000,7 @@ test('a movie without a Simkl entry opens the available status menu instead of a
     },
     async setStatus(_card, status) {
       calls.push(['setStatus', status]);
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]      return { status, local: { changed: false } };
+      return { status, local: { changed: false } };
     },
     onStatusChange() { return () => {}; }
   };
@@ -4034,5 +4032,3 @@ test('a movie without a Simkl entry opens the available status menu instead of a
 
   ui.stop();
 });
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]
