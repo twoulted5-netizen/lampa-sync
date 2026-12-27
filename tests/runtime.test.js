@@ -1263,7 +1263,9 @@ test('Watchlist infers Movies collection from media_type when Lampa omits catalo
 test('An unclassified movie with no Simkl match defaults new status writes to Movies', async () => {
   const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
   const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
-  const card = { id: 100, source: 'tmdb', media_type: 'movie', title: 'The Accountant 2', year: 2025, ids: { tmdb: 100 } };
+  const card = { id: 100, source: 'tmdb', title: 'The Accountant 2', year: 2025, release_date: '2025-04-25', ids: { tmdb: 100 } };
+  const cardContext = createCardContextAdapter();
+  cardContext.remember(card, { catalog: 'movies', source: 'tmdb', mediaFormat: 'movie' });
   let movieEntry = null;
   const writes = [];
   const favorites = { get: () => [card], add() {}, remove() {}, on: () => () => {} };
@@ -1288,7 +1290,7 @@ test('An unclassified movie with no Simkl match defaults new status writes to Mo
     library,
     storage: createStorageAdapter(fakeStorage({})),
     favorites,
-    cardContext: createCardContextAdapter(),
+    cardContext,
     statusService: { assertAllowed(identity) { assert.equal(identity.provider.collection, 'movies'); } }
   });
 
@@ -1862,13 +1864,20 @@ test('Lampa full event retains source metadata when catalog is not explicit', as
     createRemovalInterceptor: () => ({ start: () => true, stop() {} })
   });
   ui.start();
-  listener({ type: 'start', data: { movie: card } });
+  listener({ type: 'start', data: { movie: card }, object: { component: 'full', method: 'movie' } });
   const context = cardContext.resolve(card);
   const normalized = normalizeLampaCard(card, context);
   assert.equal(context.state, 'resolved');
-  assert.equal(context.catalog, 'unknown');
+  assert.equal(context.catalog, 'movies');
+  assert.equal(context.mediaFormat, 'movie');
   assert.equal(context.source, 'tmdb');
   assert.equal(normalized.ids.tmdb, '14092');
+
+  const tvCard = { id: 14093, _source: 'tmdb', title: 'Example series', first_air_date: '2024-01-01' };
+  listener({ type: 'start', data: { movie: tvCard }, object: { component: 'full', method: 'tv' } });
+  const tvContext = cardContext.resolve(tvCard);
+  assert.equal(tvContext.catalog, 'shows');
+  assert.equal(tvContext.mediaFormat, 'tv');
   ui.stop();
 });
 
@@ -3960,13 +3969,14 @@ test('a movie without a Simkl entry opens the available status menu instead of a
   const { createWatchlistUI } = await import('../src/ui/watchlist-ui.js');
   const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
 
+  // TMDB's Full detail payload has source/id/date fields but does not add
+  // media_type. Lampa supplies the movie-vs-TV discriminator on event.object.
   const card = {
     id: 701,
     source: 'tmdb',
-    media_type: 'movies',
-    type: 'movies',
     title: 'Untracked movie',
     year: 2024,
+    release_date: '2024-01-01',
     ids: { tmdb: 701 }
   };
   let fullListener = null;
@@ -4022,7 +4032,7 @@ test('a movie without a Simkl entry opens the available status menu instead of a
         state: 'not-found',
         collection: null,
         status: null,
-        normalized: { catalog: 'unknown', mediaFormat: 'movies' },
+        normalized: { catalog: 'unknown', mediaFormat: 'unknown' },
         context: { state: 'unknown', catalog: 'unknown' }
       };
     },
@@ -4048,8 +4058,8 @@ test('a movie without a Simkl entry opens the available status menu instead of a
   });
 
   ui.start();
-  fullListener({ type: 'start', data: { movie: card } });
-  fullListener({ type: 'complite', data: { movie: card }, body });
+  fullListener({ type: 'start', data: { movie: card }, object: { component: 'full', method: 'movie' } });
+  fullListener({ type: 'complite', data: { movie: card }, object: { component: 'full', method: 'movie' }, body });
   await new Promise((resolve) => setImmediate(resolve));
   await button.trigger('hover:enter');
 
