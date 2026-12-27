@@ -1,7 +1,7 @@
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.4-alpha.5
+ * @version 0.1.4-alpha.6
  */
 (() => {
   // src/runtime/logger.js
@@ -256,7 +256,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.4-alpha.5",
+    version: "0.1.4-alpha.6",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -2213,8 +2213,7 @@
           return false;
         }
         const result = await provider.request("POST", "/sync/add-to-list", {
-          to: "watching",
-          shows: [{ ids: show.ids }]
+          shows: [{ ids: show.ids, to: "watching" }]
         }, { deduplicate: false });
         (_b = library == null ? void 0 : library.invalidate) == null ? void 0 : _b.call(library);
         log("info", "auto_add_show_added", { sessionId: session.id, added: Boolean((_c = result == null ? void 0 : result.added) == null ? void 0 : _c.shows) });
@@ -3342,8 +3341,7 @@
       }
       statusService.assertAllowed({ provider: { collection: target.collection } }, status);
       const response = await provider.request("POST", "/sync/add-to-list", {
-        to: status,
-        [target.collection]: [{ ...target.item }]
+        [target.collection]: [{ ...target.item, to: status }]
       }, { deduplicate: false });
       library.invalidate(target.collection);
       await library.getCollections([target.collection], { forceFull: true });
@@ -3403,7 +3401,9 @@
         const targets = groups[collection];
         if (!targets.length) continue;
         try {
-          const payload = { to: status, [collection]: targets.map((target) => ({ ...target.item })) };
+          const payload = {
+            [collection]: targets.map((target) => ({ ...target.item, to: status }))
+          };
           const response = await provider.request("POST", "/sync/add-to-list", payload, { deduplicate: false });
           library.invalidate(collection);
           submitted.push({ collection, targets, response });

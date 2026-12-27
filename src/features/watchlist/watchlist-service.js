@@ -647,8 +647,7 @@ export function createWatchlistService({
 
     statusService.assertAllowed({ provider: { collection: target.collection } }, status);
     const response = await provider.request('POST', '/sync/add-to-list', {
-      to: status,
-      [target.collection]: [{ ...target.item }]
+      [target.collection]: [{ ...target.item, to: status }]
     }, { deduplicate: false });
     library.invalidate(target.collection);
     await library.getCollections([target.collection], { forceFull: true });
@@ -710,7 +709,9 @@ export function createWatchlistService({
       const targets = groups[collection];
       if (!targets.length) continue;
       try {
-        const payload = { to: status, [collection]: targets.map((target) => ({ ...target.item })) };
+        const payload = {
+          [collection]: targets.map((target) => ({ ...target.item, to: status }))
+        };
         const response = await provider.request('POST', '/sync/add-to-list', payload, { deduplicate: false });
         library.invalidate(collection);
         submitted.push({ collection, targets, response });

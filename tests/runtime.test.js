@@ -1277,7 +1277,10 @@ test('An unclassified movie with no Simkl match defaults new status writes to Mo
       getAccountId: () => '101',
       async request(method, path, body) {
         writes.push({ method, path, body });
-        movieEntry = { status: body.to, movie: { title: 'The Accountant 2', year: 2025, ids: { simkl: 200, tmdb: 100 } } };
+        const item = body.movies[0];
+        assert.equal(item.to, 'plantowatch');
+        assert.equal(body.to, undefined);
+        movieEntry = { status: item.to, movie: { title: 'The Accountant 2', year: 2025, ids: { simkl: 200, tmdb: 100 } } };
         return { added: { movies: 1 } };
       }
     },
@@ -1531,8 +1534,9 @@ test('Watchlist updates Simkl and adds/removes the same card in Lampa Watch Late
       getAccountId: () => '101',
       async request(method, path, body) {
         calls.push({ method, path, body });
-        remoteStatus = body.to;
-        return { added: { movies: 1 } };
+        assert.equal(body.to, undefined);
+        remoteStatus = body.movies[0].to;
+        return { added: { movies: [{ ...body.movies[0] }] } };
       }
     },
     library,
@@ -1545,8 +1549,8 @@ test('Watchlist updates Simkl and adds/removes the same card in Lampa Watch Late
 
   const added = await service.setStatus(card, 'plantowatch');
   assert.equal(calls[0].path, '/sync/add-to-list');
-  assert.equal(calls[0].body.to, 'plantowatch');
-  assert.ok(calls[0].body.movies);
+  assert.equal(calls[0].body.to, undefined);
+  assert.equal(calls[0].body.movies[0].to, 'plantowatch');
   assert.equal(list.length, 1);
   assert.equal(added.local.changed, true);
   assert.equal(calls.length, 1);
@@ -1556,10 +1560,12 @@ test('Watchlist updates Simkl and adds/removes the same card in Lampa Watch Late
   listeners.add({ where: 'wath', card });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(calls.length, 2);
-  assert.equal(calls[1].body.to, 'plantowatch');
+  assert.equal(calls[1].body.to, undefined);
+  assert.equal(calls[1].body.movies[0].to, 'plantowatch');
 
   const completed = await service.setStatus(card, 'completed');
-  assert.equal(calls[2].body.to, 'completed');
+  assert.equal(calls[2].body.to, undefined);
+  assert.equal(calls[2].body.movies[0].to, 'completed');
   assert.equal(list.length, 0);
   assert.equal(completed.local.changed, true);
   assert.deepEqual(Object.keys(service.getLocalState().links), []);
@@ -1603,7 +1609,8 @@ test('Plugin-owned status reconciliation bypasses the manual Later removal inter
       async request(method, path, body) {
         assert.equal(method, 'POST');
         assert.equal(path, '/sync/add-to-list');
-        providerStatus = body.to;
+        assert.equal(body.to, undefined);
+        providerStatus = body.movies[0].to;
         entry.status = providerStatus;
         return { added: { movies: 1 } };
       }
@@ -2119,15 +2126,16 @@ test('Watchlist batch upload sends at most one add-to-list POST per collection a
         posts.push({ method, path, payload });
         const collection = ['movies', 'shows', 'anime'].find((name) => Array.isArray(payload[name]));
         remote[collection] = payload[collection].map((item, index) => {
+          assert.equal(item.to, 'plantowatch');
           const simklId = collection === 'movies' ? 500 + index : 700;
           return {
-            status: 'plantowatch',
+            status: item.to,
             ...(collection === 'movies'
               ? { movie: { ...item, ids: { ...item.ids, simkl: simklId } } }
               : { show: { ...item, ids: { ...item.ids, simkl: simklId } } })
           };
         });
-        return { added: { [collection]: payload[collection].length } };
+        return { added: { [collection]: payload[collection].map((item) => ({ ...item })) } };
       }
     },
     library,
@@ -2139,7 +2147,10 @@ test('Watchlist batch upload sends at most one add-to-list POST per collection a
 
   const report = await service.setStatuses(cards, 'plantowatch');
   assert.equal(posts.length, 2);
-  assert.deepEqual(posts.map((entry) => entry.payload.to), ['plantowatch', 'plantowatch']);
+  assert.ok(posts.every((entry) => entry.payload.to === undefined));
+  assert.deepEqual(posts.map((entry) => entry.payload.movies?.[0]?.to || entry.payload.shows?.[0]?.to), [
+    'plantowatch', 'plantowatch'
+  ]);
   assert.equal(posts.find((entry) => entry.payload.movies)?.payload.movies.length, 2);
   assert.equal(posts.find((entry) => entry.payload.shows)?.payload.shows.length, 1);
   assert.equal(report.uploaded, 3);
@@ -2659,8 +2670,9 @@ test('Explicit Lampa-wins initial-sync decision force-moves an existing Simkl re
       getAccountId: () => '101',
       async request(method, path, body) {
         calls.push({ method, path, body });
-        remoteStatus = body.to;
-        return { added: { movies: 1 } };
+        assert.equal(body.to, undefined);
+        remoteStatus = body.movies[0].to;
+        return { added: { movies: [{ ...body.movies[0] }] } };
       }
     },
     library: {
@@ -2695,7 +2707,8 @@ test('Explicit Lampa-wins initial-sync decision force-moves an existing Simkl re
 
   const forced = await service.setStatuses([card], 'plantowatch', { force: true });
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].body.to, 'plantowatch');
+  assert.equal(calls[0].body.to, undefined);
+  assert.equal(calls[0].body.movies[0].to, 'plantowatch');
   assert.deepEqual(calls[0].body.movies[0].ids, { tmdb: 1800, simkl: 918 });
   assert.equal(forced.uploaded, 1);
   assert.equal(remoteStatus, 'plantowatch');
@@ -2830,7 +2843,7 @@ test('New series can be added to Watching when playback progress scrobbling is d
   assert.equal(providerCalls.length, 1);
   assert.equal(providerCalls[0].method, 'POST');
   assert.equal(providerCalls[0].path, '/sync/add-to-list');
-  assert.deepEqual(providerCalls[0].body, { to: 'watching', shows: [{ ids: { tmdb: 777 } }] });
+  assert.deepEqual(providerCalls[0].body, { shows: [{ ids: { tmdb: 777 }, to: 'watching' }] });
   assert.equal(feature.getState().pendingCount, 0);
   feature.stop();
 });
