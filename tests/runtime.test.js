@@ -1777,7 +1777,7 @@ test('An open Lampa card refreshes its Simkl status icon after a Watch Later sta
   const actions = {
     length: 1,
     find(selector) {
-      if (selector === '.lampa-sync-watchlist-button') return { length: installedButton ? 1 : 0, ...installedButton };
+      if (selector === '.lampa-sync-watchlist-button') return installedButton || { length: 0 };
       if (selector === '.button--book') return { last: () => ({ length: 0 }) };
       return { length: 0 };
     },
@@ -1799,8 +1799,14 @@ test('An open Lampa card refreshes its Simkl status icon after a Watch Later sta
     capabilities: { statuses: { movies: ['plantowatch', 'completed', 'dropped'] } }
   };
   let currentStatus = 'dropped';
+  let statusReads = 0;
+  let resolveStaleRead = null;
   const watchlist = {
-    async getStatus() { return { state: 'resolved', collection: 'movies', status: currentStatus }; },
+    getStatus() {
+      statusReads += 1;
+      if (statusReads === 1) return Promise.resolve({ state: 'resolved', collection: 'movies', status: currentStatus });
+      return new Promise((resolve) => { resolveStaleRead = resolve; });
+    },
     async setStatus(_card, status) { currentStatus = status; return { status, local: { changed: true } }; },
     onStatusChange(listener) { statusListener = listener; return () => { statusListener = null; }; }
   };
@@ -1823,10 +1829,18 @@ test('An open Lampa card refreshes its Simkl status icon after a Watch Later sta
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(button.attributes['data-lampa-sync-status'], 'dropped');
 
+  // A repeated completion event may start another initial status read. Keep
+  // that response pending to prove it cannot overwrite a newer event.
+  fullListener({ type: 'complite', data: { movie: card }, object: { activity } });
+  assert.equal(statusReads, 2);
+
   // This is the event emitted after the native Lampa Later action has been
   // confirmed by Simkl. The detail view remains open throughout.
   currentStatus = 'plantowatch';
   statusListener({ card, status: 'plantowatch', collection: 'movies' });
+  assert.equal(button.attributes['data-lampa-sync-status'], 'plantowatch');
+  resolveStaleRead({ state: 'resolved', collection: 'movies', status: 'dropped' });
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(button.attributes['data-lampa-sync-status'], 'plantowatch');
   assert.equal(button.textValue, 'Plan to Watch');
 

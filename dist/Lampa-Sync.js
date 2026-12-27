@@ -4410,6 +4410,7 @@
         if (target.state === "resolved" || target.state === "not-found") render(button, target.status || null, "ready");
         else render(button, null, target.state === "ambiguous" ? "ambiguous" : "unknown");
       } catch (error) {
+        if (activeRevision !== null && ((activeCardButton == null ? void 0 : activeCardButton.button) !== button || activeCardRevision !== activeRevision)) return;
         render(button, null, "error");
         log("warn", "status_read_failed", { code: error.code || "", message: String(error.message || "unknown").slice(0, 180) });
       }
