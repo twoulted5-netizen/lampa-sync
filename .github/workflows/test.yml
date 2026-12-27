@@ -30,16 +30,49 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      - name: Detect documentation-only changes
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            changed_files="$(git diff --name-only "origin/$BASE_REF...HEAD")"
+          elif [[ "$EVENT_NAME" == "push" ]]; then
+            if [[ -z "$BEFORE_SHA" || "$BEFORE_SHA" =~ ^0+$ ]]; then
+              changed_files=""
+            else
+              changed_files="$(git diff --name-only "$BEFORE_SHA" "$GITHUB_SHA")"
+            fi
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ -z "$changed_files" ]]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          elif printf '%s\\n' "$changed_files" | grep -qvE '(^|/)[^/]+\\.md$'; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+            echo "Markdown-only change: skipping dependency installation, tests and build."
+          fi
+
       - name: Check Node and npm
+        if: steps.changes.outputs.docs_only != 'true'
         run: |
           node --version
           npm --version
 
       - name: Install locked dependencies
+        if: steps.changes.outputs.docs_only != 'true'
         run: npm ci
 
       - name: Validate release version on pull requests
-        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'rollback/')
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'rollback/') && steps.changes.outputs.docs_only != 'true'
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
@@ -47,10 +80,11 @@ jobs:
           if printf '%s\\n' "$changed_files" | grep -Eq '^(src/|scripts/|dist/|package\\.json$|package-lock\\.json$)'; then
             node scripts/check-version-bump.mjs "origin/$BASE_REF"
           else
-            echo "Only workflow/documentation files changed; plugin version bump is not required."
+            echo "No plugin source or release files changed; version bump is not required."
           fi
 
       - name: Run tests and build verification
+        if: steps.changes.outputs.docs_only != 'true'
         run: npm run check
 
       - name: Check patch whitespace
