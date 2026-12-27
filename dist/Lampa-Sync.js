@@ -1,7 +1,7 @@
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.6
+ * @version 0.1.6-alpha.1
  */
 (() => {
   // src/runtime/logger.js
@@ -256,7 +256,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.6",
+    version: "0.1.6-alpha.1",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
