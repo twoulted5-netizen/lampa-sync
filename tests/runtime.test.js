@@ -1,3 +1,5 @@
+
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createStorageAdapter, migrateLegacyStorage } from '../src/runtime/storage.js';
 import { createRequestGovernor, ProviderCooldownError } from '../src/infrastructure/request-governor.js';
@@ -1797,6 +1799,7 @@ test('Manual Watch Later removal never persists a local suppression exception', 
     cardContext,
     statusService: { assertAllowed: () => true }
   });
+
   const result = await service.removeFromLater(card);
   assert.equal(result.state, 'removed');
   assert.deepEqual(list, []);
