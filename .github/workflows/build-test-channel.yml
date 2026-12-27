@@ -45,7 +45,7 @@ jobs:
       - name: Check out test source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ env.SOURCE_SHA }}
+          ref: ${{ env.SOURCE_REF }}
           persist-credentials: false
 
       - name: Show build toolchain
