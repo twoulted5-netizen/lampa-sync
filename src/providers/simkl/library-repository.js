@@ -330,7 +330,8 @@ export function createSimklLibraryRepository({
     if (collection && !COLLECTIONS.includes(collection)) throw new TypeError('Unknown Simkl collection');
     const id = accountId();
     activitiesByAccount.delete(id);
-    provider.invalidateCache?.(collection ? 'all-items:' + collection : null);
+    if (collection) provider.invalidateCache?.('all-items:' + collection);
+    else for (const type of COLLECTIONS) provider.invalidateCache?.('all-items:' + type);
     provider.invalidateCache?.('activities');
     const cache = readCache();
     cache.activity_all = null;

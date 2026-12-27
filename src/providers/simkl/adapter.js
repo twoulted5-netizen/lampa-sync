@@ -28,6 +28,7 @@ export function createSimklProviderAdapter({ http, auth, governor }) {
         cacheTtlMs: options.cacheTtlMs || 0,
         deduplicate: options.deduplicate !== false,
         retryReadOnce: options.retryReadOnce === true && normalizedMethod === 'GET',
+        onDispatch: options.onDispatch,
         run: async () => {
           const requestClientId = auth.getClientId();
           const send = async () => {
@@ -48,11 +49,7 @@ export function createSimklProviderAdapter({ http, auth, governor }) {
           }
         }
       });
-      if (normalizedMethod === 'GET') return request;
-      return request.then((result) => {
-        governor.invalidate({ providerId: 'simkl', accountId });
-        return result;
-      });
+      return request;
     },
 
     async getAllItems(collection, options = {}) {

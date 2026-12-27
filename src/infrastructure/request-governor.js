@@ -104,6 +104,7 @@ export function createRequestGovernor({
     scheduler.queue.shift();
     scheduler.active += 1;
     scheduler.lastDispatchAt[job.method] = now();
+    try { job.onDispatch?.(); } catch {}
 
     Promise.resolve()
       .then(job.run)
@@ -114,7 +115,7 @@ export function createRequestGovernor({
       });
   }
 
-  function enqueue(scope, method, run) {
+  function enqueue(scope, method, run, onDispatch = null) {
     const scheduler = queues.get(scope) || {
       active: 0,
       queue: [],
@@ -128,7 +129,7 @@ export function createRequestGovernor({
     }
 
     const promise = new Promise((resolve, reject) => {
-      scheduler.queue.push({ method, run, resolve, reject });
+      scheduler.queue.push({ method, run, onDispatch, resolve, reject });
     });
     drain(scope);
     return promise;
@@ -143,7 +144,8 @@ export function createRequestGovernor({
     cacheKey = null,
     cacheTtlMs = 0,
     deduplicate = true,
-    retryReadOnce = false
+    retryReadOnce = false,
+    onDispatch = null
   }) {
     if (!providerId || typeof run !== 'function') throw new TypeError('providerId and run() are required');
 
@@ -178,7 +180,7 @@ export function createRequestGovernor({
       }
     };
 
-    const task = enqueue(scope, normalizedMethod, runWithPolicy);
+    const task = enqueue(scope, normalizedMethod, runWithPolicy, onDispatch);
     if (requestKey && deduplicate) {
       inflight.set(requestKey, task);
       task.finally(() => {
