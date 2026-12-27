@@ -256,7 +256,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.5-alpha.1-alpha.11",
+    version: "0.1.5-alpha.1",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -2746,7 +2746,7 @@
     return Object.keys(ids || {}).sort().filter((key) => ids[key] !== null && typeof ids[key] !== "undefined" && ids[key] !== "").map((key) => key + ":" + String(ids[key])).join("|");
   }
   function collectionFromMediaFormat(value) {
-    const format = String(value || "").toLowerCase().replace(/[\\s_-]+/g, "");
+    const format = String(value || "").toLowerCase().replace(/[\s_-]+/g, "");
     if (["movie", "movies", "film", "films"].includes(format)) return "movies";
     if (["tv", "show", "shows", "series", "tvshow", "tvshows"].includes(format)) return "shows";
     return null;
