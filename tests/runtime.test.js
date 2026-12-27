@@ -1,3 +1,4 @@
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createStorageAdapter, migrateLegacyStorage } from '../src/runtime/storage.js';
@@ -1785,7 +1786,12 @@ test('An open Lampa card refreshes its Simkl status icon after a Watch Later sta
     },
     append(value) { renderedButton = value; return this; }
   };
-  const activity = { render: () => ({ find: () => actions }) };
+  const body = { find: () => actions };
+  let activityRenderCalls = 0;
+  const activity = { render: () => {
+    activityRenderCalls += 1;
+    return { find: () => ({ find: () => ({ length: 0 }) }) };
+  } };
   const Lampa = {
     Listener: {
       follow(name, listener) { assert.equal(name, 'full'); fullListener = listener; },
@@ -1829,14 +1835,15 @@ test('An open Lampa card refreshes its Simkl status icon after a Watch Later sta
 
   ui.start();
   fullListener({ type: 'start', data: { movie: card }, object: { activity: { catalog: 'movies' } } });
-  fullListener({ type: 'complite', data: { movie: card }, object: { activity } });
+  fullListener({ type: 'complite', data: { movie: card }, body, object: { activity } });
   await new Promise((resolve) => setImmediate(resolve));
   const originalButton = renderedButton;
   assert.equal(originalButton.attributes['data-lampa-sync-status'], 'dropped');
+  assert.equal(activityRenderCalls, 0, 'the active detail-card DOM must come from the full event body');
 
   // A repeated completion event may start another initial status read. Keep
   // that response pending to prove it cannot overwrite a newer event.
-  fullListener({ type: 'complite', data: { movie: card }, object: { activity } });
+  fullListener({ type: 'complite', data: { movie: card }, body, object: { activity } });
   assert.equal(statusReads, 2);
 
   // This is the event emitted after the native Lampa Later action has been
@@ -3798,3 +3805,5 @@ test('Later entry refresh is retained when playback is active and runs after pla
   assert.equal(libraryCalls[0].options.refreshActivities, true);
   feature.stop();
 });
+
+[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]
