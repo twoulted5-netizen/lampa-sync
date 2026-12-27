@@ -1,7 +1,7 @@
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.4-alpha.11
+ * @version 0.1.4
  */
 (() => {
   // src/runtime/logger.js
