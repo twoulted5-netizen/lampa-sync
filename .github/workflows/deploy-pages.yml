@@ -99,9 +99,10 @@ jobs:
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
       - name: Check out test source
+        if: ${{ github.event_name == 'workflow_run' }}
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ github.event_name == 'workflow_run' && steps.test-manifest.outputs.source_ref || 'refactor/settings-provider-boundaries' }}
+          ref: ${{ steps.test-manifest.outputs.source_ref }}
           path: test
           persist-credentials: false
 
@@ -112,20 +113,22 @@ jobs:
         working-directory: test
         run: test "$(git rev-parse HEAD)" = "${TEST_SOURCE_SHA}"
 
-      - name: Install test dependencies and verify
+      - name: Preserve currently published test-channel bundle
         if: ${{ github.event_name != 'workflow_run' }}
-        working-directory: test
         run: |
-          npm ci
-          npm run check
-
-      - name: Build separate test-channel bundle
-        if: ${{ github.event_name != 'workflow_run' }}
-        working-directory: test
-        env:
-          LAMPA_SYNC_PLUGIN_NAME: Lampa Sync Test
-          LAMPA_SYNC_OUTPUT: dist/Lampa-Sync-test.js
-        run: npm run build
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            --retry 10 --retry-all-errors --retry-delay 3 \
+            "https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync-test.js?preserve=${GITHUB_SHA}-${GITHUB_RUN_ID}" \
+            --output _preserved-test-bundle.js
+          test -s _preserved-test-bundle.js
+          grep -Fq '@name Lampa Sync Test' _preserved-test-bundle.js
+          version="$(sed -n 's/^ \\* @version //p' _preserved-test-bundle.js | head -n 1)"
+          if ! [[ "${version}" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+-alpha\\.[0-9]+$ ]]; then
+            echo "Published test bundle has invalid version: ${version}" >&2
+            exit 1
+          fi
+          echo "Preserving published test-channel version ${version}"
 
       - name: Prepare both permanent Pages URLs
         env:
@@ -136,21 +139,21 @@ jobs:
           mkdir -p _site
           test -s production/dist/Lampa-Sync.js
           cp production/dist/Lampa-Sync.js _site/Lampa-Sync.js
-          test_version="$(node -p "require('./test/package.json').version")"
-          if ! [[ "${test_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]]; then
-            echo "Test channel must use <release>-alpha.<number>; got ${test_version}" >&2
-            exit 1
-          fi
           if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
+            test_version="$(cat _test-artifact/test-channel.version)"
+            if ! [[ "${test_version}" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+-alpha\\.[0-9]+$ ]]; then
+              echo "Test artifact has invalid version: ${test_version}" >&2
+              exit 1
+            fi
             test -s _test-artifact/Lampa-Sync-test.js
             artifact_sha="$(cat _test-artifact/test-channel.sha)"
-            artifact_version="$(cat _test-artifact/test-channel.version)"
             test "${artifact_sha}" = "${TEST_SOURCE_SHA}"
-            test "${artifact_version}" = "${test_version}"
+            grep -Fq "@version ${test_version}" _test-artifact/Lampa-Sync-test.js
             cp _test-artifact/Lampa-Sync-test.js _site/Lampa-Sync-test.js
           else
-            test -s test/dist/Lampa-Sync-test.js
-            cp test/dist/Lampa-Sync-test.js _site/Lampa-Sync-test.js
+            test -s _preserved-test-bundle.js
+            cp _preserved-test-bundle.js _site/Lampa-Sync-test.js
+            test_version="$(sed -n 's/^ \\* @version //p' _site/Lampa-Sync-test.js | head -n 1)"
           fi
           touch _site/.nojekyll
           node --check _site/Lampa-Sync.js
