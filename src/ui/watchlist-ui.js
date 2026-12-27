@@ -1,4 +1,3 @@
-
 import { SIMKL_STATUS_ICONS as ICONS, simklStatusSvg } from './status-icons.js';
 
 const TEXT = {
@@ -116,33 +115,10 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
     return !leftSource || !rightSource || leftSource === rightSource;
   }
 
-  function getCurrentActiveButton() {
-    if (!activeCardButton) return null;
-    try {
-      // Lampa's full event supplies the live detail-card root as event.body.
-      // Activity.render() is not the detail-card DOM and may return an unrelated
-      // view (or a detached tree), so always resolve the plugin button from body.
-      const body = activeCardButton.body;
-      const actions = body?.find?.('.full-start-new__buttons');
-      const currentButton = actions?.find?.('.lampa-sync-watchlist-button');
-      if (currentButton?.length) {
-        activeCardButton.button = currentButton;
-        return currentButton;
-      }
-    } catch (error) {
-      log('debug', 'active_card_button_lookup_failed', {
-        message: String(error?.message || error).slice(0, 120)
-      });
-    }
-    return activeCardButton.button;
-  }
-
   function onStatusChanged(change) {
     if (!activeCardButton || !cardsMatch(activeCardButton.card, change?.card)) return;
-    const button = getCurrentActiveButton();
-    if (!button?.length) return;
     activeCardRevision += 1;
-    render(button, change.status || null, 'ready');
+    render(activeCardButton.button, change.status || null, 'ready');
     log('info', 'active_card_status_refreshed', {
       collection: change.collection || '',
       status: change.status || null
@@ -501,13 +477,14 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
     if (event.type !== 'complite' || !card || !$) return;
 
     try {
-      const body = event.body;
-      if (!body?.find) return;
-      const actions = body.find('.full-start-new__buttons');
+      const activity = event.object?.activity;
+      const view = typeof activity?.render === 'function' ? activity.render() : null;
+      if (!view?.find) return;
+      const actions = view.find('.full-start-new__buttons');
       if (!actions.length) return;
       const existingButton = actions.find('.lampa-sync-watchlist-button');
       if (existingButton.length) {
-        activeCardButton = { card, button: existingButton, body };
+        activeCardButton = { card, button: existingButton };
         activeCardRevision += 1;
         refreshButton(card, existingButton);
         return;
@@ -517,7 +494,7 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
         '<div class="full-start__button selector lampa-sync-watchlist-button">' +
           '<svg viewBox="0 0 24 24" aria-hidden="true"></svg><span></span></div>'
       );
-      activeCardButton = { card, button, body };
+      activeCardButton = { card, button };
       activeCardRevision += 1;
       render(button, null, provider.getAccountId() ? 'loading' : 'disconnected');
       button.on('hover:enter', () => openMenu(card, button));

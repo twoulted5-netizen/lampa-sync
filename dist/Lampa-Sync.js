@@ -1,8 +1,7 @@
-
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.4-alpha.9
+ * @version 0.1.4-alpha.8
  */
 (() => {
   // src/runtime/logger.js
@@ -257,7 +256,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.4-alpha.9",
+    version: "0.1.4-alpha.8",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -4185,30 +4184,10 @@
       const rightSource = String(right.source || "").toLowerCase();
       return !leftSource || !rightSource || leftSource === rightSource;
     }
-    function getCurrentActiveButton() {
-      var _a2, _b;
-      if (!activeCardButton) return null;
-      try {
-        const body = activeCardButton.body;
-        const actions = (_a2 = body == null ? void 0 : body.find) == null ? void 0 : _a2.call(body, ".full-start-new__buttons");
-        const currentButton = (_b = actions == null ? void 0 : actions.find) == null ? void 0 : _b.call(actions, ".lampa-sync-watchlist-button");
-        if (currentButton == null ? void 0 : currentButton.length) {
-          activeCardButton.button = currentButton;
-          return currentButton;
-        }
-      } catch (error) {
-        log("debug", "active_card_button_lookup_failed", {
-          message: String((error == null ? void 0 : error.message) || error).slice(0, 120)
-        });
-      }
-      return activeCardButton.button;
-    }
     function onStatusChanged(change) {
       if (!activeCardButton || !cardsMatch(activeCardButton.card, change == null ? void 0 : change.card)) return;
-      const button = getCurrentActiveButton();
-      if (!(button == null ? void 0 : button.length)) return;
       activeCardRevision += 1;
-      render(button, change.status || null, "ready");
+      render(activeCardButton.button, change.status || null, "ready");
       log("info", "active_card_status_refreshed", {
         collection: change.collection || "",
         status: change.status || null
@@ -4555,7 +4534,7 @@
       });
     }
     function onFull(event) {
-      var _a2;
+      var _a2, _b;
       if (!event) return;
       const card = (_a2 = event.data) == null ? void 0 : _a2.movie;
       if (event.type === "start") {
@@ -4566,13 +4545,14 @@
       }
       if (event.type !== "complite" || !card || !$) return;
       try {
-        const body = event.body;
-        if (!(body == null ? void 0 : body.find)) return;
-        const actions = body.find(".full-start-new__buttons");
+        const activity = (_b = event.object) == null ? void 0 : _b.activity;
+        const view = typeof (activity == null ? void 0 : activity.render) === "function" ? activity.render() : null;
+        if (!(view == null ? void 0 : view.find)) return;
+        const actions = view.find(".full-start-new__buttons");
         if (!actions.length) return;
         const existingButton = actions.find(".lampa-sync-watchlist-button");
         if (existingButton.length) {
-          activeCardButton = { card, button: existingButton, body };
+          activeCardButton = { card, button: existingButton };
           activeCardRevision += 1;
           refreshButton(card, existingButton);
           return;
@@ -4580,7 +4560,7 @@
         const button = $(
           '<div class="full-start__button selector lampa-sync-watchlist-button"><svg viewBox="0 0 24 24" aria-hidden="true"></svg><span></span></div>'
         );
-        activeCardButton = { card, button, body };
+        activeCardButton = { card, button };
         activeCardRevision += 1;
         render(button, null, provider.getAccountId() ? "loading" : "disconnected");
         button.on("hover:enter", () => openMenu(card, button));
