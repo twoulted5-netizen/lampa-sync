@@ -33,6 +33,18 @@ export function normalizeLampaCard(card, context = {}) {
   const catalog = normalizeCatalog(context.catalog || card.lampa_sync_catalog || card.catalog || card.category || (String(card.type || '').toLowerCase() === 'anime' ? 'anime' : ''));
   const source = String(context.source || card.source || card._source || 'unknown');
 
+  const ids = normalizeIds(card.ids || {});
+  const sourceName = source.toLowerCase();
+  if (!ids.tmdb && ['tmdb', 'cub'].includes(sourceName) && card.id !== null && typeof card.id !== 'undefined' && card.id !== '') {
+    ids.tmdb = String(card.id);
+  }
+  if (!ids.imdb && sourceName === 'imdb' && card.id !== null && typeof card.id !== 'undefined' && card.id !== '') {
+    ids.imdb = String(card.id);
+  }
+  if (!ids.tvdb && sourceName === 'tvdb' && card.id !== null && typeof card.id !== 'undefined' && card.id !== '') {
+    ids.tvdb = String(card.id);
+  }
+
   return Object.freeze({
     title: String(card.title || card.name || '').trim(),
     year: Number.parseInt(card.year || (card.release_date || card.first_air_date || '').slice(0, 4), 10) || null,
@@ -40,11 +52,7 @@ export function normalizeLampaCard(card, context = {}) {
     source,
     catalog,
     mediaFormat,
-    ids: normalizeIds(card.ids || {
-      tmdb: card.id && source === 'tmdb' ? card.id : undefined,
-      imdb: card.id && source === 'imdb' ? card.id : undefined,
-      tvdb: card.id && source === 'tvdb' ? card.id : undefined
-    }),
+    ids,
     lampaId: card.id === null || typeof card.id === 'undefined' ? null : String(card.id),
     raw: card
   });
