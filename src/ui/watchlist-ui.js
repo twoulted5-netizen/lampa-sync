@@ -12,7 +12,7 @@ const TEXT = {
     removeLaterTitle: 'Remove from Lampa Watch Later?',
     removeDescription: 'This permanently removes the title from your Simkl library, including watch history, ratings, memos, and lists. The linked Lampa Later card will also be removed.',
     cancel: 'Cancel', confirm: 'Remove', changed: 'Simkl status updated: ',
-    laterAdded: 'Added to Lampa Watch Later.', laterRemoved: 'Removed from Lampa Watch Later.',
+    laterAdded: 'Added to Lampa Watch Later.', laterRemoved: 'Removed from Lampa Watch Later.', laterRemovedOnly: 'Removed from Lampa Watch Later only; Simkl was not changed.', laterRemoveFailed: 'Could not remove item from Lampa Watch Later: ',
     laterSyncFailed: 'Simkl was updated, but Lampa Watch Later sync failed: ',
     removeLocalSyncFailed: 'Simkl was removed, but Lampa Watch Later cleanup failed: ',
     updateFailed: 'Could not update Simkl status: ', readFailed: 'Could not read Simkl status: ',
@@ -28,7 +28,7 @@ const TEXT = {
     removeLaterTitle: 'Убрать из Lampa Later?',
     removeDescription: 'Запись будет полностью удалена из библиотеки Simkl, включая историю просмотров, оценки, заметки и списки. Связанная карточка также будет удалена из Lampa Later.',
     cancel: 'Отмена', confirm: 'Удалить', changed: 'Статус Simkl изменён: ',
-    laterAdded: 'Добавлено в Lampa Watch Later.', laterRemoved: 'Удалено из Lampa Watch Later.',
+    laterAdded: 'Добавлено в Lampa Watch Later.', laterRemoved: 'Удалено из Lampa Watch Later.', laterRemovedOnly: 'Удалено только из Lampa Later; статус Simkl не менялся.', laterRemoveFailed: 'Не удалось удалить запись из Lampa Later: ',
     laterSyncFailed: 'Статус Simkl изменён, но синхронизация Lampa Watch Later не удалась: ',
     removeLocalSyncFailed: 'Запись удалена из Simkl, но очистка Lampa Watch Later не удалась: ',
     updateFailed: 'Не удалось изменить статус Simkl: ', readFailed: 'Не удалось прочитать статус Simkl: ',
@@ -192,6 +192,23 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
     }
   }
 
+  async function removeFromLaterOnly(card, reason) {
+    try {
+      const result = await watchlist.removeFromLater(card);
+      notify(tr('laterRemovedOnly'));
+      log('info', 'manual_later_removed_without_simkl_change', { reason, state: result?.state || '' });
+      return result;
+    } catch (error) {
+      notify(tr('laterRemoveFailed') + String(error?.message || error).slice(0, 180));
+      log('warn', 'manual_later_only_remove_failed', {
+        reason,
+        code: error?.code || '',
+        message: String(error?.message || error).slice(0, 180)
+      });
+      return null;
+    }
+  }
+
   async function handleManualRemoval(card) {
     if (!provider.getAccountId()) {
       notify(tr('disconnected'));
@@ -202,20 +219,20 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
     try {
       target = await watchlist.getStatus(card);
     } catch (error) {
-      notify(tr('readFailed') + String(error?.message || error).slice(0, 180));
       log('warn', 'manual_status_read_failed', {
         code: error?.code || '',
         message: String(error?.message || error).slice(0, 180)
       });
+      await removeFromLaterOnly(card, 'simkl-status-read-failed');
       return;
     }
 
     if (target.state === 'ambiguous') {
-      notify(tr('ambiguous'));
+      await removeFromLaterOnly(card, 'ambiguous-simkl-identity');
       return;
     }
     if (target.state === 'unresolved') {
-      notify(tr('unknown'));
+      await removeFromLaterOnly(card, 'unresolved-lampa-identity');
       return;
     }
 
@@ -368,7 +385,28 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
     button.find('span').text(text);
   }
 
+  function parentCategoryContext(event) {
+    try {
+      const stack = Lampa?.Activity?.all?.();
+      if (!Array.isArray(stack) || stack.length < 2) return {};
+      const currentIndex = event?.object ? stack.lastIndexOf(event.object) : -1;
+      const parentIndex = currentIndex > 0 ? currentIndex - 1 : stack.length - 2;
+      const parent = stack[parentIndex];
+      if (!parent || !['category', 'category_full'].includes(String(parent.component || '').toLowerCase())) return {};
+
+      const url = String(parent.url || '').toLowerCase();
+      const isAnime = url === 'anime' || /^search\/anime(?:[/?#]|$)/.test(url) || /(?:^|[?&])cat=anime(?:&|$)/.test(url);
+      return isAnime ? { catalog: 'anime', source: parent.source || 'cub' } : {};
+    } catch {
+      return {};
+    }
+  }
+
   function explicitCatalog(card, event) {
+    // The `full` event labels Anime series as `tv`; its parent category is the
+    // authoritative discriminator for Lampa's Anime catalog.
+    const parentContext = parentCategoryContext(event);
+    if (parentContext.catalog) return parentContext.catalog;
     // Lampa's `full` event exposes the Activity object directly as
     // event.object. Some wrappers add an extra `.activity` property, so
     // support both shapes instead of assuming the nested form.
@@ -397,11 +435,12 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
 
   function rememberContext(card, event) {
     if (!card || typeof card !== 'object') return;
+    const parentContext = parentCategoryContext(event);
     const catalog = explicitCatalog(card, event);
     const activity = event?.object?.activity || {};
     const activityObject = event?.object || {};
     const media = event?.data?.movie || {};
-    const source = card.source || card._source || event?.data?.source || media.source || activity.source || activityObject.source || 'lampa';
+    const source = card.source || card._source || event?.data?.source || media.source || activity.source || activityObject.source || parentContext.source || 'lampa';
     const mediaFormat = card.media_type || card.type || activity.method || activityObject.method || media.media_type || media.type ||
       (media.first_air_date && !media.release_date ? 'tv' : media.release_date ? 'movie' : 'unknown');
     // Keep source/format metadata even when the catalog itself is unknown.
