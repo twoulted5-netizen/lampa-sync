@@ -35,8 +35,18 @@ jobs:
           node --version
           npm --version
 
-      - name: Install locked dependencies
-        run: npm ci --package-lock=true
+      - name: Diagnose and install locked dependencies
+        run: |
+          pwd
+          printf '%s\\n' '--- workspace files ---'
+          ls -la
+          printf '%s\\n' '--- tracked lockfile ---'
+          git ls-files --stage package-lock.json
+          printf '%s\\n' '--- lockfile filesystem check ---'
+          node -e "const fs=require('node:fs'); console.log({exists:fs.existsSync('package-lock.json'),cwd:process.cwd(),size:fs.existsSync('package-lock.json')?fs.statSync('package-lock.json').size:null})"
+          printf '%s\\n' '--- npm lock configuration ---'
+          npm config get package-lock
+          npm ci --package-lock=true
 
       - name: Validate release version on pull requests
         if: github.event_name == 'pull_request'
