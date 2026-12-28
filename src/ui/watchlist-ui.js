@@ -394,8 +394,15 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
       const parent = stack[parentIndex];
       if (!parent || !['category', 'category_full'].includes(String(parent.component || '').toLowerCase())) return {};
 
-      const url = String(parent.url || '').toLowerCase();
-      const isAnime = url === 'anime' || /^search\/anime(?:[/?#]|$)/.test(url) || /(?:^|[?&])cat=anime(?:&|$)/.test(url);
+      const hints = [
+        parent.url, parent.title, parent.name,
+        parent.catalog, parent.category,
+        parent.params?.catalog, parent.params?.category, parent.params?.type
+      ].map((value) => String(value || '').toLowerCase());
+      const isAnime = hints.some((value) =>
+        value === 'anime' || value.includes('anime') || value.includes('аниме') ||
+        /^search\/anime(?:[/?#]|$)/.test(value) || /(?:^|[?&])cat=anime(?:&|$)/.test(value)
+      );
       return isAnime ? { catalog: 'anime', source: parent.source || 'cub' } : {};
     } catch {
       return {};
@@ -403,33 +410,34 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
   }
 
   function explicitCatalog(card, event) {
-    // The `full` event labels Anime series as `tv`; its parent category is the
-    // authoritative discriminator for Lampa's Anime catalog.
+    // A Lampa full-card Activity uses method/media_type "tv" or "movie" to
+    // describe the presentation format. Those values do not identify the
+    // source catalog: CUB Anime series are also exposed as TV cards, and
+    // Anime movies as Movie cards. Only explicit catalog/category metadata,
+    // Anime-native IDs, or the parent Anime category can establish Anime.
     const parentContext = parentCategoryContext(event);
     if (parentContext.catalog) return parentContext.catalog;
-    // Lampa's `full` event exposes the Activity object directly as
-    // event.object. Some wrappers add an extra `.activity` property, so
-    // support both shapes instead of assuming the nested form.
+
     const activity = event?.object?.activity || {};
     const activityObject = event?.object || {};
     const media = event?.data?.movie || {};
     const hints = [
       card?.lampa_sync_catalog, card?.catalog, card?.category,
-      event?.data?.catalog, event?.data?.media_type, event?.data?.type,
-      media.catalog, media.category, media.media_type, media.type,
+      event?.data?.catalog, event?.data?.category,
+      media.catalog, media.category,
       activity.catalog, activity.params?.catalog, activity.params?.category,
-      activity.method, activity.media_type, activity.type, activity.component,
-      activityObject.method, activityObject.media_type, activityObject.type, activityObject.component
+      activityObject.catalog, activityObject.category,
+      activityObject.params?.catalog, activityObject.params?.category
     ].map((value) => String(value || '').toLowerCase());
 
-    if (hints.some((value) => value === 'anime' || value.includes('anime'))) return 'anime';
-    if (String(card?.type || '').toLowerCase() === 'anime') return 'anime';
+    if (hints.some((value) => value === 'anime' || value.includes('anime') || value.includes('аниме'))) return 'anime';
+    if (String(card?.type || '').toLowerCase() === 'anime' ||
+        String(card?.media_type || '').toLowerCase() === 'anime') return 'anime';
+    if (String(card?.anime_type || media.anime_type || '').trim()) return 'anime';
     const ids = card?.ids || {};
     if (ids.mal || ids.anidb || ids.anilist || ids.kitsu || ids.animeplanet || ids.anisearch) return 'anime';
     if (hints.some((value) => ['movies', 'movie', 'film', 'films'].includes(value))) return 'movies';
     if (hints.some((value) => ['shows', 'show', 'tv', 'series', 'tvshow', 'tvshows'].includes(value))) return 'shows';
-    if (media.first_air_date && !media.release_date) return 'shows';
-    if (media.release_date && !media.first_air_date) return 'movies';
     return '';
   }
 

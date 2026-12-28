@@ -184,3 +184,98 @@ test('Manual Later removal still removes an Anime card locally when Simkl identi
   assert.ok(notices.some((message) => message.includes('статус Simkl не менялся')));
   ui.stop();
 });
+test('A TV-format full card opened from Lampa Favorites still resolves an Anime Simkl record', async () => {
+  const card = {
+    id: 30983,
+    source: 'cub',
+    media_type: 'tv',
+    title: 'Detective Conan',
+    year: 1996,
+    first_air_date: '1996-01-08'
+  };
+  const fullActivity = {
+    component: 'full',
+    method: 'tv',
+    source: 'cub',
+    card
+  };
+  const stack = [
+    { component: 'favorite', url: '', type: 'wath', source: 'cub' },
+    fullActivity
+  ];
+  const cardContext = createCardContextAdapter();
+  let fullListener = null;
+  const Lampa = {
+    Activity: { all: () => stack },
+    Listener: {
+      follow: (name, callback) => { if (name === 'full') fullListener = callback; },
+      remove() {}
+    },
+    Storage: { get: (_key, fallback) => fallback },
+    Favorite: {}
+  };
+  const ui = createWatchlistUI({
+    Lampa,
+    root: {},
+    watchlist: { onStatusChange: () => () => {} },
+    provider: { getAccountId: () => null, capabilities: { statuses: {} } },
+    favorites: { get: () => [] },
+    cardContext,
+    createRemovalInterceptor: () => ({ start: () => true, stop() {} })
+  });
+
+  ui.start();
+  // This is the actual Lampa full-event contract: Full sends data.movie and
+  // the Activity object; method='tv' describes format, not catalog.
+  fullListener({
+    type: 'start',
+    data: { movie: card },
+    object: fullActivity
+  });
+
+  const context = cardContext.resolve(card);
+  assert.equal(context.state, 'resolved');
+  assert.equal(context.catalog, 'unknown');
+
+  const animeEntry = {
+    status: 'plantowatch',
+    anime_type: 'tv',
+    show: {
+      title: 'Meitantei Conan',
+      year: 1996,
+      ids: { simkl: 41422, tmdb: '30983' }
+    }
+  };
+  const requestedCollections = [];
+  const library = {
+    getAccountId: () => '101',
+    async getCollections(collections) {
+      requestedCollections.push(collections);
+      return {
+        movies: [],
+        shows: [],
+        anime: collections.includes('anime') ? [animeEntry] : []
+      };
+    },
+    getCachedCollections: () => ({ movies: [], shows: [], anime: [animeEntry] }),
+    invalidate() {}
+  };
+  const service = createWatchlistService({
+    provider: { getAccountId: () => '101', request: async () => ({}) },
+    library,
+    storage: createStorageAdapter(fakeStorage()),
+    favorites: { get: () => [], add() {}, remove() {}, on: () => () => {} },
+    cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+
+  const result = await service.getStatus(card);
+  assert.deepEqual(requestedCollections, [['movies', 'shows', 'anime']]);
+  assert.equal(result.state, 'resolved');
+  assert.equal(result.collection, 'anime');
+  assert.equal(result.status, 'plantowatch');
+  assert.equal(result.item.ids.simkl, 41422);
+
+  ui.stop();
+  service.stop();
+});

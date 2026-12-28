@@ -1868,7 +1868,7 @@ test('Lampa full event retains source metadata when catalog is not explicit', as
   const context = cardContext.resolve(card);
   const normalized = normalizeLampaCard(card, context);
   assert.equal(context.state, 'resolved');
-  assert.equal(context.catalog, 'movies');
+  assert.equal(context.catalog, 'unknown');
   assert.equal(context.mediaFormat, 'movie');
   assert.equal(context.source, 'tmdb');
   assert.equal(normalized.ids.tmdb, '14092');
@@ -1876,7 +1876,7 @@ test('Lampa full event retains source metadata when catalog is not explicit', as
   const tvCard = { id: 14093, _source: 'tmdb', title: 'Example series', first_air_date: '2024-01-01' };
   listener({ type: 'start', data: { movie: tvCard }, object: { component: 'full', method: 'tv' } });
   const tvContext = cardContext.resolve(tvCard);
-  assert.equal(tvContext.catalog, 'shows');
+  assert.equal(tvContext.catalog, 'unknown');
   assert.equal(tvContext.mediaFormat, 'tv');
   ui.stop();
 });
@@ -4032,8 +4032,8 @@ test('a movie without a Simkl entry opens the available status menu instead of a
         state: 'not-found',
         collection: null,
         status: null,
-        normalized: { catalog: 'unknown', mediaFormat: 'unknown' },
-        context: { state: 'unknown', catalog: 'unknown' }
+        normalized: { catalog: 'unknown', mediaFormat: 'movie' },
+        context: { state: 'resolved', catalog: 'unknown' }
       };
     },
     async setStatus(_card, status) {
