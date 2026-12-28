@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createStorageAdapter } from '../src/runtime/storage.js';
+import { createCardContextAdapter } from '../src/lampa/card-context.js';
+import { createSimklLibraryRepository } from '../src/providers/simkl/library-repository.js';
+import { createWatchlistService } from '../src/features/watchlist/watchlist-service.js';
+
+function fakeStorage(initial = {}) {
+  const data = new Map(Object.entries(initial));
+  return {
+    get(key, fallback) { return data.has(key) ? structuredClone(data.get(key)) : fallback; },
+    set(key, value) { data.set(key, structuredClone(value)); },
+    remove() {},
+    removeKey(key) { data.delete(key); }
+  };
+}
+
+function createAnimeStatusReader(detailType = 'tv', detailError = null) {
+  const simklCalls = [];
+  const entry = {
+    status: 'plantowatch',
+    // This is the documented TMDB-primary /sync/all-items/anime shape:
+    // the media is under "show" and anime_type is not in the list response.
+    show: {
+      title: 'Meitantei Conan',
+      year: 1996,
+      ids: { simkl: 41422, tmdb: '30983' }
+    },
+    mapped_tvdb_seasons: [1]
+  };
+  const provider = {
+    getAccountId: () => '101',
+    async request(method, path, _body, options = {}) {
+      simklCalls.push({ method, path, options });
+      if (method === 'GET' && path === '/sync/activities') {
+        return { anime: { all: '2026-12-28T00:00:00Z', plantowatch: '2026-12-28T00:00:00Z' } };
+      }
+      if (method === 'GET' && path === '/anime/41422') {
+        if (detailError) throw detailError;
+        return {
+          title: 'Meitantei Conan',
+          year: 1996,
+          ids: { simkl: 41422, tmdb: '30983' },
+          anime_type: detailType
+        };
+      }
+      throw new Error('Unexpected Simkl request: ' + method + ' ' + path);
+    },
+    async getAllItems(collection) {
+      assert.equal(collection, 'anime');
+      return { anime: [entry] };
+    },
+    invalidateCache() {}
+  };
+  const library = createSimklLibraryRepository({
+    provider,
+    storage: createStorageAdapter(fakeStorage())
+  });
+  const cardContext = createCardContextAdapter();
+  const card = {
+    id: 30983,
+    source: 'cub',
+    media_type: 'tv',
+    title: 'Detective Conan',
+    year: 1996
+  };
+  cardContext.remember(card, { catalog: 'anime', source: 'cub', mediaFormat: 'tv' });
+  const service = createWatchlistService({
+    provider,
+    library,
+    storage: createStorageAdapter(fakeStorage()),
+    favorites: { get: () => [] },
+    cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+  return { service, simklCalls, card };
+}
+
+test('Anime TV status reads the documented TMDB-primary list shape with missing anime_type', async () => {
+  const { service, simklCalls, card } = createAnimeStatusReader('tv');
+
+  const result = await service.getStatus(card);
+
+  assert.equal(result.state, 'resolved');
+  assert.equal(result.collection, 'anime');
+  assert.equal(result.status, 'plantowatch');
+  assert.equal(result.item.ids.simkl, 41422);
+  assert.deepEqual(simklCalls.map((call) => call.path), ['/sync/activities', '/anime/41422']);
+  assert.equal(simklCalls[1].options.cacheKey, 'media-detail:anime:41422');
+  assert.equal(simklCalls[1].options.cacheTtlMs, 30 * 24 * 60 * 60 * 1000);
+  service.stop();
+});
+
+test('Anime TV status read does not guess when the detail endpoint confirms a different anime_type', async () => {
+  const { service, card } = createAnimeStatusReader('ova');
+
+  const result = await service.getStatus(card);
+
+  assert.notEqual(result.state, 'resolved');
+  service.stop();
+});
+
+test('Anime detail rate limits remain visible and stop further enrichment', async () => {
+  const rateLimit = Object.assign(new Error('Simkl rate limit exceeded'), {
+    status: 429,
+    apiCode: 'user_limit_exceeded'
+  });
+  const { service, card, simklCalls } = createAnimeStatusReader('tv', rateLimit);
+
+  await assert.rejects(service.getStatus(card), (error) => error === rateLimit);
+  assert.deepEqual(simklCalls.map((call) => call.path), ['/sync/activities', '/anime/41422']);
+  service.stop();
+});

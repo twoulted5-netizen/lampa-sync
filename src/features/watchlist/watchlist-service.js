@@ -47,7 +47,7 @@ function candidateIdentity(entry, collection) {
     year: Number.parseInt(media.year, 10) || null,
     runtime: Number.parseFloat(media.runtime || media.duration || '') || null,
     mediaFormat: collection === 'movies' || (collection === 'anime' && String(entry?.anime_type || '').toLowerCase() === 'movie') ? 'movie' : 'tv',
-    animeType: collection === 'anime' ? entry?.anime_type || null : null,
+    animeType: collection === 'anime' ? entry?.anime_type || media?.anime_type || null : null,
     status: entry.status || null
   };
 }
@@ -252,7 +252,10 @@ export function createWatchlistService({
           });
         }
       }
-      if (result.state === 'ambiguous' && typeof library.enrichIdentityCandidates === 'function') {
+      const missingAnimeType = collection === 'anime' &&
+        result.state === 'not-found' && result.method === 'external-id-metadata';
+      if ((result.state === 'ambiguous' || missingAnimeType) &&
+          typeof library.enrichIdentityCandidates === 'function') {
         rows = await library.enrichIdentityCandidates(collection, rows, target);
         result = resolveCandidate(target, collection, rows);
       }
