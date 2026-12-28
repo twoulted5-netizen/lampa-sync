@@ -3592,11 +3592,11 @@ test('Remember Authorization displays the refresh-token security warning in both
   for (const { language, expected } of [
     {
       language: 'en',
-      expected: 'Store only the refresh token in Lampa Storage to restore the connection after a restart. WARNING: other JavaScript plugins on this page may be able to read this token. Enable this only on a trusted personal device.'
+      expected: 'Store only the refresh token in Lampa Storage to restore the connection after a restart. WARNING: other Lampa plugins running in the same app may be able to read the refresh token from the shared Lampa Storage. Enable this setting only on a trusted device.'
     },
     {
       language: 'ru',
-      expected: 'Сохранять только refresh token в Lampa Storage, чтобы восстанавливать подключение после перезапуска. ВНИМАНИЕ: другие JavaScript-плагины на этой странице могут прочитать этот токен. Включайте только на доверенном личном устройстве.'
+      expected: 'Сохранять только refresh token в Lampa Storage, чтобы восстанавливать подключение после перезапуска. ВНИМАНИЕ: другие плагины Lampa, работающие в том же приложении, потенциально могут прочитать refresh token из общего Lampa Storage. Включайте эту настройку только на доверенном устройстве.'
     }
   ]) {
     const params = [];
