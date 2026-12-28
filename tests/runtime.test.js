@@ -3586,6 +3586,46 @@ test('Settings are split into native root navigation and three subpages', async 
   assert.equal(navigations[1].component, 'lampa_sync_settings');
 });
 
+test('Remember Authorization displays the refresh-token security warning in both locales', async () => {
+  const { createSettingsUI } = await import('../src/ui/settings-ui.js');
+
+  for (const { language, expected } of [
+    {
+      language: 'en',
+      expected: 'Store only the refresh token in Lampa Storage to restore the connection after a restart. WARNING: other JavaScript plugins on this page may be able to read this token. Enable this only on a trusted personal device.'
+    },
+    {
+      language: 'ru',
+      expected: 'Сохранять только refresh token в Lampa Storage, чтобы восстанавливать подключение после перезапуска. ВНИМАНИЕ: другие JavaScript-плагины на этой странице могут прочитать этот токен. Включайте только на доверенном личном устройстве.'
+    }
+  ]) {
+    const params = [];
+    const Lampa = {
+      Storage: { get: (key, fallback) => key === 'language' ? language : fallback },
+      SettingsApi: {
+        removeComponent() {},
+        addComponent() {},
+        addParam(value) { params.push(value); }
+      }
+    };
+    const ui = createSettingsUI({
+      Lampa,
+      root: {},
+      storage: fakeStorage({}),
+      getRuntime: () => ({
+        version: '0.1.6-alpha.14',
+        getSettings: () => ({ clientId: 'test-client-id' }),
+        getState: () => ({ connected: false, accountStatus: null, rateLimitStatus: null })
+      })
+    });
+
+    ui.start();
+    const rememberParam = params.find((entry) => entry.param.name === 'lampa_sync_remember_auth');
+    assert.ok(rememberParam, 'Remember Authorization setting should exist for ' + language);
+    assert.equal(rememberParam.field.description, expected);
+  }
+});
+
 test('Manual disconnect confirms that Simkl was disconnected in both locales', async () => {
   const { createSettingsUI } = await import('../src/ui/settings-ui.js');
 
