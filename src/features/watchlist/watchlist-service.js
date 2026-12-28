@@ -47,6 +47,7 @@ function candidateIdentity(entry, collection) {
     year: Number.parseInt(media.year, 10) || null,
     runtime: Number.parseFloat(media.runtime || media.duration || '') || null,
     mediaFormat: collection === 'movies' || (collection === 'anime' && String(entry?.anime_type || '').toLowerCase() === 'movie') ? 'movie' : 'tv',
+    animeType: collection === 'anime' ? entry?.anime_type || null : null,
     status: entry.status || null
   };
 }
@@ -61,7 +62,8 @@ function normalizedTarget(normalized, collection) {
     title: normalized.title,
     year: normalized.year || null,
     runtime: normalized.runtime || null,
-    mediaFormat: normalized.mediaFormat || 'unknown'
+    mediaFormat: normalized.mediaFormat || 'unknown',
+    animeType: collection === 'anime' ? normalized.animeType || normalized.raw?.anime_type || null : null
   };
 }
 

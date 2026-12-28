@@ -25,6 +25,11 @@ function yearOf(item) {
   return Number.isInteger(year) && year > 1800 ? year : null;
 }
 
+function animeTypeOf(item) {
+  const value = item?.animeType ?? item?.anime_type ?? null;
+  return value === null || typeof value === 'undefined' ? '' : String(value).toLowerCase();
+}
+
 function runtimeOf(item) {
   const format = String(item?.mediaFormat || item?.media_format || (collectionOf(item) === 'movies' ? 'movie' : '')).toLowerCase();
   if (format !== 'movie' && format !== 'film') return null;
@@ -45,6 +50,12 @@ function externalIdMatches(left, right) {
 }
 
 function metadataCompatibility(target, candidate) {
+  if (collectionOf(target) === 'anime' && animeTypeOf(target)) {
+    if (animeTypeOf(candidate) !== animeTypeOf(target)) {
+      return { compatible: false, reason: 'anime-type-mismatch' };
+    }
+  }
+
   const targetTitles = titleSet(target);
   const candidateTitles = titleSet(candidate);
   if (targetTitles.length && candidateTitles.length && !targetTitles.some((title) => candidateTitles.includes(title))) {
@@ -75,6 +86,26 @@ function resolveCompatibleCandidates(target, candidates, method) {
     candidate,
     evidence: metadataCompatibility(target, candidate)
   })).filter((item) => item.evidence.compatible);
+
+  // Anime catalog records can carry a different localized/romanized title while
+  // still referring to the same TMDB TV entry. Permit that only when the exact
+  // external ID, release year, and concrete Simkl anime type all agree. Keep all
+  // such records in the candidate set so shared TMDB IDs remain ambiguous.
+  const targetAnimeType = animeTypeOf(target) ||
+    (String(target?.mediaFormat || target?.media_format || '').toLowerCase() === 'tv' ? 'tv' :
+      String(target?.mediaFormat || target?.media_format || '').toLowerCase() === 'movie' ? 'movie' : '');
+  if (collectionOf(target) === 'anime' && targetAnimeType && yearOf(target)) {
+    const exactAnimeMatches = candidates.filter((candidate) =>
+      animeTypeOf(candidate) === targetAnimeType &&
+      yearOf(candidate) === yearOf(target)
+    );
+    if (exactAnimeMatches.length) {
+      return uniqueResult(
+        [...new Set([...compatible.map((item) => item.candidate), ...exactAnimeMatches])],
+        method + '-anime-type-year'
+      );
+    }
+  }
   if (runtimeOf(target) && candidates.length > 1 && compatible.some((item) => !item.evidence.runtimeKnown)) {
     return {
       state: 'ambiguous',
