@@ -791,6 +791,12 @@ test('Runtime exposes Simkl quota headers received during an existing account re
   assert.ok(state.rateLimitStatus.resetAt > state.rateLimitStatus.observedAt);
   assert.equal(fetchCalls, 1);
 
+  headerValues.clear();
+  await runtime.api.refreshAccountStatus();
+  assert.equal(runtime.api.getState().rateLimitStatus.limit, 1000);
+  assert.equal(runtime.api.getState().rateLimitStatus.remaining, 876);
+  assert.equal(fetchCalls, 2);
+
   runtime.api.disconnect();
   assert.equal(runtime.api.getState().rateLimitStatus, null);
   await runtime.stop();
@@ -3422,10 +3428,10 @@ test('Simkl daily quota reset is calculated at midnight in New York across DST',
   assert.equal(nextSimklQuotaResetAt(dstNow), Date.parse('2026-03-09T04:00:00.000Z'));
 });
 
-test('API quota setting shows consumed requests out of the account limit and reset countdown', () => {
+test('API quota setting shows daily AUTH V2 usage, remaining requests and reset countdown', () => {
   const status = {
-    limit: 500,
-    remaining: 400,
+    limit: 1000,
+    remaining: 983,
     observedAt: Date.parse('2026-12-25T01:50:00.000Z'),
     resetAt: Date.parse('2026-12-25T05:00:00.000Z')
   };
@@ -3436,10 +3442,11 @@ test('API quota setting shows consumed requests out of the account limit and res
     language: 'en',
     formatTime: () => '20:50'
   });
-  assert.match(en, /Used: 100 of 500 requests/);
+  assert.match(en, /Daily AUTH V2 quota \(429 user_limit_exceeded\): 17 \/ 1,000 used · 983 left/);
   assert.match(en, /updated 20:50/);
-  assert.match(en, /shared across apps/);
+  assert.match(en, /API usage totals are separate/);
   assert.match(en, /resets in 3h 0m/);
+  assert.match(en, /429 user_limit_exceeded/);
 
   const ru = rateLimitDescription({
     rateLimitStatus: status,
@@ -3448,9 +3455,10 @@ test('API quota setting shows consumed requests out of the account limit and res
     language: 'ru',
     formatTime: () => '20:50'
   });
-  assert.match(ru, /Потрачено: 100 из 500 запросов/);
-  assert.match(ru, /квота общая для приложений/);
+  assert.match(ru, /Дневная квота AUTH V2 \(429 user_limit_exceeded\): 17 \/ 1\u00a0000 использовано · осталось 983/);
+  assert.match(ru, /общая статистика API usage — отдельный счётчик/);
   assert.match(ru, /сброс через 3 ч 0 мин/);
+  assert.match(ru, /429 user_limit_exceeded/);
 });
 
 test('API quota setting does not present expired or missing headers as a live balance', () => {
@@ -3577,6 +3585,138 @@ test('Settings are split into native root navigation and three subpages', async 
   assert.equal(typeof navigations[0].options.onBack, 'function');
   navigations[0].options.onBack();
   assert.equal(navigations[1].component, 'lampa_sync_settings');
+});
+
+test('Device authorization restores the active controller and a stale Back callback cannot cancel a newer attempt', async () => {
+  const { createSettingsUI } = await import('../src/ui/settings-ui.js');
+  const params = [];
+  const controllerToggles = [];
+  const modals = [];
+  let modalCloses = 0;
+  let requestCount = 0;
+  let pollCount = 0;
+  let resolveSecondPoll;
+  let cancelCalls = 0;
+  const Lampa = {
+    Storage: { get: (key, fallback) => key === 'language' ? 'en' : fallback },
+    Controller: {
+      enabled: () => ({ name: 'settings' }),
+      toggle: (name) => controllerToggles.push(name)
+    },
+    Modal: {
+      open: (value) => { modals.push(value); },
+      close: () => { modalCloses += 1; }
+    },
+    SettingsApi: {
+      removeComponent() {},
+      addComponent() {},
+      addParam(value) { params.push(value); }
+    }
+  };
+  const runtime = {
+    version: '0.1.0-alpha.11',
+    getSettings: () => ({ clientId: 'client-id' }),
+    getState: () => ({ connected: true, accountStatus: null }),
+    requestDeviceCode: async () => ({ device_code: `device-${++requestCount}`, user_code: 'ABCD' }),
+    pollDeviceAuthorization: () => {
+      pollCount += 1;
+      if (pollCount === 1) return Promise.resolve();
+      return new Promise((resolve) => { resolveSecondPoll = resolve; });
+    },
+    refreshAccountStatus: async () => {},
+    retryWatchlistSync: async () => {},
+    cancelDeviceAuthorization() { cancelCalls += 1; },
+    disconnect() { throw new Error('Back must not disconnect'); }
+  };
+  const makeElement = () => ({
+    length: 1,
+    append() { return this; },
+    text() { return this; },
+    find() { return { last: () => ({ text() { return this; } }) }; }
+  });
+  const ui = createSettingsUI({
+    Lampa,
+    root: { jQuery: () => makeElement(), console },
+    storage: fakeStorage({}),
+    getRuntime: () => runtime
+  });
+  ui.start();
+  const connect = params.find((entry) => entry.param.name === 'lampa_sync_connect').onChange;
+
+  await connect();
+  assert.deepEqual(controllerToggles, ['settings']);
+  assert.equal(modalCloses, 1);
+  const staleBack = modals[0].onBack;
+
+  const secondAttempt = connect();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(modals.length, 2);
+  staleBack();
+  assert.equal(cancelCalls, 0, 'the previous modal callback must not cancel the new authorization attempt');
+  assert.equal(modalCloses, 1, 'the previous modal callback must not close the new modal');
+  assert.deepEqual(controllerToggles, ['settings']);
+
+  modals[1].onBack();
+  resolveSecondPoll();
+  await secondAttempt;
+  assert.equal(cancelCalls, 1);
+  assert.equal(modalCloses, 2);
+  assert.deepEqual(controllerToggles, ['settings', 'settings']);
+});
+
+test('Back from device authorization restores the active controller without disconnecting or changing auth state', async () => {
+  const { createSettingsUI } = await import('../src/ui/settings-ui.js');
+  const params = [];
+  const controllerToggles = [];
+  let modal = null;
+  let resolvePoll;
+  let cancelCalls = 0;
+  const Lampa = {
+    Storage: { get: (key, fallback) => key === 'language' ? 'en' : fallback },
+    Controller: {
+      enabled: () => ({ name: 'account-settings' }),
+      toggle: (name) => controllerToggles.push(name)
+    },
+    Modal: { open: (value) => { modal = value; }, close() {} },
+    SettingsApi: {
+      removeComponent() {},
+      addComponent() {},
+      addParam(value) { params.push(value); }
+    }
+  };
+  const runtime = {
+    version: '0.1.0-alpha.10',
+    getSettings: () => ({ clientId: 'client-id' }),
+    getState: () => ({ connected: true, accountStatus: { account_id: 7 } }),
+    requestDeviceCode: async () => ({ device_code: 'device-code', user_code: 'ABCD' }),
+    pollDeviceAuthorization: () => new Promise((resolve) => { resolvePoll = resolve; }),
+    cancelDeviceAuthorization() { cancelCalls += 1; },
+    disconnect() { throw new Error('Back must not disconnect'); }
+  };
+  const makeElement = () => ({
+    length: 1,
+    append() { return this; },
+    text() { return this; },
+    find() { return { last: () => ({ text() { return this; } }) }; }
+  });
+  const ui = createSettingsUI({
+    Lampa,
+    root: { jQuery: () => makeElement(), console },
+    storage: fakeStorage({}),
+    getRuntime: () => runtime
+  });
+  ui.start();
+  const connectPromise = params.find((entry) => entry.param.name === 'lampa_sync_connect').onChange();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(modal);
+
+  modal.onBack();
+  resolvePoll();
+  await connectPromise;
+  assert.deepEqual(controllerToggles, ['account-settings']);
+  assert.equal(cancelCalls, 1);
+  assert.equal(runtime.getState().connected, true);
+  assert.equal(runtime.getState().accountStatus.account_id, 7);
 });
 
 test('Simkl account service owns account endpoint parsing and preserves the service contract', async () => {
