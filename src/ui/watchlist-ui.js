@@ -543,12 +543,13 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
         subtitle: current === status ? tr('current') : '',
         selected: current === status,
         onSelect: async () => {
-          if (current === status) return;
           render(button, null, 'loading');
           try {
             const result = await watchlist.setStatus(card, status);
             render(button, result.status || status, 'ready');
-            let message = tr('changed') + label(status) + '.';
+            let message = result.unchanged
+              ? tr('current') + ': ' + label(status) + '.'
+              : tr('changed') + label(status) + '.';
             if (result.local?.changed) message += ' ' + (status === 'plantowatch' ? tr('laterAdded') : tr('laterRemoved'));
             else if (result.local?.error) message += ' ' + tr('laterSyncFailed') + result.local.error;
             notify(message);

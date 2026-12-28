@@ -701,6 +701,35 @@ export function createWatchlistService({
     }
 
     statusService.assertAllowed({ provider: { collection: target.collection } }, status);
+
+    // A repeated selection of the current Simkl status is still an explicit
+    // user action. Reconcile Lampa's local Later state without sending a
+    // duplicate provider write.
+    if (target.state === 'resolved' && target.status === status) {
+      let local;
+      try {
+        local = await updateLater(target, status);
+      } catch (error) {
+        local = { changed: false, error: String(error?.message || 'unknown').slice(0, 180) };
+        log('warn', 'status_local_reconciliation_failed', {
+          collection: target.collection,
+          status,
+          simklId: canonicalSimklId(target.item?.ids) || null,
+          code: error?.code || '',
+          message: local.error
+        });
+      }
+      emitStatusChange(card, status, target);
+      log('info', 'status_unchanged_reconciled', {
+        collection: target.collection,
+        status,
+        simklId: canonicalSimklId(target.item?.ids) || null,
+        laterChanged: local.changed,
+        laterSyncFailed: Boolean(local.error)
+      });
+      return { ...target, local, unchanged: true };
+    }
+
     const response = await provider.request('POST', '/sync/add-to-list', {
       [target.collection]: [{ ...target.item, to: status }]
     }, { deduplicate: false });
@@ -892,8 +921,15 @@ export function createWatchlistService({
     const ownMutation = consumeLocalMutation('add', card);
     if (ownMutation || mutationDepth) return;
     if (!card || !provider.getAccountId()) return;
-    try { await setStatus(card, 'plantowatch'); }
-    catch (error) {
+    try {
+      const result = await setStatus(card, 'plantowatch');
+      if (result?.local?.error) {
+        log('warn', 'favorite_added_local_reconciliation_failed', {
+          code: result.local.code || '',
+          message: String(result.local.error).slice(0, 180)
+        });
+      }
+    } catch (error) {
       log('warn', 'favorite_added_to_simkl_failed', {
         code: error.code || '',
         message: String(error.message || 'unknown').slice(0, 180)

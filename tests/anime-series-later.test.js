@@ -274,3 +274,290 @@ test('Manual Later removal still removes an Anime card locally when Simkl identi
   assert.ok(notices.some((message) => message.includes('статус Simkl не менялся')));
   ui.stop();
 });
+
+
+test('Selecting an already-current Simkl Plan to Watch status restores a missing Lampa Later card without a provider write', async () => {
+  const cardContext = createCardContextAdapter();
+  const card = {
+    id: 30983,
+    source: 'tmdb',
+    media_type: 'tv',
+    type: 'Scripted',
+    title: 'Detective Conan',
+    year: 1996,
+    first_air_date: '1996-01-08',
+    ids: { tmdb: '30983' }
+  };
+  cardContext.remember(card, { catalog: 'anime', source: 'tmdb', mediaFormat: 'tv' });
+
+  const entry = {
+    status: 'plantowatch',
+    anime_type: 'tv',
+    anime: {
+      title: 'Meitantei Conan',
+      year: 1996,
+      ids: { simkl: 41422, tmdb: '30983' }
+    }
+  };
+  const later = [];
+  let providerWrites = 0;
+  let favoritesAdds = 0;
+  const favorites = {
+    get: () => later,
+    add(item, type) {
+      assert.equal(type, 'wath');
+      favoritesAdds += 1;
+      later.push(item);
+    },
+    remove(item, type) {
+      assert.equal(type, 'wath');
+      const index = later.indexOf(item);
+      if (index >= 0) later.splice(index, 1);
+    },
+    on: () => () => {}
+  };
+  const library = {
+    getAccountId: () => '101',
+    getCollections: async (collections) => {
+      assert.deepEqual(collections, ['anime']);
+      return { movies: [], shows: [], anime: [entry] };
+    },
+    getCachedCollections: () => ({ movies: [], shows: [], anime: [entry] }),
+    invalidate() {}
+  };
+  const service = createWatchlistService({
+    provider: {
+      getAccountId: () => '101',
+      async request() {
+        providerWrites += 1;
+        throw new Error('An unchanged Simkl status must not be written again');
+      }
+    },
+    library,
+    storage: createStorageAdapter(fakeStorage()),
+    favorites,
+    cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+
+  const result = await service.setStatus(card, 'plantowatch');
+
+  assert.equal(result.state, 'resolved');
+  assert.equal(result.status, 'plantowatch');
+  assert.equal(result.unchanged, true);
+  assert.equal(result.local.changed, true);
+  assert.equal(providerWrites, 0);
+  assert.equal(favoritesAdds, 1);
+  assert.deepEqual(later, [card]);
+  const links = service.getLocalState().links;
+  assert.equal(links['anime:41422'].catalog, 'anime');
+  assert.equal(links['anime:41422'].lampa_collection, 'shows');
+  service.stop();
+});
+
+test('Adding a card to Lampa Later immediately sets Simkl Plan to Watch', async () => {
+  const cardContext = createCardContextAdapter();
+  const card = {
+    id: 30983,
+    source: 'tmdb',
+    media_type: 'tv',
+    type: 'Scripted',
+    title: 'Detective Conan',
+    year: 1996,
+    first_air_date: '1996-01-08',
+    ids: { tmdb: '30983' }
+  };
+  cardContext.remember(card, { catalog: 'anime', source: 'tmdb', mediaFormat: 'tv' });
+
+  let remoteStatus = null;
+  let providerWrites = 0;
+  const later = [card];
+  const listeners = new Map();
+  const entry = {
+    status: remoteStatus,
+    anime_type: 'tv',
+    anime: {
+      title: 'Meitantei Conan',
+      year: 1996,
+      ids: { simkl: 41422, tmdb: '30983' }
+    }
+  };
+  const favorites = {
+    get: () => later,
+    add(item, type) {
+      assert.equal(type, 'wath');
+      later.push(item);
+    },
+    remove(item, type) {
+      assert.equal(type, 'wath');
+      const index = later.indexOf(item);
+      if (index >= 0) later.splice(index, 1);
+    },
+    on(type, listener) {
+      listeners.set(type, listener);
+      return () => listeners.delete(type);
+    }
+  };
+  const library = {
+    getAccountId: () => '101',
+    getCollections: async (collections) => ({
+      movies: [],
+      shows: [],
+      anime: collections.includes('anime') && remoteStatus
+        ? [{ ...entry, status: remoteStatus }]
+        : []
+    }),
+    getCachedCollections: () => ({
+      movies: [],
+      shows: [],
+      anime: remoteStatus ? [{ ...entry, status: remoteStatus }] : []
+    }),
+    invalidate() {}
+  };
+  const service = createWatchlistService({
+    provider: {
+      getAccountId: () => '101',
+      async request(method, path, body) {
+        providerWrites += 1;
+        assert.equal(method, 'POST');
+        assert.equal(path, '/sync/add-to-list');
+        assert.equal(body.anime[0].to, 'plantowatch');
+        assert.equal(body.anime[0].ids.tmdb, '30983');
+        remoteStatus = body.anime[0].to;
+        return { added: { anime: [{ ids: { simkl: 41422, tmdb: '30983' } }] } };
+      }
+    },
+    library,
+    storage: createStorageAdapter(fakeStorage()),
+    favorites,
+    cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+
+  service.start();
+  assert.equal(typeof listeners.get('add'), 'function');
+  await listeners.get('add')({ where: 'wath', card });
+
+  assert.equal(remoteStatus, 'plantowatch');
+  assert.equal(providerWrites, 1);
+  assert.deepEqual(later, [card]);
+  assert.equal(service.getLocalState().links['anime:41422'].catalog, 'anime');
+  service.stop();
+});
+
+test('Selecting the current Plan to Watch item in the Simkl menu still invokes local Later reconciliation', async () => {
+  const card = {
+    id: 30983,
+    source: 'tmdb',
+    media_type: 'tv',
+    type: 'Scripted',
+    title: 'Detective Conan',
+    year: 1996,
+    first_air_date: '1996-01-08',
+    ids: { tmdb: '30983' }
+  };
+  const stack = [
+    { component: 'main', title: 'Home - TMDB' },
+    {
+      component: 'category_full',
+      url: 'discover/tv?with_original_language=ja',
+      source: 'tmdb',
+      card_type: true
+    },
+    { component: 'full', method: 'tv', id: 30983, source: 'tmdb' }
+  ];
+  let fullListener = null;
+  let menu = null;
+  let enterHandler = null;
+  let setStatusCalls = 0;
+  let currentButton = null;
+
+  function createButton() {
+    return {
+      length: 1,
+      attributes: {},
+      attr(name, value) { this.attributes[name] = value; return this; },
+      find(selector) {
+        if (selector === 'svg') return { html() { return this; } };
+        if (selector === 'span') return { text() { return this; } };
+        return { length: 0 };
+      },
+      on(name, callback) {
+        if (name === 'hover:enter') enterHandler = callback;
+        return this;
+      }
+    };
+  }
+  const actions = {
+    length: 1,
+    find(selector) {
+      if (selector === '.lampa-sync-watchlist-button') return currentButton || { length: 0 };
+      if (selector === '.button--book') return { last: () => ({ length: 0 }) };
+      return { length: 0 };
+    },
+    append(button) { currentButton = button; return this; }
+  };
+  const body = { find: () => actions };
+  const cardContext = createCardContextAdapter();
+  const Lampa = {
+    Activity: { all: () => stack },
+    Listener: {
+      follow(name, listener) { assert.equal(name, 'full'); fullListener = listener; },
+      remove() {}
+    },
+    Storage: { get: (_key, fallback) => fallback },
+    Select: { show(value) { menu = value; } },
+    Notice: { show() {} },
+    Favorite: {}
+  };
+  const provider = {
+    getAccountId: () => '101',
+    capabilities: { statuses: { anime: ['watching', 'plantowatch', 'hold', 'completed', 'dropped'] } }
+  };
+  const watchlist = {
+    async getStatus() {
+      return {
+        state: 'resolved',
+        collection: 'anime',
+        status: 'plantowatch',
+        normalized: { catalog: 'anime', mediaFormat: 'tv' }
+      };
+    },
+    async setStatus(_card, status) {
+      setStatusCalls += 1;
+      return { status, unchanged: true, local: { changed: true } };
+    },
+    onStatusChange: () => () => {}
+  };
+  const root = {
+    jQuery(value) {
+      if (value === '.full-start-new__buttons .lampa-sync-watchlist-button') {
+        return currentButton || { length: 0 };
+      }
+      if (typeof value === 'string' && value.includes('lampa-sync-watchlist-button')) return createButton();
+      return { text() { return this; } };
+    },
+    console
+  };
+  const ui = createWatchlistUI({
+    Lampa, root, watchlist, provider,
+    favorites: { get: () => [], on: () => () => {} },
+    cardContext,
+    createRemovalInterceptor: () => ({ start: () => true, stop() {} })
+  });
+
+  ui.start();
+  fullListener({ type: 'start', data: { movie: card }, object: stack[2] });
+  fullListener({ type: 'complite', data: { movie: card }, body, object: stack[2] });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(typeof enterHandler, 'function');
+
+  await enterHandler();
+  assert.ok(menu);
+  const currentPlanItem = menu.items.find((item) => item.title === 'Plan to Watch');
+  assert.ok(currentPlanItem);
+  await currentPlanItem.onSelect();
+
+  assert.equal(setStatusCalls, 1);
+  ui.stop();
+});
