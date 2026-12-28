@@ -16,10 +16,12 @@ const TEXT = {
     connect: 'Connect Simkl',
     connectDesc: 'Device Authorization (AUTH V2).',
     remember: 'Remember authorization',
-    rememberDesc: 'Store the rotating refresh token locally. Access tokens stay in memory.',
+    rememberDesc: 'Store only the refresh token in Lampa Storage to restore the connection after a restart. WARNING: other Lampa plugins running in the same app may be able to read the refresh token from the shared Lampa Storage. Enable this setting only on a trusted device.',
     disconnect: 'Disconnect Simkl',
     account: 'Simkl subscription',
     accountMissing: 'Not connected',
+    notConnected: 'Simkl is not connected.',
+    accountRefreshSuccess: 'Simkl account status updated.',
     refreshAccount: 'Refresh account status',
     apiQuota: 'Simkl API quota',
     scrobble: 'Playback scrobbling',
@@ -39,6 +41,7 @@ const TEXT = {
     open: 'Open Simkl',
     cancel: 'Cancel',
     connected: 'Simkl connected.',
+    disconnected: 'Simkl disconnected.',
     connectFailed: 'Simkl authorization failed: ',
     copied: 'Copied.',
     copyFailed: 'Could not copy.',
@@ -71,10 +74,12 @@ const TEXT = {
     connect: 'Подключить Simkl',
     connectDesc: 'Device Authorization (AUTH V2).',
     remember: 'Запоминать авторизацию',
-    rememberDesc: 'Хранить локально обновляемый refresh token. Access token остаётся в памяти.',
+    rememberDesc: 'Сохранять только refresh token в Lampa Storage, чтобы восстанавливать подключение после перезапуска. ВНИМАНИЕ: другие плагины Lampa, работающие в том же приложении, потенциально могут прочитать refresh token из общего Lampa Storage. Включайте эту настройку только на доверенном устройстве.',
     disconnect: 'Отключить Simkl',
     account: 'Подписка Simkl',
     accountMissing: 'Не подключён',
+    notConnected: 'Simkl не подключён.',
+    accountRefreshSuccess: 'Статус аккаунта Simkl обновлён.',
     refreshAccount: 'Обновить статус аккаунта',
     apiQuota: 'Квота Simkl API',
     scrobble: 'Отправлять просмотр в Simkl',
@@ -94,6 +99,7 @@ const TEXT = {
     open: 'Открыть Simkl',
     cancel: 'Отмена',
     connected: 'Simkl подключён.',
+    disconnected: 'Simkl отключён.',
     connectFailed: 'Ошибка авторизации Simkl: ',
     copied: 'Скопировано.',
     copyFailed: 'Не удалось скопировать.',
@@ -137,9 +143,11 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
   let rateLimitTimer = null;
   let accountStatusLoading = false;
   let accountStatusError = false;
-  let authCancelled = false;
   let authModalOpen = false;
   let activeModalContent = null;
+  let authSession = null;
+  let activeModalSession = null;
+  let activeModalController = null;
 
   function t(key) {
     let language = 'en';
@@ -279,21 +287,43 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
     }
   }
 
-  function closeAuthModal() {
+  function captureActiveController() {
+    try {
+      const active = Lampa.Controller?.enabled?.();
+      const name = typeof active === 'string' ? active : active?.name;
+      return typeof name === 'string' && name ? name : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function closeAuthModal(session) {
+    if (!session || session !== activeModalSession) return;
     authModalOpen = false;
     activeModalContent = null;
     try { Lampa.Modal?.close?.(); } catch {}
+
+    const controller = activeModalController;
+    activeModalSession = null;
+    activeModalController = null;
+    if (controller && typeof Lampa.Controller?.toggle === 'function') {
+      try { Lampa.Controller.toggle(controller); } catch {}
+    }
   }
 
-  function cancelAuthorization() {
-    authCancelled = true;
+  function cancelAuthorization(session = authSession) {
+    if (!session || authSession !== session || session.cancelled || session.finished ||
+        !authModalOpen || activeModalSession !== session) return;
+    session.cancelled = true;
+    authSession = null;
     getRuntime()?.cancelDeviceAuthorization?.();
-    closeAuthModal();
+    closeAuthModal(session);
     notify(t('authCancelled'));
   }
 
-  function showDeviceCode(device) {
+  function showDeviceCode(device, session) {
     if (!Lampa.Modal?.open || !$) throw new Error('Lampa Modal is unavailable');
+    if (authSession !== session || session.cancelled) return false;
     const url = String(device.verification_uri_complete || device.verification_uri || 'https://simkl.com/pin');
     const content = $('<div style="text-align:center;padding:.5em .2em"></div>');
     content.append($('<div style="line-height:1.5;margin-bottom:.8em"></div>').text(t('authIntro')));
@@ -301,6 +331,8 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
     content.append($('<div style="font-size:.9em;opacity:.75;margin-bottom:.35em"></div>').text('Code'));
     content.append($('<div style="font-size:2em;font-weight:bold;letter-spacing:.18em;line-height:1.5;padding:.35em .5em;background:rgba(128,128,128,.18);border-radius:.35em;user-select:text"></div>').text(device.user_code));
     content.append($('<div style="font-size:.9em;opacity:.7;line-height:1.5;margin-top:.9em"></div>').text(t('authWaiting')));
+    activeModalSession = session;
+    activeModalController = captureActiveController();
     activeModalContent = content;
     authModalOpen = true;
     Lampa.Modal.open({
@@ -314,31 +346,36 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
         { name: t('open'), onSelect: () => {
           try { root.open(url, '_blank'); } catch { notify(t('copyFailed')); }
         } },
-        { name: t('cancel'), onSelect: cancelAuthorization }
+        { name: t('cancel'), onSelect: () => cancelAuthorization(session) }
       ],
-      onBack: cancelAuthorization
+      onBack: () => cancelAuthorization(session)
     });
+    return true;
   }
 
   async function connect() {
     const runtime = getRuntime();
-    if (!runtime) return;
-    authCancelled = false;
+    if (!runtime || authSession) return;
+    const session = { cancelled: false, finished: false };
+    authSession = session;
     notify(t('connecting'));
     try {
       const device = await runtime.requestDeviceCode();
       if (!device?.device_code || !device?.user_code) throw new Error('Simkl did not return a valid device code');
-      showDeviceCode(device);
+      if (authSession !== session || session.cancelled) return;
+      showDeviceCode(device, session);
       await runtime.pollDeviceAuthorization(device, {
-        isCancelled: () => authCancelled,
+        isCancelled: () => session.cancelled || authSession !== session,
         onPending: ({ slowDown }) => {
-          if (slowDown && activeModalContent) {
+          if (slowDown && authSession === session && activeModalContent) {
             activeModalContent.find('div').last().text(t('authWaiting'));
           }
         }
       });
-      if (authCancelled) return;
-      closeAuthModal();
+      if (session.cancelled || authSession !== session) return;
+      session.finished = true;
+      authSession = null;
+      closeAuthModal(session);
       try { await runtime.refreshAccountStatus(); }
       catch (accountError) {
         notify(t('accountRefreshFailed') + String(accountError?.message || accountError).slice(0, 180));
@@ -347,7 +384,9 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
       notify(t('connected'));
       await runtime.retryWatchlistSync();
     } catch (error) {
-      closeAuthModal();
+      if (session.cancelled || authSession !== session) return;
+      authSession = null;
+      closeAuthModal(session);
       if (error?.code === 'AUTH_CANCELLED') return;
       if (error?.code === 'EXPIRED_TOKEN') notify(t('expired'));
       else if (error?.apiCode === 'access_denied') notify(t('denied'));
@@ -362,7 +401,17 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
 
   async function refreshAccount() {
     try {
-      await getRuntime().refreshAccountStatus();
+      const runtime = getRuntime();
+      if (!runtime.getState()?.connected) {
+        notify(t('notConnected'));
+        return;
+      }
+      const status = await runtime.refreshAccountStatus();
+      if (!status) {
+        notify(t('notConnected'));
+        return;
+      }
+      notify(t('accountRefreshSuccess'));
     } catch (error) {
       notify(t('accountRefreshFailed') + String(error?.message || error).slice(0, 180));
     } finally {
@@ -508,7 +557,7 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
         getRuntime().disconnect();
         setAccountStatusState({ loading: false, error: false });
         updateAccount();
-        notify(t('accountMissing'));
+        notify(t('disconnected'));
       }, { component: ACCOUNT_COMPONENT });
       addParam(KEYS.scrobble, 'trigger', t('scrobble'), t('scrobbleDesc'), (value) => {
         const enabled = value === true || value === 'true';
