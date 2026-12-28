@@ -58,7 +58,7 @@ test('Anime detail opened from the CUB Anime category retains Anime context and 
   const Lampa = {
     Activity: { all: () => stack },
     Listener: { follow: (_name, callback) => { listener = callback; }, remove() {} },
-    Storage: { get: (key, fallback) => key === 'language' ? 'en' : fallback },
+    Storage: { get: (_key, fallback) => fallback },
     Favorite: {}
   };
   const ui = createWatchlistUI({
@@ -505,7 +505,7 @@ test('Selecting the current Plan to Watch item in the Simkl menu still invokes l
       follow(name, listener) { assert.equal(name, 'full'); fullListener = listener; },
       remove() {}
     },
-    Storage: { get: (_key, fallback) => fallback },
+    Storage: { get: (key, fallback) => key === 'language' ? 'en' : fallback },
     Select: { show(value) { menu = value; } },
     Notice: { show() {} },
     Favorite: {}
