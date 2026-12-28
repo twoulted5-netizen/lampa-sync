@@ -39,6 +39,7 @@ const TEXT = {
     open: 'Open Simkl',
     cancel: 'Cancel',
     connected: 'Simkl connected.',
+    disconnected: 'Simkl disconnected.',
     connectFailed: 'Simkl authorization failed: ',
     copied: 'Copied.',
     copyFailed: 'Could not copy.',
@@ -94,6 +95,7 @@ const TEXT = {
     open: 'Открыть Simkl',
     cancel: 'Отмена',
     connected: 'Simkl подключён.',
+    disconnected: 'Simkl отключён.',
     connectFailed: 'Ошибка авторизации Simkl: ',
     copied: 'Скопировано.',
     copyFailed: 'Не удалось скопировать.',
@@ -541,7 +543,7 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
         getRuntime().disconnect();
         setAccountStatusState({ loading: false, error: false });
         updateAccount();
-        notify(t('accountMissing'));
+        notify(t('disconnected'));
       }, { component: ACCOUNT_COMPONENT });
       addParam(KEYS.scrobble, 'trigger', t('scrobble'), t('scrobbleDesc'), (value) => {
         const enabled = value === true || value === 'true';
@@ -587,3 +589,5 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
 
   return Object.freeze({ id: 'settings-ui', start, stop, updateAccount, updateRateLimit, setAccountStatusState, available: true });
 }
+
+[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]

@@ -3587,6 +3587,53 @@ test('Settings are split into native root navigation and three subpages', async 
   assert.equal(navigations[1].component, 'lampa_sync_settings');
 });
 
+test('Manual disconnect confirms that Simkl was disconnected in both locales', async () => {
+  const { createSettingsUI } = await import('../src/ui/settings-ui.js');
+
+  for (const { language, expected } of [
+    { language: 'en', expected: 'Simkl disconnected.' },
+    { language: 'ru', expected: 'Simkl отключён.' }
+  ]) {
+    const params = [];
+    const notices = [];
+    let connected = true;
+    let disconnectCalls = 0;
+    const runtime = {
+      version: '0.1.6-alpha.11',
+      getSettings: () => ({ clientId: 'test-client-id' }),
+      getState: () => ({ connected, accountStatus: null, rateLimitStatus: null }),
+      disconnect() {
+        disconnectCalls += 1;
+        connected = false;
+      }
+    };
+    const Lampa = {
+      Storage: { get: (key, fallback) => key === 'language' ? language : fallback },
+      Noty: { show: (message) => notices.push(message) },
+      SettingsApi: {
+        removeComponent() {},
+        addComponent() {},
+        addParam(value) { params.push(value); }
+      }
+    };
+    const ui = createSettingsUI({
+      Lampa,
+      root: {},
+      storage: fakeStorage({}),
+      getRuntime: () => runtime
+    });
+
+    ui.start();
+    const disconnectButton = params.find((entry) => entry.param.name === 'lampa_sync_disconnect');
+    assert.ok(disconnectButton, `disconnect action should exist for ${language}`);
+    disconnectButton.onChange();
+
+    assert.equal(disconnectCalls, 1);
+    assert.equal(connected, false);
+    assert.deepEqual(notices, [expected]);
+  }
+});
+
 test('Device authorization restores the active controller and a stale Back callback cannot cancel a newer attempt', async () => {
   const { createSettingsUI } = await import('../src/ui/settings-ui.js');
   const params = [];
@@ -4208,3 +4255,5 @@ test('a movie without a Simkl entry opens the available status menu instead of a
 
   ui.stop();
 });
+
+[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]
