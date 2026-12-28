@@ -79,6 +79,96 @@ test('Anime detail opened from the CUB Anime category retains Anime context and 
   ui.stop();
 });
 
+test('Detective Conan opened from the TMDB Anime filter retains Anime catalog context', async () => {
+  const card = {
+    id: 30983,
+    source: 'tmdb',
+    name: 'Detective Conan',
+    original_name: '名探偵コナン',
+    first_air_date: '1996-01-08',
+    type: 'Scripted',
+    imdb_id: 'tt0131179'
+  };
+  let listener = null;
+  const stack = [
+    { component: 'main', title: 'Home - TMDB' },
+    {
+      component: 'category_full',
+      title: 'Фильтр',
+      url: 'discover/tv?with_original_language=ja',
+      source: 'tmdb',
+      card_type: true
+    },
+    { component: 'full', method: 'tv', id: 30983, source: 'tmdb' }
+  ];
+  const cardContext = createCardContextAdapter();
+  const Lampa = {
+    Activity: { all: () => stack },
+    Listener: { follow: (_name, callback) => { listener = callback; }, remove() {} },
+    Storage: { get: (_key, fallback) => fallback },
+    Favorite: {}
+  };
+  const ui = createWatchlistUI({
+    Lampa, root: {}, watchlist: { onStatusChange: () => () => {} },
+    provider: { getAccountId: () => null, capabilities: { statuses: {} } },
+    favorites: { get: () => [] }, cardContext,
+    createRemovalInterceptor: () => ({ start: () => true, stop() {} })
+  });
+
+  ui.start();
+  listener({ type: 'start', data: { movie: card }, object: stack[2] });
+  const context = cardContext.resolve(card);
+  const normalized = normalizeLampaCard(card, context);
+  assert.equal(context.catalog, 'anime');
+  assert.equal(context.source, 'tmdb');
+  assert.equal(context.mediaFormat, 'tv');
+  assert.equal(normalized.ids.tmdb, '30983');
+  ui.stop();
+});
+
+test('A Japanese Series-filter result is not classified as Anime', async () => {
+  const card = {
+    id: 991234,
+    source: 'tmdb',
+    name: 'Japanese Live Action Series',
+    first_air_date: '2022-01-01',
+    type: 'Scripted'
+  };
+  let listener = null;
+  const stack = [
+    { component: 'main', title: 'Home - TMDB' },
+    {
+      component: 'category_full',
+      title: 'Filter',
+      url: 'discover/tv?without_genres=16&with_original_language=ja',
+      source: 'tmdb',
+      card_type: true
+    },
+    { component: 'full', method: 'tv', id: 991234, source: 'tmdb' }
+  ];
+  const cardContext = createCardContextAdapter();
+  const Lampa = {
+    Activity: { all: () => stack },
+    Listener: { follow: (_name, callback) => { listener = callback; }, remove() {} },
+    Storage: { get: (_key, fallback) => fallback },
+    Favorite: {}
+  };
+  const ui = createWatchlistUI({
+    Lampa, root: {}, watchlist: { onStatusChange: () => () => {} },
+    provider: { getAccountId: () => null, capabilities: { statuses: {} } },
+    favorites: { get: () => [] }, cardContext,
+    createRemovalInterceptor: () => ({ start: () => true, stop() {} })
+  });
+
+  ui.start();
+  listener({ type: 'start', data: { movie: card }, object: stack[2] });
+  const context = cardContext.resolve(card);
+  assert.equal(context.catalog, 'shows');
+  assert.equal(context.source, 'tmdb');
+  assert.equal(context.mediaFormat, 'tv');
+  ui.stop();
+});
+
 test('A CUB Anime series can read and set its Simkl status using its TMDB ID', async () => {
   const cardContext = createCardContextAdapter();
   const card = { id: 1429, source: 'cub', media_type: 'tv', title: 'Attack on Titan', year: 2013 };

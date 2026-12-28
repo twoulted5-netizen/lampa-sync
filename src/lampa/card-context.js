@@ -7,6 +7,22 @@ function normalizeCatalog(value) {
   return ALLOWED_CATALOGS.has(normalized) ? normalized : 'unknown';
 }
 
+function normalizeMediaFormat(card, context) {
+  const canonical = (value) => {
+    const format = String(value || '').toLowerCase().replace(/[\s_-]+/g, '');
+    if (['movie', 'movies', 'film', 'films'].includes(format)) return 'movie';
+    if (['tv', 'show', 'shows', 'series', 'tvshow', 'tvshows'].includes(format)) return 'tv';
+    if (format === 'anime') return 'anime';
+    return '';
+  };
+
+  return canonical(card.media_type) ||
+    canonical(context.mediaFormat) ||
+    canonical(card.type) ||
+    (card.first_air_date && !card.release_date ? 'tv' :
+      card.release_date && !card.first_air_date ? 'movie' : 'unknown');
+}
+
 function normalizeIds(ids = {}) {
   const result = {};
   for (const [namespace, value] of Object.entries(ids || {})) {
@@ -29,7 +45,7 @@ function cardIdentityKeys(card) {
 export function normalizeLampaCard(card, context = {}) {
   if (!card || typeof card !== 'object') throw new TypeError('Lampa card must be an object');
 
-  const mediaFormat = String(card.media_type || card.type || context.mediaFormat || 'unknown').toLowerCase();
+  const mediaFormat = normalizeMediaFormat(card, context);
   const catalog = normalizeCatalog(context.catalog || card.lampa_sync_catalog || card.catalog || card.category || (String(card.type || '').toLowerCase() === 'anime' ? 'anime' : ''));
   const source = String(context.source || card.source || card._source || 'unknown');
 

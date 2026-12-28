@@ -1,7 +1,7 @@
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.6-alpha.8
+ * @version 0.1.6-alpha.9
  */
 (() => {
   // src/runtime/logger.js
@@ -256,7 +256,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.6-alpha.8",
+    version: "0.1.6-alpha.9",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -1685,6 +1685,16 @@
     if (normalized === "tv" || normalized === "show") return "shows";
     return ALLOWED_CATALOGS.has(normalized) ? normalized : "unknown";
   }
+  function normalizeMediaFormat(card, context) {
+    const canonical = (value) => {
+      const format = String(value || "").toLowerCase().replace(/[\s_-]+/g, "");
+      if (["movie", "movies", "film", "films"].includes(format)) return "movie";
+      if (["tv", "show", "shows", "series", "tvshow", "tvshows"].includes(format)) return "tv";
+      if (format === "anime") return "anime";
+      return "";
+    };
+    return canonical(card.media_type) || canonical(context.mediaFormat) || canonical(card.type) || (card.first_air_date && !card.release_date ? "tv" : card.release_date && !card.first_air_date ? "movie" : "unknown");
+  }
   function normalizeIds(ids = {}) {
     const result = {};
     for (const [namespace, value] of Object.entries(ids || {})) {
@@ -1704,7 +1714,7 @@
   }
   function normalizeLampaCard(card, context = {}) {
     if (!card || typeof card !== "object") throw new TypeError("Lampa card must be an object");
-    const mediaFormat = String(card.media_type || card.type || context.mediaFormat || "unknown").toLowerCase();
+    const mediaFormat = normalizeMediaFormat(card, context);
     const catalog = normalizeCatalog(context.catalog || card.lampa_sync_catalog || card.catalog || card.category || (String(card.type || "").toLowerCase() === "anime" ? "anime" : ""));
     const source = String(context.source || card.source || card._source || "unknown");
     const ids = normalizeIds(card.ids || {});
@@ -4567,6 +4577,13 @@
       button.find("svg").html(icon);
       button.find("span").text(text);
     }
+    function canonicalMediaFormat(value) {
+      const format = String(value || "").toLowerCase().replace(/[\s_-]+/g, "");
+      if (["movie", "movies", "film", "films"].includes(format)) return "movie";
+      if (["tv", "show", "shows", "series", "tvshow", "tvshows"].includes(format)) return "tv";
+      if (format === "anime") return "anime";
+      return "";
+    }
     function parentCategoryContext(event) {
       var _a2, _b;
       try {
@@ -4575,9 +4592,14 @@
         const currentIndex = (event == null ? void 0 : event.object) ? stack.lastIndexOf(event.object) : -1;
         const parentIndex = currentIndex > 0 ? currentIndex - 1 : stack.length - 2;
         const parent = stack[parentIndex];
-        if (!parent || !["category", "category_full"].includes(String(parent.component || "").toLowerCase())) return {};
+        const component = String((parent == null ? void 0 : parent.component) || "").toLowerCase();
+        if (!parent || !["category", "category_full"].includes(component)) return {};
         const url = String(parent.url || "").toLowerCase();
-        const isAnime = url === "anime" || /^search\/anime(?:[/?#]|$)/.test(url) || /(?:^|[?&])cat=anime(?:&|$)/.test(url);
+        const [path, query = ""] = url.split("?", 2);
+        const params = new URLSearchParams(query);
+        const excludedGenres = (params.get("without_genres") || "").split(",").filter(Boolean);
+        const isTmdbAnimeFilter = component === "category_full" && parent.card_type === true && path === "discover/tv" && params.get("with_original_language") === "ja" && !excludedGenres.includes("16");
+        const isAnime = url === "anime" || /^search\/anime(?:[/?#]|$)/.test(url) || /(?:^|[?&])cat=anime(?:&|$)/.test(url) || isTmdbAnimeFilter;
         return isAnime ? { catalog: "anime", source: parent.source || "cub" } : {};
       } catch {
         return {};
@@ -4632,7 +4654,7 @@
       const activityObject = (event == null ? void 0 : event.object) || {};
       const media = ((_b = event == null ? void 0 : event.data) == null ? void 0 : _b.movie) || {};
       const source = card.source || card._source || ((_c = event == null ? void 0 : event.data) == null ? void 0 : _c.source) || media.source || activity.source || activityObject.source || parentContext.source || "lampa";
-      const mediaFormat = card.media_type || card.type || activity.method || activityObject.method || media.media_type || media.type || (media.first_air_date && !media.release_date ? "tv" : media.release_date ? "movie" : "unknown");
+      const mediaFormat = canonicalMediaFormat(card.media_type) || canonicalMediaFormat(activity.method) || canonicalMediaFormat(activityObject.method) || canonicalMediaFormat(media.media_type) || (media.first_air_date && !media.release_date ? "tv" : media.release_date && !media.first_air_date ? "movie" : "") || canonicalMediaFormat(card.type) || canonicalMediaFormat(media.type) || "unknown";
       if (!catalog && source === "lampa" && mediaFormat === "unknown") return;
       cardContext.remember(card, { catalog: catalog || "unknown", source, mediaFormat });
     }

@@ -385,6 +385,14 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
     button.find('span').text(text);
   }
 
+  function canonicalMediaFormat(value) {
+    const format = String(value || '').toLowerCase().replace(/[\s_-]+/g, '');
+    if (['movie', 'movies', 'film', 'films'].includes(format)) return 'movie';
+    if (['tv', 'show', 'shows', 'series', 'tvshow', 'tvshows'].includes(format)) return 'tv';
+    if (format === 'anime') return 'anime';
+    return '';
+  }
+
   function parentCategoryContext(event) {
     try {
       const stack = Lampa?.Activity?.all?.();
@@ -392,10 +400,27 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
       const currentIndex = event?.object ? stack.lastIndexOf(event.object) : -1;
       const parentIndex = currentIndex > 0 ? currentIndex - 1 : stack.length - 2;
       const parent = stack[parentIndex];
-      if (!parent || !['category', 'category_full'].includes(String(parent.component || '').toLowerCase())) return {};
+      const component = String(parent?.component || '').toLowerCase();
+      if (!parent || !['category', 'category_full'].includes(component)) return {};
 
       const url = String(parent.url || '').toLowerCase();
-      const isAnime = url === 'anime' || /^search\/anime(?:[/?#]|$)/.test(url) || /(?:^|[?&])cat=anime(?:&|$)/.test(url);
+      const [path, query = ''] = url.split('?', 2);
+      const params = new URLSearchParams(query);
+      const excludedGenres = (params.get('without_genres') || '').split(',').filter(Boolean);
+      // Lampa's TMDB Filter → Type of → Anime selection is passed to the
+      // Select callback as { cat: 'anime' }, but the resulting category_full
+      // Activity drops that value and uses discover/tv?with_original_language=ja.
+      // A regular Series selection instead uses without_genres=16. Keep that
+      // distinction so Japanese live-action series are not treated as Anime.
+      const isTmdbAnimeFilter = component === 'category_full' &&
+        parent.card_type === true &&
+        path === 'discover/tv' &&
+        params.get('with_original_language') === 'ja' &&
+        !excludedGenres.includes('16');
+      const isAnime = url === 'anime' ||
+        /^search\/anime(?:[/?#]|$)/.test(url) ||
+        /(?:^|[?&])cat=anime(?:&|$)/.test(url) ||
+        isTmdbAnimeFilter;
       return isAnime ? { catalog: 'anime', source: parent.source || 'cub' } : {};
     } catch {
       return {};
@@ -441,8 +466,14 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
     const activityObject = event?.object || {};
     const media = event?.data?.movie || {};
     const source = card.source || card._source || event?.data?.source || media.source || activity.source || activityObject.source || parentContext.source || 'lampa';
-    const mediaFormat = card.media_type || card.type || activity.method || activityObject.method || media.media_type || media.type ||
-      (media.first_air_date && !media.release_date ? 'tv' : media.release_date ? 'movie' : 'unknown');
+    const mediaFormat = canonicalMediaFormat(card.media_type) ||
+      canonicalMediaFormat(activity.method) ||
+      canonicalMediaFormat(activityObject.method) ||
+      canonicalMediaFormat(media.media_type) ||
+      (media.first_air_date && !media.release_date ? 'tv' : media.release_date && !media.first_air_date ? 'movie' : '') ||
+      canonicalMediaFormat(card.type) ||
+      canonicalMediaFormat(media.type) ||
+      'unknown';
     // Keep source/format metadata even when the catalog itself is unknown.
     // normalizeLampaCard uses a TMDB/IMDb/TVDB source plus the Lampa ID to
     // reconstruct external IDs; without this, the card becomes unresolved

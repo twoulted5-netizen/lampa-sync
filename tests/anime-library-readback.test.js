@@ -59,12 +59,14 @@ function createAnimeStatusReader(detailType = 'tv', detailError = null) {
   const cardContext = createCardContextAdapter();
   const card = {
     id: 30983,
-    source: 'cub',
-    media_type: 'tv',
-    title: 'Detective Conan',
-    year: 1996
+    source: 'tmdb',
+    name: 'Detective Conan',
+    type: 'Scripted',
+    first_air_date: '1996-01-08',
+    year: 1996,
+    imdb_id: 'tt0131179'
   };
-  cardContext.remember(card, { catalog: 'anime', source: 'cub', mediaFormat: 'tv' });
+  cardContext.remember(card, { catalog: 'anime', source: 'tmdb', mediaFormat: 'tv' });
   const service = createWatchlistService({
     provider,
     library,
