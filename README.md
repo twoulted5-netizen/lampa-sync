@@ -1,36 +1,37 @@
 # Lampa Sync
 
-A single Lampa plugin integrating Simkl AUTH V2, playback scrobbling and bidirectional Watchlist synchronization with Lampa Watch Later.
+An experimental Lampa plugin integrating Simkl AUTH V2, playback scrobbling and synchronization between Simkl and Lampa.
 
-**Release channels:** the production install address serves the current production build; the test install address always serves the latest build from `refactor/settings-provider-boundaries`.
+**Release status:** the stable/production channel is retired. Only the test channel is currently published. The former `Lampa-Sync.js` install URL is intentionally unavailable.
 
 ## Scope
 
 - One active provider: Simkl.
-- One production bundle and one separately named test bundle.
-- AUTH V2 Device Authorization, optional remembered refresh token, account-tier and daily API-quota display. The quota is read from existing AUTH V2 response headers; no polling request is made.
-- Playback scrobbling with a configurable 50–100% completion threshold (default 80%).
-- Optional automatic addition of newly played shows to Simkl Watching, independent of playback-progress scrobbling.
-- Simkl status button on Lampa detail cards, all supported statuses for the resolved collection.
-- Simkl Plan to Watch → Lampa Watch Later and Lampa Watch Later → Simkl Plan to Watch.
-- Manual removal from Lampa Later offers a supported replacement Simkl status or a separately confirmed full library deletion; no local suppression exceptions.
-- One-time migration of the current user's authorization, settings, cache, links and checkpoints into lampa_sync_* keys.
+- One published test bundle.
+- Simkl AUTH V2 Device Authorization and optional remembered refresh-token persistence.
+- Account subscription and daily AUTH V2 quota display, read from existing response headers without a separate quota request.
+- Playback scrobbling with a configurable completion threshold of 50–100% (default 80%).
+- Optional automatic addition of newly played shows to Simkl Watching.
+- Simkl status actions on Lampa detail cards.
+- Simkl Plan to Watch ↔ Lampa Watch Later synchronization.
+- Manual Later removal with explicit Simkl status/deletion choices.
+- One-time migration of the current user's authorization, settings, cache, links and checkpoints into `lampa_sync_*` keys.
 
-There is no client-side multi-provider mode. Trakt and server-side broker functionality are not part of this release. History/rating sync are not implemented.
+There is no client-side multi-provider mode. Trakt and server-side broker functionality are not in the current scope. History and rating synchronization are not implemented.
 
 ## Installation
 
-**Production:**
-
-https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync.js
-
-**Test channel (persistent URL):**
+**Current test channel (persistent URL):**
 
 https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync-test.js
 
-Both channels intentionally use the same local settings and storage keys. Do not enable both copies simultaneously: disable one before enabling the other. This lets the user switch channels in Lampa without changing plugin URLs or migrating settings.
+The channel is built from `refactor/settings-provider-boundaries`. Successful builds from that branch are published to this fixed URL. Eligible `feature/*` pull requests also produce test artifacts for verification.
 
-The test channel is built from `refactor/settings-provider-boundaries`; pushing that branch automatically publishes the fixed test URL. It is versioned as `<next-release>-alpha.<number>` (for example, production `0.1.3` is tested as `0.1.4-alpha.1`). After real-Lampa verification, production uses `0.1.4`. The next test iteration increments only the alpha number (`0.1.4-alpha.2`).
+The former stable URL is retired and must not be used:
+
+`https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync.js`
+
+Only one Lampa Sync copy should be enabled at a time. Existing settings and account data remain in Lampa Storage; switching code versions does not require a storage migration.
 
 ## Development
 
@@ -41,18 +42,18 @@ Requirements: Node.js 22+ and npm.
     npm ci
     npm run check
 
-`npm run check` runs the unit/contract/regression suite, import-boundary checks, builds `dist/Lampa-Sync.js`, checks bundle syntax and verifies package.json as the single source for Runtime, Simkl app-version and plugin metadata.
+`npm run check` runs unit/contract/regression tests, import-boundary checks, builds `dist/Lampa-Sync.js`, checks bundle syntax and verifies `package.json` as the single version source for Runtime, Simkl app-version and plugin metadata.
 
-`npm run release:alpha` prepares the next test version: from a stable version it increments the patch and starts at `-alpha.1` (`0.1.3` -> `0.1.4-alpha.1`); from an alpha version it increments the alpha number. Commit both `package.json` and `package-lock.json`.
+`npm run release:alpha` prepares the next test version: from a stable base it increments the patch and starts at `-alpha.1`; from an alpha version it increments the alpha number. Commit both `package.json` and `package-lock.json`.
 
-History extraction is retained only as a developer utility under tools/history-extractor.dev.js. It is not included in either installable bundle or Pages publication.
+History extraction is retained only as a developer utility under `tools/history-extractor.dev.js`. It is not included in the installable bundle or Pages publication.
 
 ## Breaking-change policy
 
-This is currently a single-user project. There are no compatibility shims, aliases, old plugin IDs or dual-publish window. Existing user state is preserved through one-time storage migration; old plugin code and install URLs are not preserved.
+This is a single-user project. There are no compatibility shims, aliases, legacy plugin IDs or old install URL aliases. Existing user state is preserved through the storage migration; old plugin code and install URLs are not preserved.
 
-See ARCHITECTURE.md and docs/legacy-identifier-map.md for implementation and migration details.
+See [ARCHITECTURE.md](./ARCHITECTURE.md) and [docs/legacy-identifier-map.md](./docs/legacy-identifier-map.md) for implementation and migration details.
 
 ## Versioning and releases
 
-`package.json` is the single source of truth for the plugin version. Test builds use SemVer prereleases such as `0.1.4-alpha.1`; production builds use the corresponding release version such as `0.1.4`. Runtime display, Simkl app-version, and the generated plugin header all read this value. PR CI rejects deployable changes unless the version is greater than the base branch. The Pages workflow builds and verifies both channels independently, then publishes both fixed URLs in the same deployment. Do not edit version strings in source files or workflows.
+`package.json` is the single source of truth for the plugin version. The published test channel uses SemVer prereleases such as `0.1.6-alpha.16`. The stable/production publication channel is retired; the Pages workflow publishes only `Lampa-Sync-test.js`. The former `Lampa-Sync.js` path is verified to return HTTP 404 after each deployment.
