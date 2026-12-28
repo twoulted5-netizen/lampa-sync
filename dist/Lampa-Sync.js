@@ -1,7 +1,7 @@
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.6-alpha.5
+ * @version 0.1.6-alpha.6
  */
 (() => {
   // src/runtime/logger.js
@@ -256,7 +256,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.6-alpha.5",
+    version: "0.1.6-alpha.6",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -4568,7 +4568,7 @@
       button.find("span").text(text);
     }
     function parentCategoryContext(event) {
-      var _a2, _b;
+      var _a2, _b, _c, _d, _e;
       try {
         const stack = (_b = (_a2 = Lampa == null ? void 0 : Lampa.Activity) == null ? void 0 : _a2.all) == null ? void 0 : _b.call(_a2);
         if (!Array.isArray(stack) || stack.length < 2) return {};
@@ -4576,15 +4576,26 @@
         const parentIndex = currentIndex > 0 ? currentIndex - 1 : stack.length - 2;
         const parent = stack[parentIndex];
         if (!parent || !["category", "category_full"].includes(String(parent.component || "").toLowerCase())) return {};
-        const url = String(parent.url || "").toLowerCase();
-        const isAnime = url === "anime" || /^search\/anime(?:[/?#]|$)/.test(url) || /(?:^|[?&])cat=anime(?:&|$)/.test(url);
+        const hints = [
+          parent.url,
+          parent.title,
+          parent.name,
+          parent.catalog,
+          parent.category,
+          (_c = parent.params) == null ? void 0 : _c.catalog,
+          (_d = parent.params) == null ? void 0 : _d.category,
+          (_e = parent.params) == null ? void 0 : _e.type
+        ].map((value) => String(value || "").toLowerCase());
+        const isAnime = hints.some(
+          (value) => value === "anime" || value.includes("anime") || value.includes("\u0430\u043D\u0438\u043C\u0435") || /^search\/anime(?:[/?#]|$)/.test(value) || /(?:^|[?&])cat=anime(?:&|$)/.test(value)
+        );
         return isAnime ? { catalog: "anime", source: parent.source || "cub" } : {};
       } catch {
         return {};
       }
     }
     function explicitCatalog(card, event) {
-      var _a2, _b, _c, _d, _e, _f, _g;
+      var _a2, _b, _c, _d, _e, _f, _g, _h;
       const parentContext = parentCategoryContext(event);
       if (parentContext.catalog) return parentContext.catalog;
       const activity = ((_a2 = event == null ? void 0 : event.object) == null ? void 0 : _a2.activity) || {};
@@ -4595,32 +4606,24 @@
         card == null ? void 0 : card.catalog,
         card == null ? void 0 : card.category,
         (_c = event == null ? void 0 : event.data) == null ? void 0 : _c.catalog,
-        (_d = event == null ? void 0 : event.data) == null ? void 0 : _d.media_type,
-        (_e = event == null ? void 0 : event.data) == null ? void 0 : _e.type,
+        (_d = event == null ? void 0 : event.data) == null ? void 0 : _d.category,
         media.catalog,
         media.category,
-        media.media_type,
-        media.type,
         activity.catalog,
-        (_f = activity.params) == null ? void 0 : _f.catalog,
-        (_g = activity.params) == null ? void 0 : _g.category,
-        activity.method,
-        activity.media_type,
-        activity.type,
-        activity.component,
-        activityObject.method,
-        activityObject.media_type,
-        activityObject.type,
-        activityObject.component
+        (_e = activity.params) == null ? void 0 : _e.catalog,
+        (_f = activity.params) == null ? void 0 : _f.category,
+        activityObject.catalog,
+        activityObject.category,
+        (_g = activityObject.params) == null ? void 0 : _g.catalog,
+        (_h = activityObject.params) == null ? void 0 : _h.category
       ].map((value) => String(value || "").toLowerCase());
-      if (hints.some((value) => value === "anime" || value.includes("anime"))) return "anime";
-      if (String((card == null ? void 0 : card.type) || "").toLowerCase() === "anime") return "anime";
+      if (hints.some((value) => value === "anime" || value.includes("anime") || value.includes("\u0430\u043D\u0438\u043C\u0435"))) return "anime";
+      if (String((card == null ? void 0 : card.type) || "").toLowerCase() === "anime" || String((card == null ? void 0 : card.media_type) || "").toLowerCase() === "anime") return "anime";
+      if (String((card == null ? void 0 : card.anime_type) || media.anime_type || "").trim()) return "anime";
       const ids = (card == null ? void 0 : card.ids) || {};
       if (ids.mal || ids.anidb || ids.anilist || ids.kitsu || ids.animeplanet || ids.anisearch) return "anime";
       if (hints.some((value) => ["movies", "movie", "film", "films"].includes(value))) return "movies";
       if (hints.some((value) => ["shows", "show", "tv", "series", "tvshow", "tvshows"].includes(value))) return "shows";
-      if (media.first_air_date && !media.release_date) return "shows";
-      if (media.release_date && !media.first_air_date) return "movies";
       return "";
     }
     function rememberContext(card, event) {
