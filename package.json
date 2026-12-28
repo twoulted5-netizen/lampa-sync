@@ -1,6 +1,6 @@
 {
   "name": "lampa-sync",
-  "version": "0.1.6-alpha.12",
+  "version": "0.1.6-alpha.14",
   "private": true,
   "description": "Modular Lampa client with provider adapters and synchronization modules",
   "type": "module",

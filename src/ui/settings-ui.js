@@ -20,6 +20,8 @@ const TEXT = {
     disconnect: 'Disconnect Simkl',
     account: 'Simkl subscription',
     accountMissing: 'Not connected',
+    notConnected: 'Simkl is not connected.',
+    accountRefreshSuccess: 'Simkl account status updated.',
     refreshAccount: 'Refresh account status',
     apiQuota: 'Simkl API quota',
     scrobble: 'Playback scrobbling',
@@ -76,6 +78,8 @@ const TEXT = {
     disconnect: 'Отключить Simkl',
     account: 'Подписка Simkl',
     accountMissing: 'Не подключён',
+    notConnected: 'Simkl не подключён.',
+    accountRefreshSuccess: 'Статус аккаунта Simkl обновлён.',
     refreshAccount: 'Обновить статус аккаунта',
     apiQuota: 'Квота Simkl API',
     scrobble: 'Отправлять просмотр в Simkl',
@@ -397,7 +401,17 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
 
   async function refreshAccount() {
     try {
-      await getRuntime().refreshAccountStatus();
+      const runtime = getRuntime();
+      if (!runtime.getState()?.connected) {
+        notify(t('notConnected'));
+        return;
+      }
+      const status = await runtime.refreshAccountStatus();
+      if (!status) {
+        notify(t('notConnected'));
+        return;
+      }
+      notify(t('accountRefreshSuccess'));
     } catch (error) {
       notify(t('accountRefreshFailed') + String(error?.message || error).slice(0, 180));
     } finally {

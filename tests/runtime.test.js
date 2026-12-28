@@ -1,4 +1,3 @@
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createStorageAdapter, migrateLegacyStorage } from '../src/runtime/storage.js';
@@ -3631,6 +3630,104 @@ test('Manual disconnect confirms that Simkl was disconnected in both locales', a
     assert.equal(disconnectCalls, 1);
     assert.equal(connected, false);
     assert.deepEqual(notices, [expected]);
+  }
+});
+
+test('Refreshing Simkl account status while disconnected shows an explicit message without an API call', async () => {
+  const { createSettingsUI } = await import('../src/ui/settings-ui.js');
+
+  for (const { language, expected } of [
+    { language: 'en', expected: 'Simkl is not connected.' },
+    { language: 'ru', expected: 'Simkl не подключён.' }
+  ]) {
+    const params = [];
+    const notices = [];
+    let refreshCalls = 0;
+    const runtime = {
+      version: '0.1.6-alpha.14',
+      getSettings: () => ({ clientId: 'test-client-id' }),
+      getState: () => ({ connected: false, accountStatus: null, rateLimitStatus: null }),
+      async refreshAccountStatus() { refreshCalls += 1; return null; }
+    };
+    const Lampa = {
+      Storage: { get: (key, fallback) => key === 'language' ? language : fallback },
+      Noty: { show: (message) => notices.push(message) },
+      SettingsApi: {
+        removeComponent() {},
+        addComponent() {},
+        addParam(value) { params.push(value); }
+      }
+    };
+    const ui = createSettingsUI({
+      Lampa,
+      root: {},
+      storage: fakeStorage({}),
+      getRuntime: () => runtime
+    });
+
+    ui.start();
+    const refreshButton = params.find((entry) => entry.param.name === 'lampa_sync_refresh_account');
+    assert.ok(refreshButton, `refresh account action should exist for ${language}`);
+    await refreshButton.onChange();
+
+    assert.equal(refreshCalls, 0);
+    assert.deepEqual(notices, [expected]);
+  }
+});
+
+test('Refreshing Simkl account status reports success and failure in both locales', async () => {
+  const { createSettingsUI } = await import('../src/ui/settings-ui.js');
+
+  for (const { language, success, failure } of [
+    {
+      language: 'en',
+      success: 'Simkl account status updated.',
+      failure: 'Could not refresh Simkl account: Simkl API unavailable'
+    },
+    {
+      language: 'ru',
+      success: 'Статус аккаунта Simkl обновлён.',
+      failure: 'Не удалось обновить аккаунт Simkl: Simkl API unavailable'
+    }
+  ]) {
+    for (const outcome of ['success', 'failure']) {
+      const params = [];
+      const notices = [];
+      let refreshCalls = 0;
+      const runtime = {
+        version: '0.1.6-alpha.14',
+        getSettings: () => ({ clientId: 'test-client-id' }),
+        getState: () => ({ connected: true, accountStatus: null, rateLimitStatus: null }),
+        async refreshAccountStatus() {
+          refreshCalls += 1;
+          if (outcome === 'failure') throw new Error('Simkl API unavailable');
+          return { plan: 'free', account_id: 123 };
+        }
+      };
+      const Lampa = {
+        Storage: { get: (key, fallback) => key === 'language' ? language : fallback },
+        Noty: { show: (message) => notices.push(message) },
+        SettingsApi: {
+          removeComponent() {},
+          addComponent() {},
+          addParam(value) { params.push(value); }
+        }
+      };
+      const ui = createSettingsUI({
+        Lampa,
+        root: {},
+        storage: fakeStorage({}),
+        getRuntime: () => runtime
+      });
+
+      ui.start();
+      const refreshButton = params.find((entry) => entry.param.name === 'lampa_sync_refresh_account');
+      assert.ok(refreshButton, `refresh account action should exist for ${language}`);
+      await refreshButton.onChange();
+
+      assert.equal(refreshCalls, 1);
+      assert.deepEqual(notices, [outcome === 'success' ? success : failure]);
+    }
   }
 });
 
