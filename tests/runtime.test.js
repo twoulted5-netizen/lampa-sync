@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createStorageAdapter, migrateLegacyStorage } from '../src/runtime/storage.js';
+import { createStorageAdapter } from '../src/runtime/storage.js';
 import { createRequestGovernor, ProviderCooldownError } from '../src/infrastructure/request-governor.js';
 import { normalizeLampaCard } from '../src/lampa/card-context.js';
 import { createFavoriteRemovalInterceptor } from '../src/lampa/favorite-removal-interceptor.js';
@@ -12,85 +12,20 @@ import { accountStatusDescription, rateLimitDescription, SETTINGS_COMPONENT_ICON
 import { nextSimklQuotaResetAt } from '../src/infrastructure/simkl-rate-limit.js';
 import { SIMKL_STATUS_ICONS, simklStatusSvg } from '../src/ui/status-icons.js';
 
-function fakeStorage(initial = {}, options = {}) {
+function fakeStorage(initial = {}) {
   const data = new Map(Object.entries(initial));
   return {
     data,
     get(key, fallback) { return data.has(key) ? structuredClone(data.get(key)) : fallback; },
     set(key, value) {
-      if (options.failSetKey === key) throw new Error('write failed');
       data.set(key, structuredClone(value));
     },
-    remove(key) {
+    remove() {
       // This represents Lampa.Storage.remove(fieldName, value), not key deletion.
-      if (options.failRemoveKey === key) throw new Error('remove failed');
     },
     removeKey(key) { data.delete(key); }
   };
 }
-
-test('legacy refresh token and settings migrate, verify, and remove old keys', () => {
-  const native = fakeStorage({
-    bylampa_simkl_client_id: 'public-client-id',
-    bylampa_simkl_remember_auth: true,
-    bylampa_simkl_remembered_refresh_v1: {
-      client_id: 'public-client-id',
-      refresh_token: 'secret-token',
-      refresh_expires_at: 1900000000000
-    }
-  });
-  const report = migrateLegacyStorage({ storage: createStorageAdapter(native) });
-
-  assert.ok(report.migrated.includes('simkl-client-id'));
-  assert.ok(report.migrated.includes('remember-auth'));
-  assert.ok(report.migrated.includes('simkl-refresh-token'));
-  assert.equal(native.data.has('bylampa_simkl_client_id'), false);
-  assert.equal(native.data.has('bylampa_simkl_remember_auth'), false);
-  assert.equal(native.data.has('bylampa_simkl_remembered_refresh_v1'), false);
-  assert.equal(native.data.get('lampa_sync_simkl_client_id'), 'public-client-id');
-  assert.equal(native.data.get('lampa_sync_simkl_refresh_token_v1').refresh_token, 'secret-token');
-});
-
-test('failed legacy write retains old value and does not mark migration complete', () => {
-  const native = fakeStorage({ bylampa_simkl_client_id: 'client-id' }, {
-    failSetKey: 'lampa_sync_simkl_client_id'
-  });
-  const report = migrateLegacyStorage({
-    storage: createStorageAdapter(native),
-    migrations: [{ id: 'client', from: 'bylampa_simkl_client_id', to: 'lampa_sync_simkl_client_id', validate: (v) => typeof v === 'string' }]
-  });
-
-  assert.deepEqual(report.failed, ['client']);
-  assert.equal(native.data.get('bylampa_simkl_client_id'), 'client-id');
-  assert.equal(native.data.has('lampa_sync_simkl_client_id'), false);
-});
-
-test('conflicting pre-existing new value is not overwritten and legacy is retained', () => {
-  const native = fakeStorage({
-    bylampa_simkl_client_id: 'old-client',
-    lampa_sync_simkl_client_id: 'new-client'
-  });
-  const report = migrateLegacyStorage({
-    storage: createStorageAdapter(native),
-    migrations: [{ id: 'client', from: 'bylampa_simkl_client_id', to: 'lampa_sync_simkl_client_id', validate: (v) => typeof v === 'string' }]
-  });
-
-  assert.deepEqual(report.conflicts, ['client']);
-  assert.equal(native.data.get('lampa_sync_simkl_client_id'), 'new-client');
-  assert.equal(native.data.get('bylampa_simkl_client_id'), 'old-client');
-});
-
-test('migration is idempotent', () => {
-  const native = fakeStorage({ bylampa_simkl_scrobble_enabled: false });
-  const storage = createStorageAdapter(native);
-  const mapping = [{ id: 'scrobble', from: 'bylampa_simkl_scrobble_enabled', to: 'lampa_sync_scrobble_enabled', validate: (v) => typeof v === 'boolean' }];
-
-  migrateLegacyStorage({ storage, migrations: mapping });
-  const second = migrateLegacyStorage({ storage, migrations: mapping });
-
-  assert.deepEqual(second.alreadyPresent, ['scrobble']);
-  assert.equal(native.data.get('lampa_sync_scrobble_enabled'), false);
-});
 
 test('request governor applies provider-wide cooldown after 429 and resumes queued requests', async () => {
   let calls = 0;
@@ -367,63 +302,6 @@ test('TMDB resolver enriches duplicate Simkl identities and rejects the wrong Be
   assert.deepEqual(tmdbRequests, ['movie/15635', 'movie/15635']);
 });
 
-test('completion threshold migrates as percentage without unit conversion', () => {
-  const native = fakeStorage({ bylampa_simkl_min_progress: 80 });
-  const report = migrateLegacyStorage({
-    storage: createStorageAdapter(native),
-    migrations: [{
-      id: 'completion',
-      from: 'bylampa_simkl_min_progress',
-      to: 'lampa_sync_scrobble_completion_percent',
-      validate: (value) => Number.isFinite(value) && value >= 50 && value <= 100
-    }]
-  });
-
-  assert.deepEqual(report.migrated, ['completion']);
-  assert.equal(native.data.get('lampa_sync_scrobble_completion_percent'), 80);
-});
-
-test('obsolete remote Watchlist cache fills only missing fields for the same account', async () => {
-  const { migrateLegacyWatchlistCacheDonor } = await import('../src/runtime/storage.js');
-  const native = fakeStorage({
-    lampa_sync_watchlist_cache_v1: {
-      account_id: '123',
-      movies: [{ id: 'canonical-movie' }]
-    },
-    bylampa_simkl_remote_watchlist_sync_v1: {
-      account_id: '123',
-      movies: [{ id: 'stale-movie' }],
-      shows: [{ id: 'show-1' }],
-      anime: [{ id: 'anime-1' }],
-      activity_movies: { all: 'old' },
-      activity_tv_shows: { all: 'show-snapshot' }
-    }
-  });
-  const result = migrateLegacyWatchlistCacheDonor({ storage: createStorageAdapter(native) });
-  const migrated = native.data.get('lampa_sync_watchlist_cache_v1');
-
-  assert.equal(result.state, 'merged');
-  assert.deepEqual(migrated.movies, [{ id: 'canonical-movie' }]);
-  assert.deepEqual(migrated.shows, [{ id: 'show-1' }]);
-  assert.deepEqual(migrated.anime, [{ id: 'anime-1' }]);
-  assert.deepEqual(migrated.activity_movies, { all: 'old' });
-  assert.equal(native.data.has('bylampa_simkl_remote_watchlist_sync_v1'), false);
-});
-
-test('obsolete remote Watchlist cache from another account is retained, not merged', async () => {
-  const { migrateLegacyWatchlistCacheDonor } = await import('../src/runtime/storage.js');
-  const native = fakeStorage({
-    lampa_sync_watchlist_cache_v1: { account_id: '123', movies: [] },
-    bylampa_simkl_remote_watchlist_sync_v1: { account_id: '999', movies: [{ id: 'foreign' }] }
-  });
-  const result = migrateLegacyWatchlistCacheDonor({ storage: createStorageAdapter(native) });
-
-  assert.equal(result.state, 'account-conflict');
-  assert.deepEqual(native.data.get('lampa_sync_watchlist_cache_v1'), { account_id: '123', movies: [] });
-  assert.equal(native.data.has('bylampa_simkl_remote_watchlist_sync_v1'), true);
-});
-
-
 test('Lampa Anime catalog context survives a cloned movie card', async () => {
   const { createCardContextAdapter, normalizeLampaCard } = await import('../src/lampa/card-context.js');
   const adapter = createCardContextAdapter();
@@ -699,11 +577,9 @@ test('Simkl provider adapter routes requests through the shared governor and ref
   assert.equal(tokenCalls, 2);
 });
 
-test('Settings are registered before a critical migration can block Runtime startup', async () => {
+test('retired ByLampa storage keys are ignored during Runtime startup', async () => {
   const { createRuntime } = await import('../src/runtime/create-runtime.js');
-  const native = fakeStorage({
-    bylampa_simkl_client_id: 42
-  });
+  const native = fakeStorage({ bylampa_simkl_client_id: 42 });
   const components = [];
   const params = [];
   const Lampa = {
@@ -726,12 +602,13 @@ test('Settings are registered before a critical migration can block Runtime star
   const runtime = createRuntime({ Lampa, root });
   const result = await runtime.start();
 
-  assert.equal(result.state, 'migration-blocked');
+  assert.equal(result.state, 'ready');
+  assert.equal(native.data.get('bylampa_simkl_client_id'), 42);
+  assert.equal(native.data.has('lampa_sync_simkl_client_id'), false);
   assert.equal(components.some((entry) => entry.component === 'lampa_sync_settings'), true);
   assert.ok(params.length >= 10);
   await runtime.stop();
 });
-
 
 test('Runtime exposes Simkl quota headers received during an existing account request and clears them on disconnect', async () => {
   const { createRuntime } = await import('../src/runtime/create-runtime.js');
@@ -801,7 +678,7 @@ test('Runtime exposes Simkl quota headers received during an existing account re
   await runtime.stop();
 });
 
-test('Runtime starts after migrations and exposes only a narrow public API', async () => {
+test('Runtime starts and exposes only a narrow public API', async () => {
   const { createRuntime } = await import('../src/runtime/create-runtime.js');
   const native = fakeStorage({});
   const Lampa = {
@@ -831,6 +708,7 @@ test('Runtime starts after migrations and exposes only a narrow public API', asy
   assert.equal(state.provider, 'simkl');
   assert.equal(state.connected, false);
   assert.equal(state.started, true);
+  assert.equal('migration' in state, false);
   assert.equal('auth' in runtime.api, false);
   assert.equal('storage' in runtime.api, false);
   await runtime.stop();
@@ -3247,101 +3125,6 @@ test('Removing one Simkl cut does not erase a sibling link that shares the same 
   assert.ok(links['anime:39956']);
 });
 
-
-function createLampaStorageFixture(initial = {}) {
-  const raw = new Map(Object.entries(initial).map(([key, value]) => [
-    key,
-    value !== null && typeof value === 'object' ? JSON.stringify(value) : String(value)
-  ]));
-  const readed = {};
-  const browserStorage = {
-    getItem(key) { return raw.has(key) ? raw.get(key) : null; },
-    removeItem(key) { raw.delete(key); }
-  };
-  const nativeStorage = {
-    get(name, empty) {
-      let item;
-      let value = readed[name];
-      if (typeof value === 'undefined') {
-        item = raw.has(name) ? raw.get(name) : null;
-        value = item;
-      }
-      value = value || empty || '';
-      if (value === 'true' || value === 'false') return value === 'true';
-      if (readed[name] && typeof readed[name] === 'object') return readed[name];
-      const convert = parseInt(value);
-      if (!Number.isNaN(convert) && /^\d+$/.test(String(value))) return convert;
-      const first = typeof value === 'string' ? value[0] : '';
-      if (first === '[' || first === '{') {
-        try { value = JSON.parse(value); } catch {}
-      }
-      readed[name] = value;
-      return value;
-    },
-    set(name, value) {
-      readed[name] = value;
-      const stored = value !== null && typeof value === 'object' ? JSON.stringify(value) : String(value);
-      raw.set(name, stored);
-    },
-    // The real Lampa.Storage.remove is a sync-list helper, not key deletion.
-    remove() {}
-  };
-  return { nativeStorage, browserStorage, raw };
-}
-
-test('legacy settings and AUTH V2 refresh token migrate with real Lampa Storage semantics', async () => {
-  const { nativeStorage, browserStorage, raw } = createLampaStorageFixture({
-    bylampa_simkl_client_id: 'public-client-id',
-    bylampa_simkl_remember_auth: true,
-    bylampa_simkl_scrobble_enabled: false,
-    bylampa_simkl_auto_add_show_watching: false,
-    bylampa_simkl_min_progress: 85,
-    bylampa_simkl_remembered_refresh_v1: {
-      client_id: 'public-client-id',
-      refresh_token: 'existing-refresh-token',
-      refresh_expires_at: Date.now() + 30 * 86400000,
-      saved_at: '2026-12-01T00:00:00.000Z'
-    }
-  });
-  const storage = createStorageAdapter(nativeStorage, browserStorage);
-  const report = migrateLegacyStorage({ storage });
-
-  assert.ok(report.migrated.includes('simkl-client-id'));
-  assert.ok(report.migrated.includes('remember-auth'));
-  assert.ok(report.migrated.includes('simkl-refresh-token'));
-  assert.ok(report.migrated.includes('scrobble-enabled'));
-  assert.ok(report.migrated.includes('auto-add-watching'));
-  assert.ok(report.migrated.includes('completion-threshold'));
-  assert.deepEqual(report.failed, []);
-  assert.equal(storage.get('lampa_sync_scrobble_enabled', true), false);
-  assert.equal(storage.get('lampa_sync_auto_add_show_watching', true), false);
-  assert.equal(storage.get('lampa_sync_scrobble_completion_percent', 80), 85);
-  assert.equal(raw.has('bylampa_simkl_client_id'), false);
-  assert.equal(raw.has('bylampa_simkl_remembered_refresh_v1'), false);
-
-  const { createSimklAuthAdapter } = await import('../src/providers/simkl/auth.js');
-  const auth = createSimklAuthAdapter({
-    storage,
-    http: {
-      async oauthPost(path, body) {
-        assert.equal(path, '/oauth2/token');
-        assert.equal(body.grant_type, 'refresh_token');
-        assert.equal(body.refresh_token, 'existing-refresh-token');
-        return {
-          access_token: 'refreshed-access-token',
-          refresh_token: 'rotated-refresh-token',
-          expires_in: 3600,
-          scope: 'media:read media:write'
-        };
-      }
-    }
-  });
-  const restored = await auth.restore();
-  assert.equal(restored.state, 'restored');
-  assert.equal(auth.isConnected(), true);
-  assert.equal(auth.getClientId(), 'public-client-id');
-  assert.equal(auth.rememberEnabled(), true);
-});
 
 test('manual production and test URL installs receive distinct display names', () => {
   const installed = [

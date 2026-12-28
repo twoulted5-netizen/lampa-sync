@@ -1,9 +1,5 @@
 import { createLogger } from './logger.js';
-import {
-  createStorageAdapter,
-  migrateLegacyStorage,
-  migrateLegacyWatchlistCacheDonor
-} from './storage.js';
+import { createStorageAdapter } from './storage.js';
 import { createHttpTransport } from '../infrastructure/http-transport.js';
 import { nextSimklQuotaResetAt } from '../infrastructure/simkl-rate-limit.js';
 import { createRequestGovernor } from '../infrastructure/request-governor.js';
@@ -27,20 +23,6 @@ import { createSyncEngine } from '../sync/sync-engine.js';
 import { LAMPA_SYNC_VERSION } from '../version.js';
 
 export { LAMPA_SYNC_VERSION };
-
-const CRITICAL_MIGRATIONS = new Set([
-  'simkl-client-id',
-  'remember-auth',
-  'simkl-refresh-token',
-  'watchlist-cache',
-  'watchlater-sync'
-]);
-
-function migrationBlocked(report) {
-  return ['invalid', 'failed'].some((key) =>
-    (report[key] || []).some((id) => CRITICAL_MIGRATIONS.has(id))
-  );
-}
 
 export function createRuntime({
   Lampa,
@@ -111,7 +93,6 @@ export function createRuntime({
 
   let started = false;
   let startupState = 'not-started';
-  let migrationReport = null;
   let authRestoreState = 'not-attempted';
 
   async function refreshAccountStatus() {
@@ -144,14 +125,7 @@ export function createRuntime({
         accountStatus: account.getStatus(),
         rateLimitStatus: provider.isConnected() && rateLimitStatus ? { ...rateLimitStatus } : null,
         authRestoreState,
-        watchlistSync: watchlistSync.getState(),
-        migration: migrationReport ? {
-          migrated: migrationReport.migrated.length,
-          conflicts: migrationReport.conflicts.length,
-          invalid: migrationReport.invalid.length,
-          failed: migrationReport.failed.length,
-          watchlistCacheDonor: migrationReport.watchlistCacheDonor?.state || 'not-run'
-        } : null
+        watchlistSync: watchlistSync.getState()
       });
     },
 
@@ -234,9 +208,8 @@ export function createRuntime({
     if (started) return api.getState();
     startupState = 'registering-settings';
 
-    // Settings must remain reachable even when a migration or an optional
-    // playback/Watchlist integration fails during startup. Register them
-    // before migration and feature initialization, not as the last feature.
+    // Register settings before auth restoration and feature initialization
+    // so account controls remain reachable if an integration fails.
     try {
       settingsUI?.start();
     } catch (error) {
@@ -246,29 +219,7 @@ export function createRuntime({
       try { Lampa.Noty?.show?.('Lampa Sync: settings registration failed.'); } catch {}
     }
 
-    startupState = 'migrating';
-    const baseReport = migrateLegacyStorage({ storage, logger: runtimeLogger });
-    let watchlistCacheDonor;
-    try {
-      watchlistCacheDonor = migrateLegacyWatchlistCacheDonor({ storage, logger: runtimeLogger });
-    } catch (error) {
-      watchlistCacheDonor = { state: 'failed' };
-      runtimeLogger.error('watchlist_cache_donor_migration_failed', {
-        message: error?.message || 'unknown'
-      });
-    }
-    migrationReport = { ...baseReport, watchlistCacheDonor };
-
-    if (migrationBlocked(migrationReport)) {
-      startupState = 'migration-blocked';
-      runtimeLogger.error('runtime_migration_blocked', {
-        conflicts: migrationReport.conflicts.filter((id) => CRITICAL_MIGRATIONS.has(id)),
-        invalid: migrationReport.invalid.filter((id) => CRITICAL_MIGRATIONS.has(id)),
-        failed: migrationReport.failed.filter((id) => CRITICAL_MIGRATIONS.has(id))
-      });
-      return api.getState();
-    }
-
+    startupState = 'restoring-auth';
     startupState = 'restoring-auth';
     try {
       const restored = await auth.restore();

@@ -15,7 +15,7 @@ An experimental Lampa plugin integrating Simkl AUTH V2, playback scrobbling and 
 - Simkl status actions on Lampa detail cards.
 - Simkl Plan to Watch ↔ Lampa Watch Later synchronization.
 - Manual Later removal with explicit Simkl status/deletion choices.
-- One-time migration of the current user's authorization, settings, cache, links and checkpoints into `lampa_sync_*` keys.
+- The one-time move to `lampa_sync_*` storage is complete. Runtime does not read or import retired `bylampa_*` keys.
 
 There is no client-side multi-provider mode. Trakt and server-side broker functionality are not in the current scope. History and rating synchronization are not implemented.
 
@@ -50,9 +50,9 @@ History extraction is retained only as a developer utility under `tools/history-
 
 ## Breaking-change policy
 
-This is a single-user project. There are no compatibility shims, aliases, legacy plugin IDs or old install URL aliases. Existing user state is preserved through the storage migration; old plugin code and install URLs are not preserved.
+This is a single-user project. There are no compatibility shims, aliases, legacy plugin IDs or old install URL aliases. Existing user state is already in the `lampa_sync_*` namespace. The retired `bylampa_*` keys are not read or imported.
 
-See [ARCHITECTURE.md](./ARCHITECTURE.md) and [docs/legacy-identifier-map.md](./docs/legacy-identifier-map.md) for implementation and migration details.
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for implementation details.
 
 ## Versioning and releases
 

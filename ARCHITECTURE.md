@@ -9,12 +9,12 @@
 - Simkl is the provider/source of truth for provider library state; Lampa owns its local card data and Favorites.
 - One shared Runtime and one request governor for every Simkl operation.
 - No permanent backward compatibility, old install URL, old plugin name, legacy globals, or dual-publish window.
-- Preserve the current user's useful data with one one-time migration. This is data preservation, not old-code compatibility.
+- The one-time ByLampa-to-Lampa Sync data cutover is complete for the sole project user. Runtime does not read or migrate retired `bylampa_*` keys.
 - Multi-provider and multi-user support are out of scope. A future version requiring both needs a separate server-side broker architecture; do not add client-side provider fan-out now.
 
 ## Runtime boundaries
 
-src/runtime owns lifecycle, dependency composition, storage migration and logging. It must not contain feature rules.
+src/runtime owns lifecycle, dependency composition, storage access and logging. It must not contain feature rules.
 
 src/lampa contains adapters for:
 - Favorites (wath / Watch Later), including the native Lampa argument/event shapes.
@@ -70,9 +70,7 @@ All new persistent keys use the lampa_sync_ namespace. All new runtime globals a
 
 Lampa manual URL installation stores only the URL and status; it does not extract `@name` from the JavaScript header. The Runtime bootstrap must update the installed entry through `Lampa.Plugins` to keep the Extensions list named `Lampa Sync`. This behavior is covered by a regression test and a bundle check; do not remove it when changing the entry file or build pipeline.
 
-Legacy bylampa_* keys exist only as migration inputs in src/runtime/legacy-migrations.js; new features do not write them. Migration validates shape and account, writes and verifies the new value, records per-key completion, and removes the old key only after verification. Invalid critical state blocks features from starting against an empty account. Conflicting new state is not overwritten. The former intermediate Watchlist cache contributes missing fields only when its account matches the canonical cache.
-
-The migration map is in docs/legacy-identifier-map.md.
+Only the `lampa_sync_*` storage namespace is supported. The former `bylampa_*` namespace and intermediate Watchlist cache are retired; no migration or compatibility code remains in Runtime.
 
 ## Request governance
 
