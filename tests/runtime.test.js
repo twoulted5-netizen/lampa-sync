@@ -4255,5 +4255,3 @@ test('a movie without a Simkl entry opens the available status menu instead of a
 
   ui.stop();
 });
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]

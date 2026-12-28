@@ -589,5 +589,3 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
 
   return Object.freeze({ id: 'settings-ui', start, stop, updateAccount, updateRateLimit, setAccountStatusState, available: true });
 }
-
-[executed on device: dc-agent (ab7f56f5-56c5-4ecb-91dc-9e8ba30589cf)]
