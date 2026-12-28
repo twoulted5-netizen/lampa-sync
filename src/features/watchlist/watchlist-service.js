@@ -396,6 +396,8 @@ export function createWatchlistService({
       // Match the user's local card using Lampa's own title first. Simkl may
       // store the same Anime under a romanized/original title (e.g. Meitantei
       // Conan), while an exact shared TMDB ID links it to the Lampa title.
+      // The title here disambiguates local Favorites entries; it is not the
+      // cross-provider identity key.
       title: target.normalized?.title || target.card?.title || target.card?.name || target.item?.title || '',
       year: target.normalized?.year || target.card?.year || target.item?.year || null,
       runtime: target.item?.runtime || target.normalized?.runtime || null,
