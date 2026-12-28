@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - refactor/settings-provider-boundaries
+      - 'feature/**'
     paths:
       - "src/**"
       - "scripts/**"
