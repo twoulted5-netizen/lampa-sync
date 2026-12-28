@@ -58,7 +58,7 @@ test('Anime detail opened from the CUB Anime category retains Anime context and 
   const Lampa = {
     Activity: { all: () => stack },
     Listener: { follow: (_name, callback) => { listener = callback; }, remove() {} },
-    Storage: { get: (_key, fallback) => fallback },
+    Storage: { get: (key, fallback) => key === 'language' ? 'en' : fallback },
     Favorite: {}
   };
   const ui = createWatchlistUI({

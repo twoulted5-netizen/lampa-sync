@@ -393,8 +393,11 @@ export function createWatchlistService({
       externalIds: Object.fromEntries(Object.entries(target.item?.ids || {})
         .filter(([namespace, value]) => namespace !== 'simkl' && namespace !== 'simkl_id' && value !== null && typeof value !== 'undefined' && value !== '')
         .map(([namespace, value]) => [namespace.toLowerCase(), String(value)])),
-      title: target.item?.title || target.card?.title || target.card?.name || '',
-      year: target.item?.year || target.normalized?.year || null,
+      // Match the user's local card using Lampa's own title first. Simkl may
+      // store the same Anime under a romanized/original title (e.g. Meitantei
+      // Conan), while an exact shared TMDB ID links it to the Lampa title.
+      title: target.normalized?.title || target.card?.title || target.card?.name || target.item?.title || '',
+      year: target.normalized?.year || target.card?.year || target.item?.year || null,
       runtime: target.item?.runtime || target.normalized?.runtime || null,
       mediaFormat: target.normalized?.mediaFormat || 'unknown'
     };

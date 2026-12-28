@@ -1565,14 +1565,12 @@ test('Watchlist updates Simkl and adds/removes the same card in Lampa Watch Late
   // marker created for the synchronous Favorite.add event above.
   listeners.add({ where: 'wath', card });
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(calls.length, 2);
-  assert.equal(calls[1].body.to, undefined);
-  assert.equal(calls[1].body.movies[0].to, 'plantowatch');
+  assert.equal(calls.length, 1, 'reselecting the existing Plan to Watch status must not send a duplicate POST');
   assert.deepEqual(statusChanges.map((change) => change.status), ['plantowatch', 'plantowatch']);
 
   const completed = await service.setStatus(card, 'completed');
-  assert.equal(calls[2].body.to, undefined);
-  assert.equal(calls[2].body.movies[0].to, 'completed');
+  assert.equal(calls[1].body.to, undefined);
+  assert.equal(calls[1].body.movies[0].to, 'completed');
   assert.equal(list.length, 0);
   assert.equal(completed.local.changed, true);
   assert.deepEqual(Object.keys(service.getLocalState().links), []);
