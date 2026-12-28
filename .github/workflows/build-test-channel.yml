@@ -4,12 +4,12 @@ on:
   push:
     branches:
       - refactor/settings-provider-boundaries
+      - 'feature/**'
     paths:
       - "src/**"
       - "scripts/**"
       - "package.json"
       - "package-lock.json"
-      - ".github/workflows/build-test-channel.yml"
       - "dist/**"
   pull_request:
     branches:
