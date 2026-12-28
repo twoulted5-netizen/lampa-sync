@@ -86,6 +86,65 @@ export function createSimklLibraryRepository({
 
   async function enrichIdentityCandidates(collection, entries, targetIdentity) {
     if (!COLLECTIONS.includes(collection) || !Array.isArray(entries) || !targetIdentity) return entries;
+
+    if (collection === 'anime') {
+      // TMDB-primary Anime library entries can be returned as { show: ... }
+      // without anime_type. The catalog detail endpoint is authoritative for
+      // the missing format, so only request it for exact external-ID + year
+      // candidates. Never infer "tv" from the Anime collection alone.
+      const targetYear = Number.parseInt(targetIdentity.year, 10) || null;
+      const targetIds = targetIdentity.externalIds || targetIdentity.ids || {};
+      if (!targetYear) return entries;
+
+      const candidates = entries.map((entry) => ({
+        entry,
+        identity: simklEntryIdentity(entry, collection)
+      })).filter(({ identity }) => {
+        if (identity.animeType || !identity.provider.id || identity.year !== targetYear) return false;
+        const ids = identity.externalIds || {};
+        return Object.entries(targetIds).some(([namespace, value]) => {
+          const key = String(namespace).toLowerCase();
+          if (key === 'simkl' || key === 'simkl_id' || value === null ||
+              typeof value === 'undefined' || value === '') return false;
+          const candidateValue = ids[key];
+          return candidateValue !== null && typeof candidateValue !== 'undefined' &&
+            candidateValue !== '' && String(value).toLowerCase() === String(candidateValue).toLowerCase();
+        });
+      });
+      if (!candidates.length) return entries;
+
+      const expectedAccountId = accountId();
+      const animeTypeByEntry = new Map();
+      // Keep detail reads sequential: if Simkl reports a rate limit, do not
+      // leave additional candidate lookups queued behind the failing request.
+      for (const { entry, identity } of candidates) {
+        const simklId = identity.provider.id;
+        try {
+          const detail = await provider.request('GET', '/anime/' + encodeURIComponent(simklId), null, {
+            cacheKey: 'media-detail:anime:' + simklId,
+            cacheTtlMs: 30 * 24 * 60 * 60 * 1000,
+            retryReadOnce: true
+          });
+          assertAccount(expectedAccountId);
+          const media = detail?.anime || detail?.show || detail?.movie || detail;
+          const animeType = String(media?.anime_type || detail?.anime_type || '').trim().toLowerCase();
+          if (animeType) animeTypeByEntry.set(entry, animeType);
+        } catch (error) {
+          if (error?.code === 'ACCOUNT_CONTEXT_CHANGED') throw error;
+          if (Number(error?.status) === 429 || error?.apiCode === 'user_limit_exceeded' ||
+              error?.apiCode === 'RATE_LIMIT' || error?.code === 'RATE_LIMITED') {
+            throw error;
+          }
+          if (Number(error?.status) !== 404) throw error;
+        }
+      }
+      if (!animeTypeByEntry.size) return entries;
+      return entries.map((entry) => {
+        const animeType = animeTypeByEntry.get(entry);
+        return animeType ? { ...entry, anime_type: animeType } : entry;
+      });
+    }
+
     const format = String(targetIdentity.mediaFormat || (collection === 'movies' ? 'movie' : '')).toLowerCase();
     if (format !== 'movie' && format !== 'film') return entries;
     const pairs = entries.map((entry) => {
