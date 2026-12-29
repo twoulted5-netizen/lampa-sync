@@ -6,19 +6,10 @@ import { createRequestGovernor } from '../infrastructure/request-governor.js';
 import { createSimklAuthAdapter } from '../providers/simkl/auth.js';
 import { createSimklProviderAdapter } from '../providers/simkl/adapter.js';
 import { createSimklAccountService } from '../providers/simkl/account.js';
-import { createFavoritesAdapter } from '../lampa/favorites-adapter.js';
-import { createFavoriteRemovalInterceptor } from '../lampa/favorite-removal-interceptor.js';
-import { createLampaActivityAdapter } from '../lampa/activity-adapter.js';
 import { createPlaybackAdapter } from '../lampa/playback-adapter.js';
 import { createPlaybackNormalizer } from '../playback/normalizer.js';
-import { createLampaMediaResolver } from '../lampa/media-resolver.js';
 import { createCardContextAdapter } from '../lampa/card-context.js';
-import { createStatusService } from '../features/watchlist/status-service.js';
 import { createScrobblingFeature } from '../features/scrobbling/scrobbling.js';
-import { createSimklLibraryRepository } from '../providers/simkl/library-repository.js';
-import { createWatchlistService } from '../features/watchlist/watchlist-service.js';
-import { createWatchlistSyncFeature } from '../features/watchlist/watchlist-sync.js';
-import { createWatchlistUI } from '../ui/watchlist-ui.js';
 import { createSettingsUI } from '../ui/settings-ui.js';
 import { createSyncEngine } from '../sync/sync-engine.js';
 import { LAMPA_SYNC_VERSION } from '../version.js';
@@ -122,37 +113,13 @@ export function createRuntime({
   auth = createSimklAuthAdapter({ storage, http });
   const provider = createSimklProviderAdapter({ http, auth, governor });
   const account = createSimklAccountService({ auth, provider });
-  const favorites = createFavoritesAdapter(Lampa);
-  const activity = createLampaActivityAdapter({ Lampa });
   const cardContext = createCardContextAdapter();
   const playback = createPlaybackAdapter({ Lampa });
   const playbackNormalizer = createPlaybackNormalizer({ Lampa });
-  const statusService = createStatusService(provider);
-  const library = createSimklLibraryRepository({ provider, storage });
-  const mediaResolver = createLampaMediaResolver({
-    Lampa, cardContext, logger: runtimeLogger,
-    enrichIdentityCandidates: library.enrichIdentityCandidates
-  });
-  const watchlist = createWatchlistService({
-    provider, library, storage, favorites, cardContext, statusService,
-    enrichCardIdentity: mediaResolver.enrichCardIdentity,
-    logger: runtimeLogger
-  });
-  const watchlistUI = createWatchlistUI({
-    Lampa, root, watchlist, provider, favorites, cardContext, logger: runtimeLogger,
-    createRemovalInterceptor: (onRemove) => createFavoriteRemovalInterceptor({
-      Lampa, favorites, isEnabled: () => Boolean(provider.getAccountId()),
-      isInternalMutation: () => watchlist.isMutating(), onRemove
-    })
-  });
-  const watchlistSync = createWatchlistSyncFeature({
-    library, watchlist, favorites, mediaResolver, activity, playback, storage, logger: runtimeLogger, root
-  });
   const scrobbling = createScrobblingFeature({
-    Lampa, provider, library, storage, cardContext, playback, playbackNormalizer, logger: runtimeLogger,
-    onScrobbleStop: () => watchlistSync.poll({ refreshActivities: true })
+    Lampa, provider, storage, cardContext, playback, playbackNormalizer, logger: runtimeLogger
   });
-  const syncEngine = createSyncEngine({ provider, modules: [scrobbling, watchlist, watchlistSync, watchlistUI], logger: runtimeLogger });
+  const syncEngine = createSyncEngine({ provider, modules: [scrobbling], logger: runtimeLogger });
 
   let started = false;
   let startupState = 'not-started';
@@ -187,8 +154,7 @@ export function createRuntime({
         accountId: account.getAccountId() || null,
         accountStatus: account.getStatus(),
         rateLimitStatus: provider.isConnected() && rateLimitStatus ? { ...rateLimitStatus } : null,
-        authRestoreState,
-        watchlistSync: watchlistSync.getState()
+        authRestoreState
       });
     },
 
@@ -201,7 +167,6 @@ export function createRuntime({
         clientId: auth.getClientId(),
         rememberAuthorization: auth.rememberEnabled(),
         scrobblingEnabled: storage.get('lampa_sync_scrobble_enabled', false) === true,
-        addNewShowsToWatching: storage.get('lampa_sync_auto_add_show_watching', true) !== false,
         completionPercent: Number(storage.get('lampa_sync_scrobble_completion_percent', 80))
       });
     },
@@ -242,14 +207,6 @@ export function createRuntime({
     },
 
     refreshAccountStatus,
-
-    runInitialWatchLaterSync(options = {}) {
-      return watchlistSync.runInitialSync(options);
-    },
-
-    retryWatchlistSync() {
-      return watchlistSync.poll({ forceFull: true });
-    },
 
     disconnect() {
       auth.disconnect();
@@ -308,14 +265,7 @@ export function createRuntime({
     }
     settingsUI?.updateAccount?.();
 
-    await syncEngine.start({
-      Lampa,
-      storage,
-      favorites,
-      cardContext,
-      statusService,
-      logger: runtimeLogger
-    });
+    await syncEngine.start({ Lampa, storage, cardContext, logger: runtimeLogger });
 
     started = true;
     startupState = 'ready';
@@ -355,14 +305,8 @@ export function createRuntime({
     auth,
     storage,
     governor,
-    favorites,
     cardContext,
-    statusService,
-    library,
-    watchlist,
-    watchlistUI,
     settingsUI,
-    watchlistSync,
     playback,
     playbackNormalizer,
     scrobbling,
