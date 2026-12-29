@@ -149,7 +149,7 @@ function buildPlaybackMetadata(session, cardContext, playbackNormalizer) {
   };
 }
 
-function buildSimklItem(session, cardContext, metadata = buildPlaybackMetadata(session, cardContext, normalizer)) {
+function buildSimklItem(session, metadata) {
   if (!metadata || metadata.coordinateState === 'conflict') return null;
 
   const {
@@ -609,7 +609,7 @@ export function createScrobblingFeature({
             card: debugSnapshot(metadata.card)
           } : null
         });
-        session.simklItem = buildSimklItem(session, cardContext, metadata);
+        session.simklItem = buildSimklItem(session, metadata);
         log('debug', 'simkl_item_prepared', { sessionId: session.id, item: debugSnapshot(session.simklItem) });
       }
       if (!session.simklItem) {
