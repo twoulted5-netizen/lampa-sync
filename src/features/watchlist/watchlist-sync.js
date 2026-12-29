@@ -1,14 +1,13 @@
+import { resolveMediaIdentity } from '../../shared/media-identity-resolver.js';
+import { simklEntryIdentity } from '../../providers/simkl/identity.js';
+
 const COLLECTIONS = ['shows', 'movies', 'anime'];
 const FOCUS_REFRESH_MS = 15 * 60 * 1000;
+const RETRY_DELAYS_MS = [15_000, 30_000, 60_000, 120_000, 240_000];
 const INITIAL_SYNC_REVISION = 6;
 
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function normalizedTitle(value) {
-  return String(value || '').normalize('NFKC').toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
 function canonicalSimklId(ids) {
@@ -20,32 +19,24 @@ function mediaFromEntry(entry) {
   return entry?.movie || entry?.show || entry?.anime || null;
 }
 
-function externalIdsMatch(left, right) {
-  return Object.entries(left || {}).some(([namespace, value]) =>
-    namespace !== 'simkl' && namespace !== 'simkl_id' &&
-    value !== null && typeof value !== 'undefined' && value !== '' &&
-    right?.[namespace] !== null && typeof right?.[namespace] !== 'undefined' && right?.[namespace] !== '' &&
-    String(value).toLowerCase() === String(right[namespace]).toLowerCase()
-  );
-}
-
-function titleYearCompatible(link, media) {
-  const linkTitle = normalizedTitle(link?.title);
-  const mediaTitles = [media?.title, media?.name, media?.original_title, media?.original_name].map(normalizedTitle).filter(Boolean);
-  if (linkTitle && mediaTitles.length && !mediaTitles.includes(linkTitle)) return false;
-  const leftYear = Number.parseInt(link?.year, 10) || null;
-  const rightYear = Number.parseInt(media?.year, 10) || null;
-  return !(leftYear && rightYear && leftYear !== rightYear);
+function linkIdentity(link, collection) {
+  const ids = link?.ids || {};
+  return {
+    provider: { id: canonicalSimklId(ids) || null, collection },
+    externalIds: Object.fromEntries(Object.entries(ids)
+      .filter(([namespace, value]) => namespace !== 'simkl' && namespace !== 'simkl_id' && value !== null && typeof value !== 'undefined' && value !== '')
+      .map(([namespace, value]) => [namespace.toLowerCase(), String(value)])),
+    title: link?.title || '',
+    year: Number.parseInt(link?.year, 10) || null,
+    runtime: Number.parseFloat(link?.runtime || '') || null,
+    mediaFormat: link?.lampa_collection === 'shows' ? 'tv' : 'movie'
+  };
 }
 
 function linkMatchesEntry(link, entry, collection) {
   if (!link || link.collection !== collection) return false;
-  const media = mediaFromEntry(entry);
-  if (!media) return false;
-  const leftId = canonicalSimklId(link.ids || {});
-  const rightId = canonicalSimklId(media.ids || {});
-  if (leftId && rightId) return leftId === rightId;
-  return externalIdsMatch(link.ids || {}, media.ids || {}) && titleYearCompatible(link, media);
+  const result = resolveMediaIdentity(linkIdentity(link, collection), [simklEntryIdentity(entry, collection)]);
+  return result.state === 'resolved';
 }
 
 export function createWatchlistSyncFeature({
@@ -53,6 +44,7 @@ export function createWatchlistSyncFeature({
   watchlist,
   favorites,
   mediaResolver,
+  activity = null,
   playback,
   storage,
   logger = null,
@@ -66,6 +58,7 @@ export function createWatchlistSyncFeature({
   if (!watchlist || typeof watchlist.importFromProvider !== 'function') throw new TypeError('Watchlist service is required');
   if (!favorites || typeof favorites.get !== 'function') throw new TypeError('Lampa Favorites adapter is required');
   if (!mediaResolver || typeof mediaResolver.resolve !== 'function') throw new TypeError('Lampa media resolver is required');
+  if (activity && typeof activity.onChange !== 'function') throw new TypeError('Lampa activity adapter is invalid');
   if (!playback || typeof playback.onEvent !== 'function') throw new TypeError('Shared playback adapter is required');
   if (!storage || typeof storage.get !== 'function') throw new TypeError('Storage adapter is required');
 
@@ -73,15 +66,48 @@ export function createWatchlistSyncFeature({
   let playerActive = false;
   let pendingPoll = false;
   let pollPromise = null;
+  let trailingPollOptions = null;
   let startupTimer = null;
   let resumeTimer = null;
+  let laterRefreshTimer = null;
+  let laterViewActive = false;
   let unsubscribePlayback = null;
+  let unsubscribeActivity = null;
   let visibilityHandler = null;
   let lastPollAt = 0;
   let lastReport = null;
+  let retryAttempt = 0;
 
   function log(level, event, details = {}) {
     logger?.[level]?.('watchlist_sync.' + event, details);
+  }
+
+  function queuePollOptions(options = {}) {
+    if (!trailingPollOptions) trailingPollOptions = { forceFull: false, refreshActivities: false };
+    trailingPollOptions.forceFull = trailingPollOptions.forceFull || options.forceFull === true;
+    trailingPollOptions.refreshActivities = trailingPollOptions.refreshActivities || options.refreshActivities === true;
+  }
+
+  function schedulePoll(options = {}, delayMs = 0) {
+    if (resumeTimer !== null) clearTimer(resumeTimer);
+    resumeTimer = setTimer(() => {
+      resumeTimer = null;
+      return poll(options);
+    }, delayMs);
+  }
+
+  function scheduleLaterRefresh() {
+    if (laterRefreshTimer !== null) clearTimer(laterRefreshTimer);
+    laterRefreshTimer = null;
+    if (!started || !laterViewActive) return;
+    laterRefreshTimer = setTimer(async () => {
+      laterRefreshTimer = null;
+      if (!started || !laterViewActive) return;
+      if (!root?.document?.hidden && accountId()) {
+        await poll({ refreshActivities: true });
+      }
+      scheduleLaterRefresh();
+    }, focusIntervalMs);
   }
 
   function accountId() {
@@ -111,7 +137,6 @@ export function createWatchlistSyncFeature({
       imported: 0,
       alreadyPresent: 0,
       removed: 0,
-      suppressed: 0,
       collisions: [],
       unresolved: [],
       failures: []
@@ -136,7 +161,7 @@ export function createWatchlistSyncFeature({
           }
         } else if (matched.status !== 'plantowatch') {
           try {
-            const result = await watchlist.removeFromProvider(matched, collection, { onlyImported: true });
+            const result = await watchlist.removeFromProvider(matched, collection);
             if (result.state === 'removed' || result.state === 'already-absent') report.removed += 1;
             else if (result.state === 'collision') report.collisions.push({ collection, key, reason: 'local-id-collision' });
           } catch (error) {
@@ -152,20 +177,14 @@ export function createWatchlistSyncFeature({
 
       for (const entry of items) {
         if (entry?.status !== 'plantowatch') continue;
-        if (watchlist.isSuppressed(collection, entry)) {
-          report.suppressed += 1;
-          continue;
-        }
         try {
           const result = await watchlist.importFromProvider(
             entry,
             collection,
-            () => mediaResolver.resolve(entry, collection),
-            { imported: true }
+            () => mediaResolver.resolve(entry, collection, { candidates: items })
           );
           if (result.state === 'imported') report.imported += 1;
           else if (result.state === 'already-present' || result.state === 'already-linked') report.alreadyPresent += 1;
-          else if (result.state === 'suppressed') report.suppressed += 1;
           else if (result.state === 'collision') {
             report.collisions.push({
               collection,
@@ -192,38 +211,51 @@ export function createWatchlistSyncFeature({
     return report;
   }
 
-  async function poll({ forceFull = false } = {}) {
+  async function poll({ forceFull = false, refreshActivities = false } = {}) {
     if (!started && !forceFull) return { state: 'stopped' };
     if (!accountId()) return { state: 'disconnected' };
+    if (refreshActivities) retryAttempt = 0;
     if (playerActive) {
       pendingPoll = true;
+      if (forceFull || refreshActivities) queuePollOptions({ forceFull, refreshActivities });
       return { state: 'deferred-playback' };
     }
-    if (pollPromise) return pollPromise;
+    if (pollPromise) {
+      if (forceFull || refreshActivities) queuePollOptions({ forceFull, refreshActivities });
+      return pollPromise;
+    }
 
     const task = (async () => {
-      const items = await library.getCollections(COLLECTIONS, { forceFull });
+      const items = await library.getCollections(COLLECTIONS, { forceFull, refreshActivities });
       if (!accountId()) return { state: 'account-changed' };
       const report = await reconcileCollections(items);
       lastPollAt = now();
       lastReport = report;
+      if (report.imported || report.removed) {
+        try { activity?.refreshWatchLater?.(); }
+        catch (error) {
+          log('warn', 'later_view_refresh_failed', {
+            message: String(error?.message || 'unknown').slice(0, 180)
+          });
+        }
+      }
       saveCheckpoint({
         last_remote_sync_at: new Date(lastPollAt).toISOString(),
         last_remote_sync_account: accountId()
       });
       log(report.failures.length ? 'warn' : 'info', 'poll_complete', {
         forceFull,
+        refreshActivities,
         imported: report.imported,
         removed: report.removed,
         collisions: report.collisions.length,
         unresolved: report.unresolved.length,
         failures: report.failures.length
       });
-      if (report.collisions.length || report.unresolved.length || report.failures.length) {
-        pendingPoll = true;
-      } else {
-        pendingPoll = false;
-      }
+      // Collisions require an identity decision; transient resolver/API failures
+      // are retried with bounded backoff instead of waiting for another UI event.
+      pendingPoll = report.unresolved.length > 0 || report.failures.length > 0;
+      if (!pendingPoll) retryAttempt = 0;
       return { state: 'complete', ...report };
     })();
 
@@ -231,6 +263,7 @@ export function createWatchlistSyncFeature({
     try {
       return await task;
     } catch (error) {
+      pendingPoll = true;
       log('warn', 'poll_failed', {
         status: Number(error?.status) || 0,
         code: String(error?.apiCode || error?.code || ''),
@@ -244,6 +277,15 @@ export function createWatchlistSyncFeature({
       };
     } finally {
       if (pollPromise === task) pollPromise = null;
+      if (trailingPollOptions && started && !playerActive && resumeTimer === null) {
+        const options = trailingPollOptions;
+        trailingPollOptions = null;
+        schedulePoll(options);
+      } else if (pendingPoll && started && !playerActive && resumeTimer === null && retryAttempt < RETRY_DELAYS_MS.length) {
+        const delay = RETRY_DELAYS_MS[retryAttempt++];
+        log('warn', 'poll_retry_scheduled', { attempt: retryAttempt, delayMs: delay });
+        schedulePoll({}, delay);
+      }
     }
   }
 
@@ -356,12 +398,11 @@ export function createWatchlistSyncFeature({
     }
     if (event.type === 'player:destroy' || event.type === 'player:close' || event.type === 'player:external') {
       playerActive = false;
-      if (pendingPoll) {
-        if (resumeTimer !== null) clearTimer(resumeTimer);
-        resumeTimer = setTimer(() => {
-          resumeTimer = null;
-          poll();
-        }, 1000);
+      if (pendingPoll || trailingPollOptions) {
+        pendingPoll = false;
+        const options = trailingPollOptions || {};
+        trailingPollOptions = null;
+        schedulePoll(options, 1000);
       }
     }
   }
@@ -376,10 +417,17 @@ export function createWatchlistSyncFeature({
     if (started) return;
     started = true;
     unsubscribePlayback = playback.onEvent(onPlaybackEvent);
+    unsubscribeActivity = activity?.onChange?.((change) => {
+      laterViewActive = change?.watchLaterActive === true;
+      scheduleLaterRefresh();
+      if (!laterViewActive) return;
+      log('info', 'later_view_opened', { refreshActivities: true, initial: change.initial === true });
+      return poll({ refreshActivities: true });
+    }) || null;
     playback.start();
     startupTimer = setTimer(() => {
       startupTimer = null;
-      poll();
+      if (!lastPollAt) poll();
     }, 5000);
     if (root?.document?.addEventListener) {
       visibilityHandler = onVisibilityChange;
@@ -391,14 +439,20 @@ export function createWatchlistSyncFeature({
     if (!started) return;
     if (startupTimer !== null) clearTimer(startupTimer);
     if (resumeTimer !== null) clearTimer(resumeTimer);
+    if (laterRefreshTimer !== null) clearTimer(laterRefreshTimer);
     startupTimer = null;
     resumeTimer = null;
+    laterRefreshTimer = null;
+    laterViewActive = false;
     if (root?.document?.removeEventListener && visibilityHandler) {
       root.document.removeEventListener('visibilitychange', visibilityHandler);
     }
     visibilityHandler = null;
     unsubscribePlayback?.();
     unsubscribePlayback = null;
+    unsubscribeActivity?.();
+    unsubscribeActivity = null;
+    trailingPollOptions = null;
     started = false;
   }
 
@@ -411,7 +465,9 @@ export function createWatchlistSyncFeature({
     getState: () => ({
       started,
       playerActive,
+      laterViewActive,
       pendingPoll,
+      queuedPoll: trailingPollOptions ? { ...trailingPollOptions } : null,
       lastPollAt,
       polling: Boolean(pollPromise),
       lastReport

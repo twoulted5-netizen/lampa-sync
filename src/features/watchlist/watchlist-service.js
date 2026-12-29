@@ -1,5 +1,5 @@
 import { normalizeLampaCard } from '../../lampa/card-context.js';
-import { resolveProviderIdentity } from '../../sync/identity-resolver.js';
+import { resolveMediaIdentity } from '../../shared/media-identity-resolver.js';
 
 const COLLECTION_BY_CATALOG = Object.freeze({ anime: 'anime', movies: 'movies', shows: 'shows' });
 const COLLECTIONS = ['movies', 'shows', 'anime'];
@@ -23,34 +23,15 @@ function externalKey(ids) {
     .map((key) => key + ':' + String(ids[key])).join('|');
 }
 
-function normalizedTitle(value) {
-  return String(value || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-}
-
-function titleAndYearMatch(left, right) {
-  const leftTitles = [left?.title, left?.name, left?.original_title, left?.original_name].map(normalizedTitle).filter(Boolean);
-  const rightTitles = [right?.title, right?.name, right?.original_title, right?.original_name].map(normalizedTitle).filter(Boolean);
-  if (!leftTitles.some((title) => rightTitles.includes(title))) return false;
-  const leftYear = Number.parseInt(left?.year || left?.release_date?.slice?.(0, 4) || left?.first_air_date?.slice?.(0, 4), 10) || null;
-  const rightYear = Number.parseInt(right?.year || right?.release_date?.slice?.(0, 4) || right?.first_air_date?.slice?.(0, 4), 10) || null;
-  return !(leftYear && rightYear && leftYear !== rightYear);
-}
-
-function externalIdsMatch(left, right) {
-  const a = left || {};
-  const b = right || {};
-  return Object.entries(a).some(([namespace, value]) =>
-    namespace !== 'simkl' && namespace !== 'simkl_id' && value !== null && typeof value !== 'undefined' && value !== '' &&
-    b[namespace] !== null && typeof b[namespace] !== 'undefined' && b[namespace] !== '' &&
-    String(value).toLowerCase() === String(b[namespace]).toLowerCase()
-  );
+function collectionFromMediaFormat(value) {
+  const format = String(value || '').toLowerCase().replace(/[\s_-]+/g, '');
+  if (['movie', 'movies', 'film', 'films'].includes(format)) return 'movies';
+  if (['tv', 'show', 'shows', 'series', 'tvshow', 'tvshows'].includes(format)) return 'shows';
+  return null;
 }
 
 function lampaFavoriteCollection(card) {
-  const format = String(card.mediaFormat || '').toLowerCase();
-  if (format === 'movie' || format === 'film') return 'movies';
-  if (format === 'tv' || format === 'show' || format === 'series') return 'shows';
-  return 'unknown';
+  return collectionFromMediaFormat(card.mediaFormat) || 'unknown';
 }
 
 function candidateIdentity(entry, collection) {
@@ -64,6 +45,9 @@ function candidateIdentity(entry, collection) {
       .map(([key, value]) => [key.toLowerCase(), String(value)])),
     title: media.title || media.name || '',
     year: Number.parseInt(media.year, 10) || null,
+    runtime: Number.parseFloat(media.runtime || media.duration || '') || null,
+    mediaFormat: collection === 'movies' || (collection === 'anime' && String(entry?.anime_type || '').toLowerCase() === 'movie') ? 'movie' : 'tv',
+    animeType: collection === 'anime' ? entry?.anime_type || media?.anime_type || null : null,
     status: entry.status || null
   };
 }
@@ -76,12 +60,15 @@ function normalizedTarget(normalized, collection) {
         value !== null && typeof value !== 'undefined' && value !== '')
       .map(([key, value]) => [key.toLowerCase(), String(value)])),
     title: normalized.title,
-    year: normalized.year || null
+    year: normalized.year || null,
+    runtime: normalized.runtime || null,
+    mediaFormat: normalized.mediaFormat || 'unknown',
+    animeType: collection === 'anime' ? normalized.animeType || normalized.raw?.anime_type || null : null
   };
 }
 
 export function createWatchlistService({
-  provider, library, storage, favorites, cardContext, statusService, logger = null
+  provider, library, storage, favorites, cardContext, statusService, enrichCardIdentity = null, logger = null
 } = {}) {
   if (!provider || typeof provider.request !== 'function') throw new TypeError('Provider adapter is required');
   if (!library || typeof library.getCollections !== 'function') throw new TypeError('Simkl library repository is required');
@@ -93,6 +80,7 @@ export function createWatchlistService({
   const stateKey = 'lampa_sync_watchlater_sync_v1';
   let mutationDepth = 0;
   const expectedLocalMutations = new Map();
+  const statusListeners = new Set();
   let unsubscribeAdd = null;
   let unsubscribeRemove = null;
 
@@ -117,16 +105,59 @@ export function createWatchlistService({
     logger?.[level]?.('watchlist.' + event, details);
   }
 
+  function emitStatusChange(card, status, target) {
+    const change = Object.freeze({
+      card,
+      status: status || null,
+      collection: target?.collection || null,
+      target: target || null
+    });
+    for (const listener of statusListeners) {
+      try { listener(change); }
+      catch (error) {
+        log('warn', 'status_listener_failed', {
+          message: String(error?.message || 'unknown').slice(0, 160)
+        });
+      }
+    }
+  }
+
+  function onStatusChange(listener) {
+    if (typeof listener !== 'function') throw new TypeError('Status change listener must be a function');
+    statusListeners.add(listener);
+    return () => statusListeners.delete(listener);
+  }
+
   function getState() {
     const accountId = library.getAccountId();
     const value = storage.get(stateKey, null);
     if (isObject(value) && String(value.account_id || '') === accountId) {
       if (!isObject(value.links)) value.links = {};
-      if (!Array.isArray(value.suppressed)) value.suppressed = [];
+      // Older builds persisted local suppression and ownership exceptions.
+      // Neither participates in synchronization: Simkl status is authoritative.
+      let legacyStateCleaned = false;
+      if (Object.prototype.hasOwnProperty.call(value, 'suppressed')) {
+        delete value.suppressed;
+        legacyStateCleaned = true;
+      }
+      Object.values(value.links).forEach((link) => {
+        if (link && typeof link === 'object' && Object.prototype.hasOwnProperty.call(link, 'imported')) {
+          delete link.imported;
+          legacyStateCleaned = true;
+        }
+      });
       if (typeof value.initial_sync_completed_at !== 'string') value.initial_sync_completed_at = '';
+      if (legacyStateCleaned) {
+        try { saveState(value); }
+        catch (error) {
+          log('warn', 'legacy_local_exceptions_cleanup_failed', {
+            message: String(error.message || 'unknown').slice(0, 160)
+          });
+        }
+      }
       return value;
     }
-    return { account_id: accountId, links: {}, suppressed: [], initial_sync_completed_at: '' };
+    return { account_id: accountId, links: {}, initial_sync_completed_at: '' };
   }
 
   function saveState(state) {
@@ -164,13 +195,14 @@ export function createWatchlistService({
         catalog,
         ids: { ...(normalized.ids || {}), ...(linked.ids || {}) },
         year: normalized.year || linked.year || null,
-        title: normalized.title || linked.title || ''
+        title: normalized.title || linked.title || '',
+        runtime: normalized.runtime || linked.runtime || null
       };
     } else if (!collection) {
       const ids = normalized.ids || {};
-      if (ids.mal || ids.anidb || ids.anilist || ids.kitsu || ids.animeplanet || ids.anisearch) {
+      if (ids.mal || ids.anidb || ids.anilist || ids.kitsu || ids.animeplanet || ids.anisearch || normalized.catalog === 'anime') {
         collection = 'anime';
-        normalized.catalog = 'anime';
+        normalized = { ...normalized, catalog: 'anime' };
       }
     }
     return { normalized, context, collection, linked };
@@ -182,7 +214,7 @@ export function createWatchlistService({
       const identity = candidateIdentity(entry, collection);
       if (identity) candidates.push({ identity, entry });
     }
-    const result = resolveProviderIdentity(target, candidates.map((item) => item.identity));
+    const result = resolveMediaIdentity(target, candidates.map((item) => item.identity));
     if (result.state === 'resolved') {
       const found = candidates.find((item) => item.identity === result.candidate);
       return { state: 'resolved', collection, identity: found.identity, entry: found.entry };
@@ -191,7 +223,7 @@ export function createWatchlistService({
   }
 
   async function resolveCard(card, { load = true } = {}) {
-    const { normalized, context, collection: hint } = normalizeCard(card);
+    let { normalized, context, collection: hint } = normalizeCard(card);
     const collections = hint ? [hint] : COLLECTIONS;
     const itemsByCollection = load
       ? await library.getCollections(collections)
@@ -199,14 +231,42 @@ export function createWatchlistService({
 
     const matches = [];
     const ambiguous = [];
+    const identityConflicts = [];
     for (const collection of collections) {
-      const target = normalizedTarget(normalized, collection);
-      const result = resolveCandidate(target, collection, itemsByCollection[collection]);
+      let target = normalizedTarget(normalized, collection);
+      let rows = itemsByCollection[collection];
+      let result = resolveCandidate(target, collection, rows);
+      if (result.state === 'ambiguous' && !normalized.runtime && typeof enrichCardIdentity === 'function') {
+        try {
+          const enrichedCard = await enrichCardIdentity(card, collection);
+          const enrichedNormalized = normalizeLampaCard(enrichedCard, context);
+          if (enrichedNormalized.runtime) {
+            normalized = enrichedNormalized;
+            target = normalizedTarget(normalized, collection);
+            result = resolveCandidate(target, collection, rows);
+          }
+        } catch (error) {
+          log('warn', 'card_identity_enrichment_failed', {
+            collection,
+            message: String(error?.message || 'unknown').slice(0, 160)
+          });
+        }
+      }
+      const missingAnimeType = collection === 'anime' &&
+        result.state === 'not-found' && result.method === 'external-id-metadata';
+      if ((result.state === 'ambiguous' || missingAnimeType) &&
+          typeof library.enrichIdentityCandidates === 'function') {
+        rows = await library.enrichIdentityCandidates(collection, rows, target);
+        result = resolveCandidate(target, collection, rows);
+      }
       if (result.state === 'resolved') matches.push(result);
       else if (result.state === 'ambiguous') ambiguous.push({ collection, candidates: result.candidates || [] });
+      else if (result.state === 'not-found' && result.method === 'external-id-metadata') {
+        identityConflicts.push({ collection, method: result.method });
+      }
     }
 
-    if (matches.length === 1 && ambiguous.length === 0) {
+    if (matches.length === 1 && ambiguous.length === 0 && identityConflicts.length === 0) {
       const match = matches[0];
       const media = mediaFromEntry(match.entry);
       const resolvedTarget = {
@@ -218,7 +278,8 @@ export function createWatchlistService({
         item: {
           ids: media.ids || {},
           title: media.title || media.name || normalized.title,
-          year: Number.parseInt(media.year, 10) || normalized.year || undefined
+          year: Number.parseInt(media.year, 10) || normalized.year || undefined,
+          runtime: Number.parseFloat(media.runtime || media.duration || '') || normalized.runtime || undefined
         },
         card,
         normalized: { ...normalized, catalog: match.collection },
@@ -234,11 +295,36 @@ export function createWatchlistService({
       return resolvedTarget;
     }
 
-    if (matches.length > 1 || ambiguous.length > 0) {
-      return { state: 'ambiguous', reason: 'multiple_provider_records', candidates: matches.concat(ambiguous), normalized, context };
+    if (matches.length > 1 || ambiguous.length > 0 || identityConflicts.length > 0) {
+      return {
+        state: 'ambiguous',
+        reason: identityConflicts.length ? 'external_identity_conflict' : 'multiple_provider_records',
+        candidates: matches.concat(ambiguous, identityConflicts),
+        normalized,
+        context
+      };
     }
 
     if (!hint) {
+      if (externalKey(normalized.ids)) {
+        // Search all Simkl collections first: a Lampa movie-format card may
+        // still be an Anime Movie. Only choose a default collection after no
+        // existing Simkl identity was found anywhere.
+        const fallbackCollection = collectionFromMediaFormat(normalized.mediaFormat);
+        const fallbackNormalized = fallbackCollection
+          ? { ...normalized, catalog: fallbackCollection }
+          : normalized;
+        return {
+          state: 'not-found',
+          collection: fallbackCollection,
+          status: null,
+          identity: normalizedTarget(fallbackNormalized, fallbackCollection),
+          item: { ids: normalized.ids, title: normalized.title, year: normalized.year || undefined },
+          card,
+          normalized: fallbackNormalized,
+          context
+        };
+      }
       return { state: 'unresolved', reason: 'lampa_catalog_context_missing', normalized, context };
     }
 
@@ -258,59 +344,91 @@ export function createWatchlistService({
     return key ? target.collection + ':' + key : '';
   }
 
-  function findLaterCard(target) {
-    const cards = favorites.get('wath');
-    const wantedId = target.card?.id;
-    const expectedCollection = lampaFavoriteCollection(target.normalized || {});
-    const sameCollection = (item) => {
-      const actual = lampaFavoriteCollection(normalizeLampaCard(item, cardContext.resolve(item)));
-      return !expectedCollection || expectedCollection === 'unknown' || !actual || actual === 'unknown' || actual === expectedCollection;
+  function localCardIdentity(card, collection) {
+    const normalized = normalizeLampaCard(card, cardContext.resolve(card));
+    const resolvedCollection = collection && collection !== 'unknown'
+      ? collection
+      : lampaFavoriteCollection(normalized);
+    return {
+      provider: { id: null, collection: resolvedCollection === 'unknown' ? '' : resolvedCollection },
+      externalIds: Object.fromEntries(Object.entries(normalized.ids || {})
+        .filter(([namespace, value]) => namespace !== 'simkl' && namespace !== 'simkl_id' && value !== null && typeof value !== 'undefined' && value !== '')
+        .map(([namespace, value]) => [namespace.toLowerCase(), String(value)])),
+      title: normalized.title,
+      year: normalized.year,
+      runtime: normalized.runtime,
+      mediaFormat: normalized.mediaFormat
     };
-    if (wantedId !== null && typeof wantedId !== 'undefined') {
-      const exact = cards.filter((item) => String(item.id) === String(wantedId) &&
-        sameCollection(item) && (!target.item?.title || titleAndYearMatch({ title: target.item.title, year: target.item.year }, item)));
-      if (exact.length === 1) return exact[0];
-      if (exact.length > 1) return null;
-    }
+  }
 
-    const wantedIds = target.item?.ids || {};
-    const wantedYear = Number.parseInt(target.item?.year, 10) || null;
-    const wantedTitles = [target.item?.title, target.card?.title, target.card?.name]
-      .map((value) => String(value || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim())
-      .filter(Boolean);
+  function findLocalLaterCard(card) {
+    const cards = favorites.get('wath');
+    const byReference = cards.find((item) => item === card);
+    if (byReference) return byReference;
+    if (card?.id === null || typeof card?.id === 'undefined') return null;
 
+    const requestedFormat = String(card.media_type || card.type || cardContext.resolve(card)?.mediaFormat || '').toLowerCase();
     const matches = cards.filter((item) => {
-      if (!sameCollection(item)) return false;
-      const ids = item?.ids || {};
-      const idMatch = externalIdsMatch(wantedIds, ids);
-      const titleMatch = titleAndYearMatch({ title: target.item?.title || target.card?.title, year: wantedYear }, item);
-      if (idMatch) return !target.item?.title || titleMatch;
-      return titleMatch;
+      if (!item || String(item.id) !== String(card.id)) return false;
+      const itemFormat = String(item.media_type || item.type || cardContext.resolve(item)?.mediaFormat || '').toLowerCase();
+      return !requestedFormat || !itemFormat || requestedFormat === itemFormat;
     });
     return matches.length === 1 ? matches[0] : null;
   }
 
-  function saveLink(target, imported = false) {
+  async function waitForLocalCardRemoval(card, timeoutMs = 5000) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() <= deadline) {
+      if (!favorites.get('wath').includes(card)) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error('Lampa did not confirm Watch Later removal');
+  }
+
+  function findLaterCard(target) {
+    const cards = favorites.get('wath');
+    const expectedCollection = lampaFavoriteCollection(target.normalized || {});
+    const targetIdentity = {
+      provider: { id: null, collection: expectedCollection === 'unknown' ? '' : expectedCollection },
+      externalIds: Object.fromEntries(Object.entries(target.item?.ids || {})
+        .filter(([namespace, value]) => namespace !== 'simkl' && namespace !== 'simkl_id' && value !== null && typeof value !== 'undefined' && value !== '')
+        .map(([namespace, value]) => [namespace.toLowerCase(), String(value)])),
+      // Match the user's local card using Lampa's own title first. Simkl may
+      // store the same Anime under a romanized/original title (e.g. Meitantei
+      // Conan), while an exact shared TMDB ID links it to the Lampa title.
+      // The title here disambiguates local Favorites entries; it is not the
+      // cross-provider identity key.
+      title: target.normalized?.title || target.card?.title || target.card?.name || target.item?.title || '',
+      year: target.normalized?.year || target.card?.year || target.item?.year || null,
+      runtime: target.item?.runtime || target.normalized?.runtime || null,
+      mediaFormat: target.normalized?.mediaFormat || 'unknown'
+    };
+    const candidates = cards
+      .filter((item) => {
+        const actual = lampaFavoriteCollection(normalizeLampaCard(item, cardContext.resolve(item)));
+        return !expectedCollection || expectedCollection === 'unknown' || !actual || actual === 'unknown' || actual === expectedCollection;
+      })
+      .map((card) => ({ card, identity: localCardIdentity(card, expectedCollection) }));
+    const result = resolveMediaIdentity(targetIdentity, candidates.map((item) => item.identity));
+    if (result.state !== 'resolved') return null;
+    return candidates.find((item) => item.identity === result.candidate)?.card || null;
+  }
+
+  function saveLink(target) {
     const key = linkKey(target);
     if (!key || target.card?.id === null || typeof target.card?.id === 'undefined') return false;
     const state = getState();
     const ids = { ...(target.item?.ids || {}) };
-    const existingLink = state.links[key];
     state.links[key] = {
       collection: target.collection,
       ids,
       title: target.item?.title || target.normalized?.title || '',
       year: target.item?.year || target.normalized?.year || null,
+      runtime: target.item?.runtime || target.normalized?.runtime || null,
       lampa_collection: lampaFavoriteCollection(target.normalized || {}),
       catalog: target.normalized?.catalog || 'unknown',
-      lampa_id: target.card.id,
-      imported: Boolean(imported || existingLink?.imported)
+      lampa_id: target.card.id
     };
-    state.suppressed = state.suppressed.filter((entry) => {
-      if (!entry || entry.collection !== target.collection) return true;
-      if (canonicalSimklId(entry.ids) && canonicalSimklId(ids)) return canonicalSimklId(entry.ids) !== canonicalSimklId(ids);
-      return !externalIdsMatch(entry.ids, ids) || !titleAndYearMatch({ title: target.item?.title, year: target.item?.year }, entry);
-    });
     saveState(state);
     return true;
   }
@@ -347,7 +465,7 @@ export function createWatchlistService({
       }
       const confirmed = findLaterCard(target);
       if (!confirmed) throw new Error('Lampa did not confirm Watch Later insertion');
-      saveLink(target, false);
+      saveLink(target);
       return { changed: !existing, card: confirmed };
     }
 
@@ -377,7 +495,7 @@ export function createWatchlistService({
     normalized.mediaFormat = normalized.mediaFormat || mediaFormat;
     return {
       collection,
-      item: { ids: media.ids || {}, title: media.title || media.name || '', year: Number.parseInt(media.year, 10) || undefined },
+      item: { ids: media.ids || {}, title: media.title || media.name || '', year: Number.parseInt(media.year, 10) || undefined, runtime: Number.parseFloat(media.runtime || media.duration || '') || undefined },
       identity: candidateIdentity(entry, collection),
       normalized,
       card,
@@ -388,29 +506,38 @@ export function createWatchlistService({
   function findLinkForProviderEntry(entry, collection) {
     const media = mediaFromEntry(entry);
     if (!media) return null;
-    const targetSimklId = canonicalSimklId(media.ids || {});
+    const targetIdentity = candidateIdentity(entry, collection);
     const state = getState();
-    const matches = Object.entries(state.links).filter(([key, link]) => {
-      if (!link || link.collection !== collection) return false;
-      const linkSimklId = canonicalSimklId(link.ids || {});
-      if (targetSimklId && linkSimklId) return targetSimklId === linkSimklId;
-      return externalIdsMatch(link.ids || {}, media.ids || {}) &&
-        titleAndYearMatch({ title: link.title, year: link.year }, media);
-    });
-    return matches.length === 1 ? { key: matches[0][0], link: matches[0][1] } : null;
-  }
-
-  function isSuppressed(collection, entry) {
-    const media = mediaFromEntry(entry);
-    if (!media) return false;
-    const targetSimklId = canonicalSimklId(media.ids || {});
-    return getState().suppressed.some((suppression) => {
-      if (!suppression || suppression.collection !== collection) return false;
-      const suppressedSimklId = canonicalSimklId(suppression.ids || {});
-      if (targetSimklId && suppressedSimklId) return targetSimklId === suppressedSimklId;
-      return externalIdsMatch(suppression.ids || {}, media.ids || {}) &&
-        (!suppression.title || titleAndYearMatch(suppression, media));
-    });
+    const keyedLinks = Object.entries(state.links).filter(([, link]) => link?.collection === collection);
+    const candidates = keyedLinks.map(([key, link]) => ({
+      key,
+      link,
+      identity: {
+        provider: { id: canonicalSimklId(link.ids || {}) || null, collection },
+        externalIds: Object.fromEntries(Object.entries(link.ids || {})
+          .filter(([namespace, value]) => namespace !== 'simkl' && namespace !== 'simkl_id' && value !== null && typeof value !== 'undefined' && value !== '')
+          .map(([namespace, value]) => [namespace.toLowerCase(), String(value)])),
+        title: link.title || '',
+        year: link.year || null,
+        runtime: link.runtime || null,
+        mediaFormat: link.lampa_collection === 'shows' ? 'tv' : 'movie'
+      }
+    }));
+    const targetSimklId = targetIdentity.provider.id;
+    let eligible = candidates;
+    let identityTarget = targetIdentity;
+    if (targetSimklId) {
+      const exact = candidates.filter((item) => item.identity.provider.id === targetSimklId);
+      if (exact.length === 1) return { key: exact[0].key, link: exact[0].link };
+      if (exact.length > 1) return null;
+      // Only legacy links without a canonical Simkl ID may use external-ID recovery.
+      eligible = candidates.filter((item) => !item.identity.provider.id);
+      identityTarget = { ...targetIdentity, provider: { id: null, collection } };
+    }
+    const result = resolveMediaIdentity(identityTarget, eligible.map((item) => item.identity));
+    if (result.state !== 'resolved') return null;
+    const found = eligible.find((item) => item.identity === result.candidate);
+    return found ? { key: found.key, link: found.link } : null;
   }
 
   function cardIdCollision(card) {
@@ -420,7 +547,9 @@ export function createWatchlistService({
       if (!existing || String(existing.id) !== String(card.id)) return false;
       const existingCollection = lampaFavoriteCollection(normalizeLampaCard(existing, cardContext.resolve(existing)));
       if (expectedCollection !== 'unknown' && existingCollection !== 'unknown' && expectedCollection !== existingCollection) return true;
-      return !titleAndYearMatch(card, existing);
+      const targetIdentity = localCardIdentity(card, expectedCollection);
+      const existingIdentity = localCardIdentity(existing, existingCollection);
+      return resolveMediaIdentity(targetIdentity, [existingIdentity]).state !== 'resolved';
     }) || null;
   }
 
@@ -435,8 +564,7 @@ export function createWatchlistService({
     throw new Error(shouldExist ? 'Lampa did not confirm Watch Later insertion' : 'Lampa did not confirm Watch Later removal');
   }
 
-  async function importFromProvider(entry, collection, cardOrResolver, { imported = true } = {}) {
-    if (isSuppressed(collection, entry)) return { state: 'suppressed' };
+  async function importFromProvider(entry, collection, cardOrResolver) {
     const linked = findLinkForProviderEntry(entry, collection);
     const target = targetFromProviderEntry(entry, collection);
 
@@ -452,7 +580,7 @@ export function createWatchlistService({
 
     const existing = findLaterCard(target);
     if (existing) {
-      saveLink({ ...target, card: existing }, linked?.link?.imported === true);
+      saveLink({ ...target, card: existing });
       return { state: 'already-present', card: existing };
     }
 
@@ -469,7 +597,7 @@ export function createWatchlistService({
     finally { mutationDepth -= 1; }
 
     const confirmed = await waitForLaterCard(resolvedTarget, true);
-    saveLink({ ...resolvedTarget, card: confirmed }, imported);
+    saveLink({ ...resolvedTarget, card: confirmed });
     return { state: 'imported', card: confirmed };
   }
 
@@ -481,33 +609,21 @@ export function createWatchlistService({
       normalized,
       card
     };
-    const existing = findLaterCard(target);
+    const existing = findLaterCard(target) || findLocalLaterCard(card);
     if (!existing) return { state: 'already-absent' };
     markLocalMutation('remove', existing);
     mutationDepth += 1;
     try { favorites.remove(existing, 'wath'); }
     catch (error) { consumeLocalMutation('remove', existing); throw error; }
     finally { mutationDepth -= 1; }
-    await waitForLaterCard(target, false);
-    const state = getState();
-    const suppressedIds = normalized.ids || {};
-    state.suppressed.push({
-      collection: collection || 'unknown',
-      ids: suppressedIds,
-      title: normalized.title || '',
-      year: normalized.year || null
-    });
-    Object.keys(state.links).forEach((key) => {
-      if (String(state.links[key]?.lampa_id) === String(card.id)) delete state.links[key];
-    });
-    saveState(state);
+    await waitForLocalCardRemoval(existing);
+    removeLink(target, existing);
     return { state: 'removed', card: existing };
   }
 
-  async function removeFromProvider(entry, collection, { onlyImported = false } = {}) {
+  async function removeFromProvider(entry, collection) {
     const linked = findLinkForProviderEntry(entry, collection);
     if (!linked) return { state: 'unlinked' };
-    if (onlyImported && linked.link.imported !== true) return { state: 'user-owned' };
     const target = targetFromProviderEntry(entry, collection);
     target.item = { ids: linked.link.ids || target.item.ids, title: linked.link.title || target.item.title, year: linked.link.year || target.item.year };
     target.card = { id: linked.link.lampa_id, media_type: linked.link.lampa_collection === 'shows' ? 'tv' : 'movie' };
@@ -539,14 +655,9 @@ export function createWatchlistService({
     const state = getState();
     const link = state.links[linkKeyValue];
     if (!link) return { state: 'already-unlinked' };
-    if (link.imported !== true) {
-      delete state.links[linkKeyValue];
-      saveState(state);
-      return { state: 'user-owned' };
-    }
     const target = {
       collection: link.collection,
-      item: { ids: link.ids || {}, title: link.title || '', year: link.year || null },
+      item: { ids: link.ids || {}, title: link.title || '', year: link.year || null, runtime: link.runtime || null },
       normalized: {
         ids: link.ids || {}, title: link.title || '', year: link.year || null,
         mediaFormat: link.lampa_collection === 'shows' ? 'tv' : 'movie',
@@ -577,7 +688,7 @@ export function createWatchlistService({
   async function getStatus(card) {
     const target = await resolveCard(card);
     if (target.state === 'ambiguous' || target.state === 'unresolved') return target;
-    if (target.state === 'resolved' && target.card) saveLink(target, false);
+    if (target.state === 'resolved' && target.card) saveLink(target);
     return target;
   }
 
@@ -595,9 +706,37 @@ export function createWatchlistService({
     }
 
     statusService.assertAllowed({ provider: { collection: target.collection } }, status);
+
+    // A repeated selection of the current Simkl status is still an explicit
+    // user action. Reconcile Lampa's local Later state without sending a
+    // duplicate provider write.
+    if (target.state === 'resolved' && target.status === status) {
+      let local;
+      try {
+        local = await updateLater(target, status);
+      } catch (error) {
+        local = { changed: false, error: String(error?.message || 'unknown').slice(0, 180) };
+        log('warn', 'status_local_reconciliation_failed', {
+          collection: target.collection,
+          status,
+          simklId: canonicalSimklId(target.item?.ids) || null,
+          code: error?.code || '',
+          message: local.error
+        });
+      }
+      emitStatusChange(card, status, target);
+      log('info', 'status_unchanged_reconciled', {
+        collection: target.collection,
+        status,
+        simklId: canonicalSimklId(target.item?.ids) || null,
+        laterChanged: local.changed,
+        laterSyncFailed: Boolean(local.error)
+      });
+      return { ...target, local, unchanged: true };
+    }
+
     const response = await provider.request('POST', '/sync/add-to-list', {
-      to: status,
-      [target.collection]: [{ ...target.item }]
+      [target.collection]: [{ ...target.item, to: status }]
     }, { deduplicate: false });
     library.invalidate(target.collection);
     await library.getCollections([target.collection], { forceFull: true });
@@ -607,12 +746,31 @@ export function createWatchlistService({
       error.code = 'PROVIDER_STATUS_NOT_CONFIRMED';
       throw error;
     }
-    const local = await updateLater(refreshed, status);
+    // Simkl is authoritative. Publish the confirmed provider status before
+    // attempting the secondary Lampa Watch Later reconciliation so a local
+    // Favorites failure cannot leave the status button in its error state.
+    emitStatusChange(card, status, refreshed);
+
+    let local;
+    try {
+      local = await updateLater(refreshed, status);
+    } catch (error) {
+      local = { changed: false, error: String(error?.message || 'unknown').slice(0, 180) };
+      log('warn', 'status_local_reconciliation_failed', {
+        collection: target.collection,
+        status,
+        simklId: canonicalSimklId(refreshed.item.ids) || null,
+        code: error?.code || '',
+        message: local.error
+      });
+    }
+
     log('info', 'status_changed', {
       collection: target.collection,
       status,
       simklId: canonicalSimklId(refreshed.item.ids) || null,
-      laterChanged: local.changed
+      laterChanged: local.changed,
+      laterSyncFailed: Boolean(local.error)
     });
     return { ...refreshed, response, local };
   }
@@ -659,7 +817,9 @@ export function createWatchlistService({
       const targets = groups[collection];
       if (!targets.length) continue;
       try {
-        const payload = { to: status, [collection]: targets.map((target) => ({ ...target.item })) };
+        const payload = {
+          [collection]: targets.map((target) => ({ ...target.item, to: status }))
+        };
         const response = await provider.request('POST', '/sync/add-to-list', payload, { deduplicate: false });
         library.invalidate(collection);
         submitted.push({ collection, targets, response });
@@ -709,6 +869,7 @@ export function createWatchlistService({
               simklId: canonicalSimklId(refreshed.item.ids) || null,
               laterChanged: local.changed
             });
+            emitStatusChange(target.card, status, refreshed);
           } catch (error) {
             report.failed.push({ card: target.card, message: String(error?.message || 'unknown').slice(0, 180) });
           }
@@ -739,7 +900,23 @@ export function createWatchlistService({
       error.code = 'PROVIDER_REMOVE_NOT_CONFIRMED';
       throw error;
     }
-    const local = await updateLater(target, null);
+    // The Simkl deletion is confirmed. Publish it before the secondary
+    // Lampa cleanup so a local Favorites failure cannot turn a successful
+    // provider deletion into an error state in the UI.
+    emitStatusChange(card, null, target);
+
+    let local;
+    try {
+      local = await updateLater(target, null);
+    } catch (error) {
+      local = { changed: false, error: String(error?.message || 'unknown').slice(0, 180) };
+      log('warn', 'remove_local_reconciliation_failed', {
+        collection: target.collection,
+        simklId: canonicalSimklId(target.item?.ids) || null,
+        code: error?.code || '',
+        message: local.error
+      });
+    }
     return { state: 'not-found', status: null, response, local };
   }
 
@@ -749,8 +926,15 @@ export function createWatchlistService({
     const ownMutation = consumeLocalMutation('add', card);
     if (ownMutation || mutationDepth) return;
     if (!card || !provider.getAccountId()) return;
-    try { await setStatus(card, 'plantowatch'); }
-    catch (error) {
+    try {
+      const result = await setStatus(card, 'plantowatch');
+      if (result?.local?.error) {
+        log('warn', 'favorite_added_local_reconciliation_failed', {
+          code: result.local.code || '',
+          message: String(result.local.error).slice(0, 180)
+        });
+      }
+    } catch (error) {
       log('warn', 'favorite_added_to_simkl_failed', {
         code: error.code || '',
         message: String(error.message || 'unknown').slice(0, 180)
@@ -765,22 +949,14 @@ export function createWatchlistService({
     if (ownMutation || mutationDepth || event.method !== 'id') return;
     if (!card || !provider.getAccountId()) return;
     try {
-      const { normalized, collection, linked } = normalizeCard(card);
       const state = getState();
-      const ids = linked?.ids || normalized.ids || {};
-      const resolvedCollection = linked?.collection || collection || 'unknown';
-      const removedLinks = [];
-      Object.keys(state.links).forEach((key) => {
-        const link = state.links[key];
-        if (!link || String(link.lampa_id) !== String(card.id)) return;
-        state.suppressed.push({ collection: link.collection, ids: link.ids || {}, title: link.title || '', year: link.year || null });
-        removedLinks.push(key);
-      });
+      const removedLinks = Object.keys(state.links).filter((key) =>
+        String(state.links[key]?.lampa_id) === String(card.id)
+      );
       removedLinks.forEach((key) => { delete state.links[key]; });
-      state.suppressed.push({ collection: resolvedCollection, ids, title: normalized.title || '', year: normalized.year || null });
-      saveState(state);
+      if (removedLinks.length) saveState(state);
     } catch (error) {
-      log('warn', 'favorite_remove_suppression_failed', {
+      log('warn', 'favorite_remove_link_cleanup_failed', {
         message: String(error.message || 'unknown').slice(0, 160)
       });
     }
@@ -806,10 +982,11 @@ export function createWatchlistService({
     getStatus,
     setStatus,
     setStatuses,
+    onStatusChange,
     removeFromSimkl,
+    isMutating: () => mutationDepth > 0,
     getLocalState: getState,
     saveLocalState: saveState,
-    isSuppressed,
     findLinkForProviderEntry,
     findLaterCard,
     importFromProvider,

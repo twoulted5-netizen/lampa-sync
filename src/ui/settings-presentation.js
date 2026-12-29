@@ -68,12 +68,12 @@ const RATE_LIMIT_TEXT = {
   en: {
     notConnected: 'Connect Simkl to read the API quota.',
     waiting: 'Waiting for Simkl rate-limit headers. They may be absent on the first request after authorization or on cached responses.',
-    value: 'Used: {used} of {limit} requests · updated {time} · shared across apps · resets in {reset} (New York)'
+    value: 'Daily AUTH V2 quota (429 user_limit_exceeded): {used} / {limit} used · {remaining} left · updated {time} · API usage totals are separate · resets in {reset} (New York)'
   },
   ru: {
     notConnected: 'Подключите Simkl, чтобы получить данные о квоте API.',
     waiting: 'Ожидаю заголовки лимита Simkl. Их может не быть в первом запросе после авторизации и в ответах из кэша.',
-    value: 'Потрачено: {used} из {limit} запросов · обновлено {time} · квота общая для приложений · сброс через {reset} (Нью-Йорк)'
+    value: 'Дневная квота AUTH V2 (429 user_limit_exceeded): {used} / {limit} использовано · осталось {remaining} · обновлено {time} · общая статистика API usage — отдельный счётчик · сброс через {reset} (Нью-Йорк)'
   }
 };
 
@@ -111,10 +111,12 @@ export function rateLimitDescription({
   const used = limit - remaining;
   const formattedLimit = new Intl.NumberFormat(locale).format(limit);
   const formattedUsed = new Intl.NumberFormat(locale).format(used);
+  const formattedRemaining = new Intl.NumberFormat(locale).format(remaining);
   const updatedAt = String(formatTime(observedAt) || '');
   return text.value
     .replace('{used}', formattedUsed)
     .replace('{limit}', formattedLimit)
+    .replace('{remaining}', formattedRemaining)
     .replace('{time}', updatedAt)
     .replace('{reset}', reset);
 }

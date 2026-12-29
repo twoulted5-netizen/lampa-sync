@@ -1,4 +1,5 @@
 import { simklEntryIdentity } from './identity.js';
+import { resolveMediaIdentity } from '../../shared/media-identity-resolver.js';
 
 const COLLECTIONS = ['shows', 'movies', 'anime'];
 const STATUS_BUCKETS = ['watching', 'plantowatch', 'hold', 'completed', 'dropped'];
@@ -81,6 +82,111 @@ export function createSimklLibraryRepository({
       error.code = 'ACCOUNT_CONTEXT_CHANGED';
       throw error;
     }
+  }
+
+  async function enrichIdentityCandidates(collection, entries, targetIdentity) {
+    if (!COLLECTIONS.includes(collection) || !Array.isArray(entries) || !targetIdentity) return entries;
+
+    if (collection === 'anime') {
+      // TMDB-primary Anime library entries can be returned as { show: ... }
+      // without anime_type. The catalog detail endpoint is authoritative for
+      // the missing format, so only request it for exact external-ID + year
+      // candidates. Never infer "tv" from the Anime collection alone.
+      const targetYear = Number.parseInt(targetIdentity.year, 10) || null;
+      const targetIds = targetIdentity.externalIds || targetIdentity.ids || {};
+      if (!targetYear) return entries;
+
+      const candidates = entries.map((entry) => ({
+        entry,
+        identity: simklEntryIdentity(entry, collection)
+      })).filter(({ identity }) => {
+        if (identity.animeType || !identity.provider.id || identity.year !== targetYear) return false;
+        const ids = identity.externalIds || {};
+        return Object.entries(targetIds).some(([namespace, value]) => {
+          const key = String(namespace).toLowerCase();
+          if (key === 'simkl' || key === 'simkl_id' || value === null ||
+              typeof value === 'undefined' || value === '') return false;
+          const candidateValue = ids[key];
+          return candidateValue !== null && typeof candidateValue !== 'undefined' &&
+            candidateValue !== '' && String(value).toLowerCase() === String(candidateValue).toLowerCase();
+        });
+      });
+      if (!candidates.length) return entries;
+
+      const expectedAccountId = accountId();
+      const animeTypeByEntry = new Map();
+      // Keep detail reads sequential: if Simkl reports a rate limit, do not
+      // leave additional candidate lookups queued behind the failing request.
+      for (const { entry, identity } of candidates) {
+        const simklId = identity.provider.id;
+        try {
+          const detail = await provider.request('GET', '/anime/' + encodeURIComponent(simklId), null, {
+            cacheKey: 'media-detail:anime:' + simklId,
+            cacheTtlMs: 30 * 24 * 60 * 60 * 1000,
+            retryReadOnce: true
+          });
+          assertAccount(expectedAccountId);
+          const media = detail?.anime || detail?.show || detail?.movie || detail;
+          const animeType = String(media?.anime_type || detail?.anime_type || '').trim().toLowerCase();
+          if (animeType) animeTypeByEntry.set(entry, animeType);
+        } catch (error) {
+          if (error?.code === 'ACCOUNT_CONTEXT_CHANGED') throw error;
+          if (Number(error?.status) === 429 || error?.apiCode === 'user_limit_exceeded' ||
+              error?.apiCode === 'RATE_LIMIT' || error?.code === 'RATE_LIMITED') {
+            throw error;
+          }
+          if (Number(error?.status) !== 404) throw error;
+        }
+      }
+      if (!animeTypeByEntry.size) return entries;
+      return entries.map((entry) => {
+        const animeType = animeTypeByEntry.get(entry);
+        return animeType ? { ...entry, anime_type: animeType } : entry;
+      });
+    }
+
+    const format = String(targetIdentity.mediaFormat || (collection === 'movies' ? 'movie' : '')).toLowerCase();
+    if (format !== 'movie' && format !== 'film') return entries;
+    const pairs = entries.map((entry) => {
+      const identity = simklEntryIdentity(entry, collection);
+      return { entry, identity, comparable: { ...identity, provider: { id: null, collection } } };
+    }).filter((pair) => pair.identity.provider.id);
+    const externalTarget = { ...targetIdentity, provider: { id: null, collection } };
+    const match = resolveMediaIdentity(externalTarget, pairs.map((pair) => pair.comparable));
+    if (match.state !== 'ambiguous') return entries;
+
+    const ambiguous = new Set(match.candidates);
+    const expectedAccountId = accountId();
+    const details = await Promise.all(pairs.map(async ({ entry, identity, comparable }) => {
+      if (!ambiguous.has(comparable) || identity.runtime) return null;
+      const simklId = identity.provider.id;
+      const endpoint = collection === 'movies' ? 'movies' : collection === 'shows' ? 'tv' : 'anime';
+      try {
+        const detail = await provider.request('GET', '/' + endpoint + '/' + encodeURIComponent(simklId), null, {
+          cacheKey: 'media-detail:' + collection + ':' + simklId,
+          cacheTtlMs: 30 * 24 * 60 * 60 * 1000,
+          retryReadOnce: true
+        });
+        assertAccount(expectedAccountId);
+        const media = detail?.movie || detail?.show || detail?.anime || detail;
+        const runtime = Number.parseFloat(media?.runtime || media?.duration || '');
+        if (!Number.isFinite(runtime) || runtime <= 0) return null;
+        return { entry, runtime };
+      } catch (error) {
+        if (error?.code === 'ACCOUNT_CONTEXT_CHANGED') throw error;
+        return null;
+      }
+    }));
+
+    const runtimeByEntry = new Map(details.filter(Boolean).map((item) => [item.entry, item.runtime]));
+    if (!runtimeByEntry.size) return entries;
+    return entries.map((entry) => {
+      const runtime = runtimeByEntry.get(entry);
+      if (!runtime) return entry;
+      const key = entry.movie ? 'movie' : entry.show ? 'show' : entry.anime ? 'anime' : '';
+      if (!key) return entry;
+      return { ...entry, [key]: { ...entry[key], runtime } };
+    });
   }
 
   function readCache() {
@@ -217,7 +323,7 @@ export function createSimklLibraryRepository({
     return Object.fromEntries(collections.map((collection) => [collection, cache[collection]]));
   }
 
-  async function getCollection(collection, { forceFull = false, activitiesSnapshot = null } = {}) {
+  async function getCollection(collection, { forceFull = false, refreshActivities = false, activitiesSnapshot = null } = {}) {
     if (!COLLECTIONS.includes(collection)) throw new TypeError('Unknown Simkl collection');
     const id = accountId();
     const key = id + ':' + collection;
@@ -225,7 +331,7 @@ export function createSimklLibraryRepository({
 
     const task = (async () => {
       const cache = readCache();
-      const activities = activitiesSnapshot || await getActivities(forceFull);
+      const activities = activitiesSnapshot || await getActivities(forceFull || refreshActivities);
       assertAccount(id);
       if (forceFull || !isObject(cache[snapshotKey(collection)])) {
         return loadFullCollection(collection, cache, activities, id);
@@ -256,7 +362,7 @@ export function createSimklLibraryRepository({
 
     const task = (async () => {
       const cache = readCache();
-      const activities = options.activitiesSnapshot || await getActivities(Boolean(options.forceFull));
+      const activities = options.activitiesSnapshot || await getActivities(Boolean(options.forceFull || options.refreshActivities));
       assertAccount(id);
       const needsFull = Boolean(options.forceFull) ||
         unique.some((collection) => !isObject(cache[snapshotKey(collection)]) || !Array.isArray(cache[collection]));
@@ -305,6 +411,7 @@ export function createSimklLibraryRepository({
     getCollections,
     getActivities,
     getCachedCollections,
+    enrichIdentityCandidates,
     invalidate,
     getAccountId: accountId
   });
