@@ -28,6 +28,16 @@ function parseInteger(value) {
   return Number.isFinite(number) ? number : null;
 }
 
+export function parseOnlineModEpisodeCoordinates(label) {
+  if (typeof label !== 'string') return null;
+  const match = label.trim().match(/^S(\\d+)\\s*\\/\\s*Series\\s+(\\d+)$/i);
+  if (!match) return null;
+  const seasonIndex = Number.parseInt(match[1], 10);
+  const episode = Number.parseInt(match[2], 10);
+  if (!Number.isSafeInteger(seasonIndex) || !Number.isSafeInteger(episode) || episode < 1) return null;
+  return { season: seasonIndex + 1, episode };
+}
+
 function cardIds(card) {
   const result = {};
   if (!isObject(card)) return result;
@@ -110,6 +120,18 @@ function buildPlaybackMetadata(session, cardContext) {
   if (season === null && nestedEpisode) season = parseInteger(nestedEpisode.season);
   if (season === null) season = parseInteger(card.season);
   if (episode === null) episode = parseInteger(card.episode);
+
+  // Online Mod labels encode the regular-season index as zero-based S<n>.
+  // Only this explicitly identified provider format is translated; specials
+  // and unrelated labels remain unresolved rather than being guessed.
+  if ((season === null || episode === null) &&
+      String(activity.fields?.component || '').toLowerCase() === 'online_mod') {
+    const coordinates = parseOnlineModEpisodeCoordinates(playdata.title);
+    if (coordinates) {
+      if (season === null) season = coordinates.season;
+      if (episode === null) episode = coordinates.episode;
+    }
+  }
 
   const mediaType = String(
     card.media_type || fields.media_type || card.type || fields.type ||
