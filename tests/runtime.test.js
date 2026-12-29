@@ -3282,6 +3282,7 @@ test('Settings component registration uses the current runtime version and compo
 test('Settings expose only account and playback subpages in the scrobbling-only build', async () => {
   const { createSettingsUI } = await import('../src/ui/settings-ui.js');
   const components = [];
+  const removedComponents = [];
   const params = [];
   const templates = [];
   const navigations = [];
@@ -3290,7 +3291,7 @@ test('Settings expose only account and playback subpages in the scrobbling-only 
     Template: { add: (...args) => templates.push(args) },
     Settings: { create: (component, options) => navigations.push({ component, options }) },
     SettingsApi: {
-      removeComponent() {},
+      removeComponent(value) { removedComponents.push(value); },
       addComponent(value) { components.push(value); },
       addParam(value) { params.push(value); }
     }
@@ -3306,6 +3307,7 @@ test('Settings expose only account and playback subpages in the scrobbling-only 
 
   ui.start();
   assert.deepEqual(components.map((entry) => entry.component), ['lampa_sync_settings']);
+  assert.ok(removedComponents.includes('lampa_sync_settings_watchlist'));
   assert.deepEqual(templates, [
     ['settings_lampa_sync_settings_account', '<div></div>'],
     ['settings_lampa_sync_settings_playback', '<div></div>']
