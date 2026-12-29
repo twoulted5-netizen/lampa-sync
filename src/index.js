@@ -1,6 +1,7 @@
 import { createRuntime } from './runtime/create-runtime.js';
 import { setInstalledPluginName } from './lampa/plugin-registration.js';
 
+// Keep verbose playback diagnostics isolated to the dedicated debug artifact.
 const DEBUG_BUILD = typeof __LAMPA_SYNC_DEBUG__ !== 'undefined' && __LAMPA_SYNC_DEBUG__ === true;
 
 (function bootstrapLampaSync(root) {
