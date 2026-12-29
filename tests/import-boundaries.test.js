@@ -12,7 +12,8 @@ test('the production import graph obeys layer direction and has no cycles', asyn
       else if (entry.name.endsWith('.js')) sources[file.replace(/^.*\/src\//, 'src/')] = await readFile(file, 'utf8');
     }
   }
-  await walk(new URL('../src/', import.meta.url).pathname);
+  const { fileURLToPath } = await import('node:url');
+  await walk(fileURLToPath(new URL('../src/', import.meta.url)));
   const result = checkImportGraph(sources);
   assert.equal(result.ok, true, result.errors.join('\n'));
 });
