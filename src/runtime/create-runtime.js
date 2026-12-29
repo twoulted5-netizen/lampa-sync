@@ -10,6 +10,7 @@ import { createFavoritesAdapter } from '../lampa/favorites-adapter.js';
 import { createFavoriteRemovalInterceptor } from '../lampa/favorite-removal-interceptor.js';
 import { createLampaActivityAdapter } from '../lampa/activity-adapter.js';
 import { createPlaybackAdapter } from '../lampa/playback-adapter.js';
+import { createPlaybackNormalizer } from '../playback/normalizer.js';
 import { createLampaMediaResolver } from '../lampa/media-resolver.js';
 import { createCardContextAdapter } from '../lampa/card-context.js';
 import { createStatusService } from '../features/watchlist/status-service.js';
@@ -125,6 +126,7 @@ export function createRuntime({
   const activity = createLampaActivityAdapter({ Lampa });
   const cardContext = createCardContextAdapter();
   const playback = createPlaybackAdapter({ Lampa });
+  const playbackNormalizer = createPlaybackNormalizer({ Lampa });
   const statusService = createStatusService(provider);
   const library = createSimklLibraryRepository({ provider, storage });
   const mediaResolver = createLampaMediaResolver({
@@ -147,7 +149,7 @@ export function createRuntime({
     library, watchlist, favorites, mediaResolver, activity, playback, storage, logger: runtimeLogger, root
   });
   const scrobbling = createScrobblingFeature({
-    Lampa, provider, library, storage, cardContext, playback, logger: runtimeLogger,
+    Lampa, provider, library, storage, cardContext, playback, playbackNormalizer, logger: runtimeLogger,
     onScrobbleStop: () => watchlistSync.poll({ refreshActivities: true })
   });
   const syncEngine = createSyncEngine({ provider, modules: [scrobbling, watchlist, watchlistSync, watchlistUI], logger: runtimeLogger });
@@ -362,6 +364,7 @@ export function createRuntime({
     settingsUI,
     watchlistSync,
     playback,
+    playbackNormalizer,
     scrobbling,
     syncEngine
   });
