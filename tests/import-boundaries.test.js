@@ -9,7 +9,7 @@ test('the production import graph obeys layer direction and has no cycles', asyn
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       const file = `${directory}/${entry.name}`;
       if (entry.isDirectory()) await walk(file);
-      else if (entry.name.endsWith('.js')) sources[file.replace(/^.*\/src\//, 'src/')] = await readFile(file, 'utf8');
+      else if (entry.name.endsWith('.js')) sources[file.replaceAll('\\\\', '/').replace(/^.*\\/src\\//, 'src/')] = await readFile(file, 'utf8');
     }
   }
   const { fileURLToPath } = await import('node:url');
