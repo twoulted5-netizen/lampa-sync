@@ -177,6 +177,7 @@ function buildSimklItem(session, cardContext, metadata = buildPlaybackMetadata(s
     title, ids, year, fields, season, episode,
     mediaType, isAnime, hasAnimeNativeIds, isSeries
   } = metadata;
+  const isOnlineMod = String(session?.activity?.fields?.component || '').toLowerCase() === 'online_mod';
 
   if (episode !== null && episode > 0) {
     const series = metadata.show || { title, ids };
@@ -186,13 +187,13 @@ function buildSimklItem(session, cardContext, metadata = buildPlaybackMetadata(s
     // TMDB/TVDB episodes (including Anime) use show coordinates.
     if (isAnime && season === null && hasAnimeNativeIds) {
       const result = { anime: series, episode: { number: episode } };
-      if (fields.title && fields.title !== title) result.episode.title = fields.title;
+      if (!isOnlineMod && fields.title && fields.title !== title) result.episode.title = fields.title;
       return result;
     }
 
     if (season !== null && season >= 0) {
       const result = { show: series, episode: { season, number: episode } };
-      if (fields.title && fields.title !== title) result.episode.title = fields.title;
+      if (!isOnlineMod && fields.title && fields.title !== title) result.episode.title = fields.title;
       return result;
     }
     return null;
