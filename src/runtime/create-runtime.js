@@ -22,6 +22,62 @@ import { createSettingsUI } from '../ui/settings-ui.js';
 import { createSyncEngine } from '../sync/sync-engine.js';
 import { LAMPA_SYNC_VERSION } from '../version.js';
 
+const DEBUG_LOG_STORAGE_KEY = 'lampa_sync_debug_log_v1';
+
+function sanitizeDebugValue(value, key = '', depth = 0) {
+  if (/(?:access|refresh)?_?token|authorization|client.?id|account.?id|password|cookie|secret/i.test(key)) return '[redacted]';
+  if (/(?:url|uri|src|stream|playlist)/i.test(key)) return '[redacted]';
+  if (typeof value === 'string') return value.replace(/https?:\/\/[^\s"'<>]+/gi, '[redacted-url]').slice(0, 320);
+  if (value === null || typeof value === 'undefined' || typeof value === 'number' || typeof value === 'boolean') return value;
+  if (depth >= 6) return Array.isArray(value)
+    ? { type: 'array', length: value.length }
+    : { type: 'object', keys: Object.keys(value).slice(0, 60) };
+  if (Array.isArray(value)) return value.slice(0, 30).map((item) => sanitizeDebugValue(item, '', depth + 1));
+  if (typeof value !== 'object') return String(value).slice(0, 160);
+  return Object.fromEntries(Object.entries(value).slice(0, 60)
+    .map(([childKey, childValue]) => [childKey, sanitizeDebugValue(childValue, childKey, depth + 1)]));
+}
+
+function createDebugSink(root) {
+  let fs = null;
+  let filePath = '';
+  try {
+    const nodeRequire = typeof root?.require === 'function' ? root.require : (typeof require === 'function' ? require : null);
+    if (nodeRequire) {
+      fs = nodeRequire('fs');
+      const path = nodeRequire('path');
+      const cwd = root?.process?.cwd?.();
+      if (cwd) {
+        filePath = path.join(cwd, 'lampa-sync-debug.jsonl');
+        fs.writeFileSync(filePath, '', 'utf8');
+      } else fs = null;
+    }
+  } catch {
+    fs = null;
+    filePath = '';
+  }
+
+  const buffer = [];
+  try { root?.localStorage?.setItem(DEBUG_LOG_STORAGE_KEY, '[]'); } catch {}
+  const sink = (entry) => {
+    const safeEntry = sanitizeDebugValue(entry);
+    const line = JSON.stringify(safeEntry);
+    if (fs && filePath) {
+      try { fs.appendFileSync(filePath, line + '\n', 'utf8'); } catch {}
+    }
+    try {
+      buffer.push(safeEntry);
+      while (buffer.length > 500 || JSON.stringify(buffer).length > 750000) buffer.shift();
+      root?.localStorage?.setItem(DEBUG_LOG_STORAGE_KEY, JSON.stringify(buffer));
+    } catch {}
+    const method = safeEntry.level === 'error' ? 'error' : safeEntry.level === 'warn' ? 'warn' :
+      safeEntry.level === 'debug' ? 'debug' : 'info';
+    try { root?.console?.[method]?.('[Lampa Sync Debug]', safeEntry); } catch {}
+  };
+  sink.target = filePath || 'localStorage';
+  return sink;
+}
+
 export { LAMPA_SYNC_VERSION };
 
 export function createRuntime({
@@ -29,11 +85,16 @@ export function createRuntime({
   root = typeof window !== 'undefined' ? window : null,
   logger = null,
   requestGovernor = null,
-  fetchImpl = root?.fetch?.bind(root)
+  fetchImpl = root?.fetch?.bind(root),
+  debug = false
 } = {}) {
   if (!Lampa?.Storage) throw new TypeError('Lampa.Storage is required');
 
-  const runtimeLogger = logger || createLogger();
+  const debugSink = debug ? createDebugSink(root) : null;
+  const runtimeLogger = logger || (debug
+    ? createLogger({ debug: true, sink: debugSink })
+    : createLogger());
+  if (debug) runtimeLogger.info('debug_log_ready', { target: debugSink?.target || 'console' });
   const storage = createStorageAdapter(Lampa.Storage, root?.localStorage || null);
   const governor = requestGovernor || createRequestGovernor();
   let rateLimitStatus = null;

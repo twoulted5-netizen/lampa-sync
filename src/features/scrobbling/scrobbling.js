@@ -9,6 +9,20 @@ function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function debugSnapshot(value, depth = 0, key = '') {
+  if (/(?:access|refresh)?_?token|authorization|client.?id|account.?id|password|cookie|secret/i.test(key)) return '[redacted]';
+  if (/(?:url|uri|src|stream|playlist)/i.test(key)) return '[redacted]';
+  if (typeof value === 'string') return value.replace(/https?:\/\/[^\s"'<>]+/gi, '[redacted-url]').slice(0, 320);
+  if (value === null || typeof value === 'undefined' || typeof value === 'number' || typeof value === 'boolean') return value;
+  if (depth >= 5) return Array.isArray(value)
+    ? { type: 'array', length: value.length }
+    : { type: 'object', keys: Object.keys(value).slice(0, 60) };
+  if (Array.isArray(value)) return value.slice(0, 30).map((item) => debugSnapshot(item, depth + 1));
+  if (!isObject(value)) return String(value).slice(0, 160);
+  return Object.fromEntries(Object.entries(value).slice(0, 60)
+    .map(([childKey, childValue]) => [childKey, debugSnapshot(childValue, depth + 1, childKey)]));
+}
+
 function parseInteger(value) {
   const number = Number.parseInt(value, 10);
   return Number.isFinite(number) ? number : null;
@@ -247,7 +261,7 @@ export function createScrobblingFeature({
   }
 
   function log(level, event, details = {}) {
-    const method = level === 'error' ? 'error' : level === 'warn' ? 'warn' : 'info';
+    const method = level === 'debug' ? 'debug' : level === 'error' ? 'error' : level === 'warn' ? 'warn' : 'info';
     logger?.[method]?.('scrobbling.' + event, details);
   }
 
@@ -283,6 +297,11 @@ export function createScrobblingFeature({
         (currentSession.activity?.movie || currentSession.activity?.card ||
           currentSession.playdata?.card || currentSession.playdata)?.type || 'unknown'
       )
+    });
+    log('debug', 'session_input', {
+      sessionId: currentSession.id,
+      playdata: debugSnapshot(currentSession.playdata),
+      activity: debugSnapshot(currentSession.activity)
     });
   }
 
@@ -356,6 +375,12 @@ export function createScrobblingFeature({
     body.progress = Math.max(0, Math.min(100, Math.round(item.progress * 100) / 100));
     const minProgress = item.action === 'pause' ? '' : '?min_progress=' + completionPercent();
     const path = '/scrobble/' + item.action + minProgress;
+    log('debug', 'simkl_request', {
+      sessionId: item.session.id,
+      method: 'POST',
+      path,
+      body: debugSnapshot(body)
+    });
     let stopConfirmed = false;
     let stopResponse = null;
 
@@ -374,6 +399,11 @@ export function createScrobblingFeature({
         progress: body.progress,
         responseAction: response?.action || item.action,
         responseId: response?.id
+      });
+      log('debug', 'simkl_response', {
+        sessionId: item.session.id,
+        action: item.action,
+        response: debugSnapshot(response)
       });
     } catch (error) {
       if (item.action === 'stop' && Number(error.status) === 409) {
@@ -525,8 +555,15 @@ export function createScrobblingFeature({
 
   function handleVideoEvent(eventName, details) {
     const session = currentSession;
-    if (!session || session.scrobbleFinalized) return;
-    if (typeof provider.isConnected === 'function' && !provider.isConnected()) return;
+    if (!session || session.scrobbleFinalized) {
+      log('debug', 'video_event_ignored', { eventName, reason: !session ? 'no_current_session' : 'session_finalized' });
+      return;
+    }
+    const connected = typeof provider.isConnected !== 'function' || provider.isConnected();
+    if (!connected) {
+      log('debug', 'video_event_ignored', { eventName, reason: 'provider_disconnected' });
+      return;
+    }
 
     if (eventName === 'play') {
       session.playbackStarted = true;
@@ -537,14 +574,40 @@ export function createScrobblingFeature({
       maybeAddShowToWatching(session);
     }
 
-    if (!enabled()) return;
+    const scrobblingEnabled = enabled();
+    if (!scrobblingEnabled) {
+      if (eventName === 'play') log('debug', 'scrobbling_disabled', {
+        sessionId: session.id,
+        setting: setting('lampa_sync_scrobble_enabled', false)
+      });
+      return;
+    }
     const progress = progressFromState(session.latestVideoState);
 
     if (eventName === 'play') {
       if (session.scrobbleActive) return;
       if (!session.simklItem) {
         const metadata = buildPlaybackMetadata(session, cardContext);
+        const context = readSessionCardContext(session);
+        log('debug', 'metadata_resolved', {
+          sessionId: session.id,
+          context: debugSnapshot(context),
+          metadata: metadata ? {
+            title: metadata.title,
+            ids: debugSnapshot(metadata.ids),
+            year: metadata.year,
+            catalog: context.catalog || metadata.card?.lampa_sync_catalog || metadata.card?.catalog || 'unknown',
+            mediaType: metadata.mediaType,
+            season: metadata.season,
+            episode: metadata.episode,
+            isSeries: metadata.isSeries,
+            isAnime: metadata.isAnime,
+            fields: debugSnapshot(metadata.fields),
+            card: debugSnapshot(metadata.card)
+          } : null
+        });
         session.simklItem = buildSimklItem(session, cardContext, metadata);
+        log('debug', 'simkl_item_prepared', { sessionId: session.id, item: debugSnapshot(session.simklItem) });
       }
       if (!session.simklItem) {
         if (!session.metadataWarned) {
@@ -589,6 +652,12 @@ export function createScrobblingFeature({
   }
 
   function onPlaybackEvent(event) {
+    if ([
+      'player:start', 'player:ready', 'player:destroy', 'player:close',
+      'player:external', 'video:play', 'video:pause', 'video:ended', 'video:error'
+    ].includes(event?.type)) {
+      log('debug', 'lampa_event', { type: event.type, payload: debugSnapshot(event) });
+    }
     switch (event.type) {
       case 'player:start':
         if (currentSession) finalize(currentSession, currentSession.latestVideoState, 'player.replaced');
@@ -641,7 +710,8 @@ export function createScrobblingFeature({
     events.start();
     log('info', 'feature_started', {
       completionPercent: completionPercent(),
-      autoAddShowToWatching: autoAddEnabled()
+      autoAddShowToWatching: autoAddEnabled(),
+      scrobblingEnabled: enabled()
     });
   }
 
