@@ -7,6 +7,22 @@ function normalizeCatalog(value) {
   return ALLOWED_CATALOGS.has(normalized) ? normalized : 'unknown';
 }
 
+function normalizeMediaFormat(card, context) {
+  const canonical = (value) => {
+    const format = String(value || '').toLowerCase().replace(/[\s_-]+/g, '');
+    if (['movie', 'movies', 'film', 'films'].includes(format)) return 'movie';
+    if (['tv', 'show', 'shows', 'series', 'tvshow', 'tvshows'].includes(format)) return 'tv';
+    if (format === 'anime') return 'anime';
+    return '';
+  };
+
+  return canonical(card.media_type) ||
+    canonical(context.mediaFormat) ||
+    canonical(card.type) ||
+    (card.first_air_date && !card.release_date ? 'tv' :
+      card.release_date && !card.first_air_date ? 'movie' : 'unknown');
+}
+
 function normalizeIds(ids = {}) {
   const result = {};
   for (const [namespace, value] of Object.entries(ids || {})) {
@@ -29,21 +45,30 @@ function cardIdentityKeys(card) {
 export function normalizeLampaCard(card, context = {}) {
   if (!card || typeof card !== 'object') throw new TypeError('Lampa card must be an object');
 
-  const mediaFormat = String(card.media_type || card.type || context.mediaFormat || 'unknown').toLowerCase();
-  const catalog = normalizeCatalog(context.catalog || card.lampa_sync_catalog || card.catalog);
+  const mediaFormat = normalizeMediaFormat(card, context);
+  const catalog = normalizeCatalog(context.catalog || card.lampa_sync_catalog || card.catalog || card.category || (String(card.type || '').toLowerCase() === 'anime' ? 'anime' : ''));
   const source = String(context.source || card.source || card._source || 'unknown');
+
+  const ids = normalizeIds(card.ids || {});
+  const sourceName = source.toLowerCase();
+  if (!ids.tmdb && ['tmdb', 'cub'].includes(sourceName) && card.id !== null && typeof card.id !== 'undefined' && card.id !== '') {
+    ids.tmdb = String(card.id);
+  }
+  if (!ids.imdb && sourceName === 'imdb' && card.id !== null && typeof card.id !== 'undefined' && card.id !== '') {
+    ids.imdb = String(card.id);
+  }
+  if (!ids.tvdb && sourceName === 'tvdb' && card.id !== null && typeof card.id !== 'undefined' && card.id !== '') {
+    ids.tvdb = String(card.id);
+  }
 
   return Object.freeze({
     title: String(card.title || card.name || '').trim(),
     year: Number.parseInt(card.year || (card.release_date || card.first_air_date || '').slice(0, 4), 10) || null,
+    runtime: Number.parseFloat(card.runtime || card.duration || '') || null,
     source,
     catalog,
     mediaFormat,
-    ids: normalizeIds(card.ids || {
-      tmdb: card.id && source === 'tmdb' ? card.id : undefined,
-      imdb: card.id && source === 'imdb' ? card.id : undefined,
-      tvdb: card.id && source === 'tvdb' ? card.id : undefined
-    }),
+    ids,
     lampaId: card.id === null || typeof card.id === 'undefined' ? null : String(card.id),
     raw: card
   });

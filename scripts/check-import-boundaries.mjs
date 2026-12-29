@@ -12,19 +12,22 @@ const LAYERS = new Map([
   ['lampa', 'lampa'],
   ['ui', 'ui'],
   ['infrastructure', 'infrastructure'],
+  ['shared', 'shared'],
+  ['playback', 'playback'],
   ['index.js', 'runtime'],
   ['version.js', 'shared']
 ]);
 
 const ALLOWED = {
-  runtime: new Set(['runtime', 'sync', 'features', 'providers', 'lampa', 'ui', 'infrastructure', 'shared']),
+  runtime: new Set(['runtime', 'sync', 'features', 'providers', 'lampa', 'ui', 'infrastructure', 'shared', 'playback']),
   sync: new Set(['sync', 'providers', 'shared']),
-  features: new Set(['features', 'sync', 'providers', 'lampa', 'shared']),
+  features: new Set(['features', 'sync', 'providers', 'lampa', 'shared', 'playback']),
   providers: new Set(['providers', 'infrastructure', 'shared']),
   lampa: new Set(['lampa', 'shared']),
   ui: new Set(['ui', 'shared']),
   infrastructure: new Set(['infrastructure', 'shared']),
-  shared: new Set(['shared'])
+  shared: new Set(['shared']),
+  playback: new Set(['playback', 'shared'])
 };
 
 function layerOf(file) {

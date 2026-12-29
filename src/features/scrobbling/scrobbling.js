@@ -1,4 +1,5 @@
 import { createPlaybackAdapter } from '../../lampa/playback-adapter.js';
+import { createPlaybackNormalizer } from '../../playback/normalizer.js';
 
 const SCROBBLE_MIN_INTERVAL_MS = 21_000;
 const START_SETTLE_MS = 3_000;
@@ -7,6 +8,20 @@ const VIDEO_EVENT_MIN_READY_STATE = 2;
 
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function debugSnapshot(value, depth = 0, key = '') {
+  if (/(?:access|refresh)?_?token|authorization|client.?id|account.?id|password|cookie|secret/i.test(key)) return '[redacted]';
+  if (/(?:url|uri|src|stream|playlist)/i.test(key)) return '[redacted]';
+  if (typeof value === 'string') return value.replace(/https?:\/\/[^\s"'<>]+/gi, '[redacted-url]').slice(0, 320);
+  if (value === null || typeof value === 'undefined' || typeof value === 'number' || typeof value === 'boolean') return value;
+  if (depth >= 5) return Array.isArray(value)
+    ? { type: 'array', length: value.length }
+    : { type: 'object', keys: Object.keys(value).slice(0, 60) };
+  if (Array.isArray(value)) return value.slice(0, 30).map((item) => debugSnapshot(item, depth + 1));
+  if (!isObject(value)) return String(value).slice(0, 160);
+  return Object.fromEntries(Object.entries(value).slice(0, 60)
+    .map(([childKey, childValue]) => [childKey, debugSnapshot(childValue, depth + 1, childKey)]));
 }
 
 function parseInteger(value) {
@@ -50,7 +65,7 @@ function cardYear(card) {
   return match ? Number.parseInt(match[1], 10) : undefined;
 }
 
-function buildPlaybackMetadata(session, cardContext) {
+function buildPlaybackMetadata(session, cardContext, playbackNormalizer) {
   const activity = isObject(session?.activity) ? session.activity : {};
   const playdata = isObject(session?.playdata) ? session.playdata : {};
   const candidates = [
@@ -89,13 +104,9 @@ function buildPlaybackMetadata(session, cardContext) {
     isObject(playdata.timeline) ? playdata.timeline : {},
     isObject(playdata.fields) ? playdata.fields : {}
   );
-  const episodeField = fields.episode;
-  const nestedEpisode = isObject(episodeField) ? episodeField : null;
-  let season = parseInteger(fields.season);
-  let episode = parseInteger(nestedEpisode ? nestedEpisode.number : episodeField);
-  if (season === null && nestedEpisode) season = parseInteger(nestedEpisode.season);
-  if (season === null) season = parseInteger(card.season);
-  if (episode === null) episode = parseInteger(card.episode);
+  const normalizedPlayback = playbackNormalizer.resolve(session, { card, fields });
+  const season = normalizedPlayback.season;
+  const episode = normalizedPlayback.episode;
 
   const mediaType = String(
     card.media_type || fields.media_type || card.type || fields.type ||
@@ -126,6 +137,10 @@ function buildPlaybackMetadata(session, cardContext) {
     fields,
     season,
     episode,
+    episodeTitle: normalizedPlayback.episodeTitle,
+    coordinateState: normalizedPlayback.state,
+    coordinateReason: normalizedPlayback.reason,
+    coordinateProvenance: normalizedPlayback.provenance,
     mediaType,
     isAnime,
     hasAnimeNativeIds,
@@ -134,11 +149,11 @@ function buildPlaybackMetadata(session, cardContext) {
   };
 }
 
-function buildSimklItem(session, cardContext, metadata = buildPlaybackMetadata(session, cardContext)) {
-  if (!metadata) return null;
+function buildSimklItem(session, metadata) {
+  if (!metadata || metadata.coordinateState === 'conflict') return null;
 
   const {
-    title, ids, year, fields, season, episode,
+    title, ids, year, season, episode,
     mediaType, isAnime, hasAnimeNativeIds, isSeries
   } = metadata;
 
@@ -150,13 +165,13 @@ function buildSimklItem(session, cardContext, metadata = buildPlaybackMetadata(s
     // TMDB/TVDB episodes (including Anime) use show coordinates.
     if (isAnime && season === null && hasAnimeNativeIds) {
       const result = { anime: series, episode: { number: episode } };
-      if (fields.title && fields.title !== title) result.episode.title = fields.title;
+      if (metadata.episodeTitle) result.episode.title = metadata.episodeTitle;
       return result;
     }
 
     if (season !== null && season >= 0) {
       const result = { show: series, episode: { season, number: episode } };
-      if (fields.title && fields.title !== title) result.episode.title = fields.title;
+      if (metadata.episodeTitle) result.episode.title = metadata.episodeTitle;
       return result;
     }
     return null;
@@ -187,28 +202,14 @@ function progressFromState(state) {
   return Math.max(0, Math.min(100, Math.round(progress * 100) / 100));
 }
 
-function hasExternalIds(ids) {
-  return isObject(ids) && Object.values(ids).some((value) =>
-    value !== null && typeof value !== 'undefined' && value !== ''
-  );
-}
-
-function showIdsMatch(left, right) {
-  if (!isObject(left) || !isObject(right)) return false;
-  const keys = ['simkl', 'imdb', 'tmdb', 'tvdb', 'mal', 'anidb', 'anilist', 'kitsu'];
-  return keys.some((key) => left[key] !== null && typeof left[key] !== 'undefined' && left[key] !== '' &&
-    right[key] !== null && typeof right[key] !== 'undefined' && right[key] !== '' &&
-    String(left[key]).toLowerCase() === String(right[key]).toLowerCase());
-}
-
 export function createScrobblingFeature({
   Lampa,
   provider,
-  library = null,
   storage,
   cardContext,
   playback = null,
   logger = null,
+  playbackNormalizer = null,
   now = () => Date.now(),
   setTimer = setTimeout,
   clearTimer = clearTimeout
@@ -218,6 +219,7 @@ export function createScrobblingFeature({
   if (!cardContext || typeof cardContext.resolve !== 'function') throw new TypeError('Card context adapter is required');
 
   const events = playback || createPlaybackAdapter({ Lampa });
+  const normalizer = playbackNormalizer || createPlaybackNormalizer({ Lampa });
   let currentSession = null;
   let pending = [];
   let inFlight = null;
@@ -240,13 +242,8 @@ export function createScrobblingFeature({
     return value !== null && value >= 50 && value <= 100 ? value : 80;
   }
 
-  function autoAddEnabled() {
-    const value = setting('lampa_sync_auto_add_show_watching', true);
-    return value !== false && value !== 'false';
-  }
-
   function log(level, event, details = {}) {
-    const method = level === 'error' ? 'error' : level === 'warn' ? 'warn' : 'info';
+    const method = level === 'debug' ? 'debug' : level === 'error' ? 'error' : level === 'warn' ? 'warn' : 'info';
     logger?.[method]?.('scrobbling.' + event, details);
   }
 
@@ -282,6 +279,11 @@ export function createScrobblingFeature({
         (currentSession.activity?.movie || currentSession.activity?.card ||
           currentSession.playdata?.card || currentSession.playdata)?.type || 'unknown'
       )
+    });
+    log('debug', 'session_input', {
+      sessionId: currentSession.id,
+      playdata: debugSnapshot(currentSession.playdata),
+      activity: debugSnapshot(currentSession.activity)
     });
   }
 
@@ -355,6 +357,12 @@ export function createScrobblingFeature({
     body.progress = Math.max(0, Math.min(100, Math.round(item.progress * 100) / 100));
     const minProgress = item.action === 'pause' ? '' : '?min_progress=' + completionPercent();
     const path = '/scrobble/' + item.action + minProgress;
+    log('debug', 'simkl_request', {
+      sessionId: item.session.id,
+      method: 'POST',
+      path,
+      body: debugSnapshot(body)
+    });
 
     try {
       const response = await provider.request('POST', path, body, {
@@ -367,6 +375,11 @@ export function createScrobblingFeature({
         progress: body.progress,
         responseAction: response?.action || item.action,
         responseId: response?.id
+      });
+      log('debug', 'simkl_response', {
+        sessionId: item.session.id,
+        action: item.action,
+        response: debugSnapshot(response)
       });
     } catch (error) {
       if (item.action === 'stop' && Number(error.status) === 409) {
@@ -434,56 +447,6 @@ export function createScrobblingFeature({
     scheduleDrain();
   }
 
-  async function ensureShowWatching(session, showOverride = null) {
-    const show = showOverride || session?.showIdentity || session?.simklItem?.show;
-    if (!show || !hasExternalIds(show.ids)) return false;
-    try {
-      let items;
-      if (library && typeof library.getCollections === 'function') {
-        const collections = await library.getCollections(['shows', 'anime']);
-        items = [...(collections.shows || []), ...(collections.anime || [])];
-      } else {
-        const data = await provider.getAllItems('shows', { cacheTtlMs: 20_000 });
-        items = data === null ? [] : data?.shows;
-      }
-      if (!Array.isArray(items)) throw new Error('Simkl returned an invalid shows/anime library response');
-      const exists = items.some((entry) => {
-        const media = entry?.show || entry?.anime || entry?.movie;
-        return isObject(media) && showIdsMatch(show.ids, media.ids || entry.ids);
-      });
-      if (exists) {
-        log('info', 'auto_add_show_already_in_library', { sessionId: session.id });
-        return false;
-      }
-      const result = await provider.request('POST', '/sync/add-to-list', {
-        to: 'watching',
-        shows: [{ ids: show.ids }]
-      }, { deduplicate: false });
-      library?.invalidate?.();
-      log('info', 'auto_add_show_added', { sessionId: session.id, added: Boolean(result?.added?.shows) });
-      return true;
-    } catch (error) {
-      log('warn', 'auto_add_show_failed', {
-        sessionId: session.id,
-        status: Number(error.status) || 0,
-        code: String(error.apiCode || error.code || ''),
-        message: String(error.message || 'unknown').slice(0, 180)
-      });
-      return false;
-    }
-  }
-
-  function maybeAddShowToWatching(session) {
-    if (!session || !autoAddEnabled() || session.showWatchingCheckStarted) return;
-    const metadata = buildPlaybackMetadata(session, cardContext);
-    const show = metadata?.show;
-    if (!show || !hasExternalIds(show.ids)) return;
-
-    session.showIdentity = show;
-    session.showWatchingCheckStarted = true;
-    void ensureShowWatching(session, show);
-  }
-
   function finalize(session, state, reason) {
     if (!session || session.scrobbleFinalized) return;
     session.scrobbleFinalized = true;
@@ -506,26 +469,56 @@ export function createScrobblingFeature({
 
   function handleVideoEvent(eventName, details) {
     const session = currentSession;
-    if (!session || session.scrobbleFinalized) return;
-    if (typeof provider.isConnected === 'function' && !provider.isConnected()) return;
+    if (!session || session.scrobbleFinalized) {
+      log('debug', 'video_event_ignored', { eventName, reason: !session ? 'no_current_session' : 'session_finalized' });
+      return;
+    }
+    const connected = typeof provider.isConnected !== 'function' || provider.isConnected();
+    if (!connected) {
+      log('debug', 'video_event_ignored', { eventName, reason: 'provider_disconnected' });
+      return;
+    }
 
     if (eventName === 'play') {
       session.playbackStarted = true;
 
-      // Watchlist membership is independent from playback-progress scrobbling.
-      // Its own setting must work even when progress scrobbling is disabled,
-      // and it does not require episode coordinates.
-      maybeAddShowToWatching(session);
     }
 
-    if (!enabled()) return;
+    const scrobblingEnabled = enabled();
+    if (!scrobblingEnabled) {
+      if (eventName === 'play') log('debug', 'scrobbling_disabled', {
+        sessionId: session.id,
+        setting: setting('lampa_sync_scrobble_enabled', false)
+      });
+      return;
+    }
     const progress = progressFromState(session.latestVideoState);
 
     if (eventName === 'play') {
       if (session.scrobbleActive) return;
+      let metadata = null;
       if (!session.simklItem) {
-        const metadata = buildPlaybackMetadata(session, cardContext);
-        session.simklItem = buildSimklItem(session, cardContext, metadata);
+        metadata = buildPlaybackMetadata(session, cardContext, normalizer);
+        const context = readSessionCardContext(session);
+        log('debug', 'metadata_resolved', {
+          sessionId: session.id,
+          context: debugSnapshot(context),
+          metadata: metadata ? {
+            title: metadata.title,
+            ids: debugSnapshot(metadata.ids),
+            year: metadata.year,
+            catalog: context.catalog || metadata.card?.lampa_sync_catalog || metadata.card?.catalog || 'unknown',
+            mediaType: metadata.mediaType,
+            season: metadata.season,
+            episode: metadata.episode,
+            isSeries: metadata.isSeries,
+            isAnime: metadata.isAnime,
+            fields: debugSnapshot(metadata.fields),
+            card: debugSnapshot(metadata.card)
+          } : null
+        });
+        session.simklItem = buildSimklItem(session, metadata);
+        log('debug', 'simkl_item_prepared', { sessionId: session.id, item: debugSnapshot(session.simklItem) });
       }
       if (!session.simklItem) {
         if (!session.metadataWarned) {
@@ -536,7 +529,7 @@ export function createScrobblingFeature({
             catalog: context.catalog || 'unknown',
             reason: context.state === 'ambiguous'
               ? 'ambiguous_lampa_catalog_context'
-              : 'insufficient_media_metadata_or_episode_coordinates'
+              : metadata?.coordinateReason || 'insufficient_media_metadata_or_episode_coordinates'
           });
         }
         return;
@@ -570,6 +563,12 @@ export function createScrobblingFeature({
   }
 
   function onPlaybackEvent(event) {
+    if ([
+      'player:start', 'player:ready', 'player:destroy', 'player:close',
+      'player:external', 'video:play', 'video:pause', 'video:ended', 'video:error'
+    ].includes(event?.type)) {
+      log('debug', 'lampa_event', { type: event.type, payload: debugSnapshot(event) });
+    }
     switch (event.type) {
       case 'player:start':
         if (currentSession) finalize(currentSession, currentSession.latestVideoState, 'player.replaced');
@@ -618,11 +617,12 @@ export function createScrobblingFeature({
   function start() {
     if (started) return;
     started = true;
+    normalizer.start();
     unsubscribe = events.onEvent(onPlaybackEvent);
     events.start();
     log('info', 'feature_started', {
       completionPercent: completionPercent(),
-      autoAddShowToWatching: autoAddEnabled()
+      scrobblingEnabled: enabled()
     });
   }
 
@@ -631,6 +631,7 @@ export function createScrobblingFeature({
     if (currentSession) finalize(currentSession, currentSession.latestVideoState, 'runtime.stop');
     currentSession = null;
     events.stop();
+    normalizer.stop();
     if (unsubscribe) unsubscribe();
     unsubscribe = null;
     started = false;
