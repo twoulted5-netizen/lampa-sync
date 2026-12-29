@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseOnlineModEpisodeCoordinates } from '../src/features/scrobbling/scrobbling.js';
+import { parseOnlineModEpisodeCoordinates } from '../src/playback/normalizer.js';
 
 test('Online Mod zero-based season index maps to Simkl one-based season', () => {
   assert.deepEqual(parseOnlineModEpisodeCoordinates('S0 / Series 1'), {
