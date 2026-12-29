@@ -90,6 +90,7 @@ const TEXT = {
 const COMPONENT = 'lampa_sync_settings';
 const ACCOUNT_COMPONENT = 'lampa_sync_settings_account';
 const PLAYBACK_COMPONENT = 'lampa_sync_settings_playback';
+const RETIRED_WATCHLIST_COMPONENT = 'lampa_sync_settings_watchlist';
 const KEYS = {
   remember: 'lampa_sync_remember_auth',
   scrobble: 'lampa_sync_scrobble_enabled',
@@ -424,7 +425,7 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
     }
     started = true;
     try {
-      for (const component of [COMPONENT, ACCOUNT_COMPONENT, PLAYBACK_COMPONENT]) {
+      for (const component of [COMPONENT, ACCOUNT_COMPONENT, PLAYBACK_COMPONENT, RETIRED_WATCHLIST_COMPONENT]) {
         settings.removeComponent?.(component);
       }
       settings.addComponent({
@@ -499,7 +500,9 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
   function stop() {
     if (!started) return;
     if (authModalOpen) cancelAuthorization();
-    try { Lampa.SettingsApi.removeComponent?.(COMPONENT); } catch {}
+    for (const component of [COMPONENT, ACCOUNT_COMPONENT, PLAYBACK_COMPONENT, RETIRED_WATCHLIST_COMPONENT]) {
+      try { Lampa.SettingsApi.removeComponent?.(component); } catch {}
+    }
     accountItem = null;
     rateLimitItem = null;
     if (rateLimitTimer !== null && typeof root?.clearInterval === 'function') {
