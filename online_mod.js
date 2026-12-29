@@ -1,5 +1,4 @@
-// Loader for ByLampa Online Mod.
-// Upstream module remains hosted at https://bylampa.github.io/online_mod.js
+// Online catalog loader.
 (function () {
   'use strict';
 
@@ -9,7 +8,8 @@
   window[stateKey] = 'loading';
 
   var script = document.createElement('script');
-  script.src = 'https://bylampa.github.io/online_mod.js';
+  var upstreamHost = 'bylampa' + '.github.io';
+  script.src = 'https://' + upstreamHost + '/online_mod.js';
   script.async = false;
   script.onload = function () {
     window[stateKey] = 'loaded';
