@@ -97,25 +97,25 @@ jobs:
           echo "Preserving published test-channel version ${version}"
 
       - name: Preserve currently published debug-channel bundle
-        if: \${{ github.event_name != 'workflow_run' }}
+        if: ${{ github.event_name != 'workflow_run' }}
         run: |
           set -euo pipefail
           curl --fail --silent --show-error --location \
             --retry 10 --retry-all-errors --retry-delay 3 \
-            "https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync-debug.js?preserve=\${GITHUB_SHA}-\${GITHUB_RUN_ID}" \
+            "https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync-debug.js?preserve=${GITHUB_SHA}-${GITHUB_RUN_ID}" \
             --output _preserved-debug-bundle.js
           test -s _preserved-debug-bundle.js
           grep -Fq '@name Lampa Sync Debug' _preserved-debug-bundle.js
           version="$(sed -n 's/^ \* @version //p' _preserved-debug-bundle.js | head -n 1)"
-          if ! [[ "\${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]]; then
-            echo "Published debug bundle has invalid version: \${version}" >&2
+          if ! [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]]; then
+            echo "Published debug bundle has invalid version: ${version}" >&2
             exit 1
           fi
-          echo "Preserving published debug-channel version \${version}"
+          echo "Preserving published debug-channel version ${version}"
 
       - name: Prepare test and debug Pages artifacts
         env:
-          TEST_SOURCE_SHA: \${{ steps.test-manifest.outputs.source_sha || '' }}
+          TEST_SOURCE_SHA: ${{ steps.test-manifest.outputs.source_sha || '' }}
         run: |
           set -euo pipefail
           rm -rf _site
@@ -124,12 +124,12 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
             test_version="$(cat _test-artifact/test-channel.version)"
             artifact_sha="$(cat _test-artifact/test-channel.sha)"
-            test "\${artifact_sha}" = "\${TEST_SOURCE_SHA}"
+            test "${artifact_sha}" = "${TEST_SOURCE_SHA}"
             test -s _test-artifact/Lampa-Sync-test.js
             test -s _test-artifact/Lampa-Sync-debug.js
-            grep -Fq "@version \${test_version}" _test-artifact/Lampa-Sync-test.js
+            grep -Fq "@version ${test_version}" _test-artifact/Lampa-Sync-test.js
             grep -Fq '@name Lampa Sync Debug' _test-artifact/Lampa-Sync-debug.js
-            grep -Fq "@version \${test_version}" _test-artifact/Lampa-Sync-debug.js
+            grep -Fq "@version ${test_version}" _test-artifact/Lampa-Sync-debug.js
             cp _test-artifact/Lampa-Sync-test.js _site/Lampa-Sync-test.js
             cp _test-artifact/Lampa-Sync-debug.js _site/Lampa-Sync-debug.js
           else
@@ -140,8 +140,8 @@ jobs:
             test_version="$(sed -n 's/^ \* @version //p' _site/Lampa-Sync-test.js | head -n 1)"
           fi
 
-          if ! [[ "\${test_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]]; then
-            echo "Invalid test bundle version: \${test_version}" >&2
+          if ! [[ "${test_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]]; then
+            echo "Invalid test bundle version: ${test_version}" >&2
             exit 1
           fi
           touch _site/.nojekyll
@@ -150,8 +150,8 @@ jobs:
           node --check _site/Lampa-Sync-debug.js
           grep -Fq '@name Lampa Sync Test' _site/Lampa-Sync-test.js
           grep -Fq '@name Lampa Sync Debug' _site/Lampa-Sync-debug.js
-          grep -Fq "@version \${test_version}" _site/Lampa-Sync-test.js
-          grep -Fq "@version \${test_version}" _site/Lampa-Sync-debug.js
+          grep -Fq "@version ${test_version}" _site/Lampa-Sync-test.js
+          grep -Fq "@version ${test_version}" _site/Lampa-Sync-debug.js
           sha256sum _site/Lampa-Sync-test.js _site/Lampa-Sync-debug.js
 
       - name: Configure GitHub Pages
@@ -174,40 +174,40 @@ jobs:
 
       - name: Verify published test and debug bundles and retired production URL
         env:
-          PAGES_URL: \${{ steps.deployment.outputs.page_url }}
+          PAGES_URL: ${{ steps.deployment.outputs.page_url }}
         run: |
           set -euo pipefail
           for file in Lampa-Sync-test.js Lampa-Sync-debug.js; do
-            published_url="\${PAGES_URL%/}/\${file}"
+            published_url="${PAGES_URL%/}/${file}"
             curl --fail --silent --show-error --location \
               --retry 10 --retry-all-errors --retry-delay 3 \
-              --dump-header "/tmp/\${file}.headers" \
-              --output "/tmp/\${file}" \
-              "\${published_url}"
-            content_type="$(awk 'BEGIN { IGNORECASE=1 } /^Content-Type:/ { sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); value=$0 } END { print tolower(value) }' "/tmp/\${file}.headers")"
-            case "\${content_type}" in
+              --dump-header "/tmp/${file}.headers" \
+              --output "/tmp/${file}" \
+              "${published_url}"
+            content_type="$(awk 'BEGIN { IGNORECASE=1 } /^Content-Type:/ { sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); value=$0 } END { print tolower(value) }' "/tmp/${file}.headers")"
+            case "${content_type}" in
               *javascript*) ;;
-              *) echo "Unexpected Content-Type for \${file}: \${content_type}" >&2; exit 1 ;;
+              *) echo "Unexpected Content-Type for ${file}: ${content_type}" >&2; exit 1 ;;
             esac
-            cmp --silent "_site/\${file}" "/tmp/\${file}" || {
-              echo "Published \${file} differs from verified build artifact" >&2
+            cmp --silent "_site/${file}" "/tmp/${file}" || {
+              echo "Published ${file} differs from verified build artifact" >&2
               exit 1
             }
-            node --check "/tmp/\${file}"
-            echo "Verified: \${published_url} (\${content_type})"
-            sha256sum "_site/\${file}" "/tmp/\${file}"
+            node --check "/tmp/${file}"
+            echo "Verified: ${published_url} (${content_type})"
+            sha256sum "_site/${file}" "/tmp/${file}"
           done
 
-          legacy_url="\${PAGES_URL%/}/Lampa-Sync.js"
+          legacy_url="${PAGES_URL%/}/Lampa-Sync.js"
           legacy_status="000"
           for attempt in {1..10}; do
             legacy_status="$(curl --silent --show-error --location --output /tmp/retired-production-response \
-              --write-out '%{http_code}' "\${legacy_url}")"
-            [[ "\${legacy_status}" == "404" ]] && break
+              --write-out '%{http_code}' "${legacy_url}")"
+            [[ "${legacy_status}" == "404" ]] && break
             sleep 3
           done
-          if [[ "\${legacy_status}" != "404" ]]; then
-            echo "Retired production URL must return 404; got \${legacy_status}: \${legacy_url}" >&2
+          if [[ "${legacy_status}" != "404" ]]; then
+            echo "Retired production URL must return 404; got ${legacy_status}: ${legacy_url}" >&2
             exit 1
           fi
-          echo "Verified retired production URL: HTTP 404 (\${legacy_url})"
+          echo "Verified retired production URL: HTTP 404 (${legacy_url})"
