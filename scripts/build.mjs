@@ -15,7 +15,7 @@ if (typeof version !== 'string' || !version.trim()) {
 
 const banner = `/*
  * @name ${pluginName}
- * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
+ * @description Lampa playback scrobbling for Simkl AUTH V2.
  * @version ${version}
  */`;
 
