@@ -177,6 +177,7 @@ function buildSimklItem(session, cardContext, metadata = buildPlaybackMetadata(s
     title, ids, year, fields, season, episode,
     mediaType, isAnime, hasAnimeNativeIds, isSeries
   } = metadata;
+  // Online Mod's playdata.title is a coordinate label, not an episode title.
   const isOnlineMod = String(session?.activity?.fields?.component || '').toLowerCase() === 'online_mod';
 
   if (episode !== null && episode > 0) {
