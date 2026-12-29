@@ -119,6 +119,7 @@ export function createRuntime({
   const scrobbling = createScrobblingFeature({
     Lampa, provider, storage, cardContext, playback, playbackNormalizer, logger: runtimeLogger
   });
+  // The stable scrobbling-only channel starts no watchlist or Later synchronization modules.
   const syncEngine = createSyncEngine({ provider, modules: [scrobbling], logger: runtimeLogger });
 
   let started = false;
