@@ -410,6 +410,7 @@ export function createScrobblingFeature({
       inFlight = null;
       scheduleDrain();
     }
+  }
 
   function enqueue(session, action, progress) {
     if (!session?.simklItem) return;
