@@ -30,7 +30,7 @@ function parseInteger(value) {
 
 export function parseOnlineModEpisodeCoordinates(label) {
   if (typeof label !== 'string') return null;
-  const match = label.trim().match(/^S(\\d+)\\s*\\/\\s*Series\\s+(\\d+)$/i);
+  const match = label.trim().match(/^S(\d+)\s*\/\s*Series\s+(\d+)$/i);
   if (!match) return null;
   const seasonIndex = Number.parseInt(match[1], 10);
   const episode = Number.parseInt(match[2], 10);
