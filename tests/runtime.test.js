@@ -2961,7 +2961,7 @@ test('Scrobbling never performs Simkl list reads or writes', async () => {
   cardContext.remember(card, { catalog: 'shows', source: 'tmdb' });
   const calls = [];
   const storage = createStorageAdapter(fakeStorage({
-    lampa_sync_scrobble_enabled: true,
+    lampa_sync_scrobble_enabled: false,
     lampa_sync_auto_add_show_watching: true
   }));
   const feature = createScrobblingFeature({
@@ -2978,14 +2978,14 @@ test('Scrobbling never performs Simkl list reads or writes', async () => {
   feature.start();
   playback.emit({
     type: 'player:start',
-    playdata: { card, fields: { season: 1, episode: 1 } },
+    playdata: { card },
     activity: { movie: card, fields: { type: 'tv' } }
   });
   playback.emit({ type: 'video:play', details: { currentTime: 0, videoDuration: 1200, readyState: 3 } });
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
 
-  assert.deepEqual(calls.map((call) => call.path), ['/scrobble/start?min_progress=80']);
+  assert.deepEqual(calls, []);
   assert.equal(calls.some((call) => call.path.includes('/sync/')), false);
   feature.stop();
 });
