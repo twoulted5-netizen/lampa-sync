@@ -1,55 +1,92 @@
 import { createLogger } from './logger.js';
-import {
-  createStorageAdapter,
-  migrateLegacyStorage,
-  migrateLegacyWatchlistCacheDonor
-} from './storage.js';
+import { createStorageAdapter } from './storage.js';
 import { createHttpTransport } from '../infrastructure/http-transport.js';
 import { nextSimklQuotaResetAt } from '../infrastructure/simkl-rate-limit.js';
 import { createRequestGovernor } from '../infrastructure/request-governor.js';
 import { createSimklAuthAdapter } from '../providers/simkl/auth.js';
 import { createSimklProviderAdapter } from '../providers/simkl/adapter.js';
 import { createSimklAccountService } from '../providers/simkl/account.js';
-import { createFavoritesAdapter } from '../lampa/favorites-adapter.js';
 import { createPlaybackAdapter } from '../lampa/playback-adapter.js';
-import { createLampaMediaResolver } from '../lampa/media-resolver.js';
+import { createPlaybackNormalizer } from '../playback/normalizer.js';
 import { createCardContextAdapter } from '../lampa/card-context.js';
-import { createStatusService } from '../features/watchlist/status-service.js';
 import { createScrobblingFeature } from '../features/scrobbling/scrobbling.js';
-import { createSimklLibraryRepository } from '../providers/simkl/library-repository.js';
-import { createWatchlistService } from '../features/watchlist/watchlist-service.js';
-import { createWatchlistSyncFeature } from '../features/watchlist/watchlist-sync.js';
-import { createWatchlistUI } from '../ui/watchlist-ui.js';
 import { createSettingsUI } from '../ui/settings-ui.js';
 import { createSyncEngine } from '../sync/sync-engine.js';
 import { LAMPA_SYNC_VERSION } from '../version.js';
 
-export { LAMPA_SYNC_VERSION };
+const DEBUG_LOG_STORAGE_KEY = 'lampa_sync_debug_log_v1';
 
-const CRITICAL_MIGRATIONS = new Set([
-  'simkl-client-id',
-  'remember-auth',
-  'simkl-refresh-token',
-  'watchlist-cache',
-  'watchlater-sync'
-]);
-
-function migrationBlocked(report) {
-  return ['invalid', 'failed'].some((key) =>
-    (report[key] || []).some((id) => CRITICAL_MIGRATIONS.has(id))
-  );
+function sanitizeDebugValue(value, key = '', depth = 0) {
+  if (/(?:access|refresh)?_?token|authorization|client.?id|account.?id|password|cookie|secret/i.test(key)) return '[redacted]';
+  if (/(?:url|uri|src|stream|playlist)/i.test(key)) return '[redacted]';
+  if (typeof value === 'string') return value.replace(/https?:\/\/[^\s"'<>]+/gi, '[redacted-url]').slice(0, 320);
+  if (value === null || typeof value === 'undefined' || typeof value === 'number' || typeof value === 'boolean') return value;
+  if (depth >= 6) return Array.isArray(value)
+    ? { type: 'array', length: value.length }
+    : { type: 'object', keys: Object.keys(value).slice(0, 60) };
+  if (Array.isArray(value)) return value.slice(0, 30).map((item) => sanitizeDebugValue(item, '', depth + 1));
+  if (typeof value !== 'object') return String(value).slice(0, 160);
+  return Object.fromEntries(Object.entries(value).slice(0, 60)
+    .map(([childKey, childValue]) => [childKey, sanitizeDebugValue(childValue, childKey, depth + 1)]));
 }
+
+function createDebugSink(root) {
+  let fs = null;
+  let filePath = '';
+  try {
+    const nodeRequire = typeof root?.require === 'function' ? root.require : (typeof require === 'function' ? require : null);
+    if (nodeRequire) {
+      fs = nodeRequire('fs');
+      const path = nodeRequire('path');
+      const cwd = root?.process?.cwd?.();
+      if (cwd) {
+        filePath = path.join(cwd, 'lampa-sync-debug.jsonl');
+        fs.writeFileSync(filePath, '', 'utf8');
+      } else fs = null;
+    }
+  } catch {
+    fs = null;
+    filePath = '';
+  }
+
+  const buffer = [];
+  try { root?.localStorage?.setItem(DEBUG_LOG_STORAGE_KEY, '[]'); } catch {}
+  const sink = (entry) => {
+    const safeEntry = sanitizeDebugValue(entry);
+    const line = JSON.stringify(safeEntry);
+    if (fs && filePath) {
+      try { fs.appendFileSync(filePath, line + '\n', 'utf8'); } catch {}
+    }
+    try {
+      buffer.push(safeEntry);
+      while (buffer.length > 500 || JSON.stringify(buffer).length > 750000) buffer.shift();
+      root?.localStorage?.setItem(DEBUG_LOG_STORAGE_KEY, JSON.stringify(buffer));
+    } catch {}
+    const method = safeEntry.level === 'error' ? 'error' : safeEntry.level === 'warn' ? 'warn' :
+      safeEntry.level === 'debug' ? 'debug' : 'info';
+    try { root?.console?.[method]?.('[Lampa Sync Debug]', safeEntry); } catch {}
+  };
+  sink.target = filePath || 'localStorage';
+  return sink;
+}
+
+export { LAMPA_SYNC_VERSION };
 
 export function createRuntime({
   Lampa,
   root = typeof window !== 'undefined' ? window : null,
   logger = null,
   requestGovernor = null,
-  fetchImpl = root?.fetch?.bind(root)
+  fetchImpl = root?.fetch?.bind(root),
+  debug = false
 } = {}) {
   if (!Lampa?.Storage) throw new TypeError('Lampa.Storage is required');
 
-  const runtimeLogger = logger || createLogger();
+  const debugSink = debug ? createDebugSink(root) : null;
+  const runtimeLogger = logger || (debug
+    ? createLogger({ debug: true, sink: debugSink })
+    : createLogger());
+  if (debug) runtimeLogger.info('debug_log_ready', { target: debugSink?.target || 'console' });
   const storage = createStorageAdapter(Lampa.Storage, root?.localStorage || null);
   const governor = requestGovernor || createRequestGovernor();
   let rateLimitStatus = null;
@@ -76,25 +113,16 @@ export function createRuntime({
   auth = createSimklAuthAdapter({ storage, http });
   const provider = createSimklProviderAdapter({ http, auth, governor });
   const account = createSimklAccountService({ auth, provider });
-  const favorites = createFavoritesAdapter(Lampa);
   const cardContext = createCardContextAdapter();
   const playback = createPlaybackAdapter({ Lampa });
-  const mediaResolver = createLampaMediaResolver({ Lampa, cardContext, logger: runtimeLogger });
-  const statusService = createStatusService(provider);
-  const library = createSimklLibraryRepository({ provider, storage });
-  const watchlist = createWatchlistService({ provider, library, storage, favorites, cardContext, statusService, logger: runtimeLogger });
-  const watchlistUI = createWatchlistUI({ Lampa, root, watchlist, provider, cardContext, logger: runtimeLogger });
-  const watchlistSync = createWatchlistSyncFeature({
-    library, watchlist, favorites, mediaResolver, playback, storage, logger: runtimeLogger, root
-  });
+  const playbackNormalizer = createPlaybackNormalizer({ Lampa });
   const scrobbling = createScrobblingFeature({
-    Lampa, provider, library, storage, cardContext, playback, logger: runtimeLogger
+    Lampa, provider, storage, cardContext, playback, playbackNormalizer, logger: runtimeLogger
   });
-  const syncEngine = createSyncEngine({ provider, modules: [scrobbling, watchlist, watchlistSync, watchlistUI], logger: runtimeLogger });
+  const syncEngine = createSyncEngine({ provider, modules: [scrobbling], logger: runtimeLogger });
 
   let started = false;
   let startupState = 'not-started';
-  let migrationReport = null;
   let authRestoreState = 'not-attempted';
 
   async function refreshAccountStatus() {
@@ -126,15 +154,7 @@ export function createRuntime({
         accountId: account.getAccountId() || null,
         accountStatus: account.getStatus(),
         rateLimitStatus: provider.isConnected() && rateLimitStatus ? { ...rateLimitStatus } : null,
-        authRestoreState,
-        watchlistSync: watchlistSync.getState(),
-        migration: migrationReport ? {
-          migrated: migrationReport.migrated.length,
-          conflicts: migrationReport.conflicts.length,
-          invalid: migrationReport.invalid.length,
-          failed: migrationReport.failed.length,
-          watchlistCacheDonor: migrationReport.watchlistCacheDonor?.state || 'not-run'
-        } : null
+        authRestoreState
       });
     },
 
@@ -147,7 +167,6 @@ export function createRuntime({
         clientId: auth.getClientId(),
         rememberAuthorization: auth.rememberEnabled(),
         scrobblingEnabled: storage.get('lampa_sync_scrobble_enabled', false) === true,
-        addNewShowsToWatching: storage.get('lampa_sync_auto_add_show_watching', true) !== false,
         completionPercent: Number(storage.get('lampa_sync_scrobble_completion_percent', 80))
       });
     },
@@ -189,14 +208,6 @@ export function createRuntime({
 
     refreshAccountStatus,
 
-    runInitialWatchLaterSync(options = {}) {
-      return watchlistSync.runInitialSync(options);
-    },
-
-    retryWatchlistSync() {
-      return watchlistSync.poll({ forceFull: true });
-    },
-
     disconnect() {
       auth.disconnect();
       rateLimitStatus = null;
@@ -217,9 +228,8 @@ export function createRuntime({
     if (started) return api.getState();
     startupState = 'registering-settings';
 
-    // Settings must remain reachable even when a migration or an optional
-    // playback/Watchlist integration fails during startup. Register them
-    // before migration and feature initialization, not as the last feature.
+    // Register settings before auth restoration and feature initialization
+    // so account controls remain reachable if an integration fails.
     try {
       settingsUI?.start();
     } catch (error) {
@@ -229,29 +239,7 @@ export function createRuntime({
       try { Lampa.Noty?.show?.('Lampa Sync: settings registration failed.'); } catch {}
     }
 
-    startupState = 'migrating';
-    const baseReport = migrateLegacyStorage({ storage, logger: runtimeLogger });
-    let watchlistCacheDonor;
-    try {
-      watchlistCacheDonor = migrateLegacyWatchlistCacheDonor({ storage, logger: runtimeLogger });
-    } catch (error) {
-      watchlistCacheDonor = { state: 'failed' };
-      runtimeLogger.error('watchlist_cache_donor_migration_failed', {
-        message: error?.message || 'unknown'
-      });
-    }
-    migrationReport = { ...baseReport, watchlistCacheDonor };
-
-    if (migrationBlocked(migrationReport)) {
-      startupState = 'migration-blocked';
-      runtimeLogger.error('runtime_migration_blocked', {
-        conflicts: migrationReport.conflicts.filter((id) => CRITICAL_MIGRATIONS.has(id)),
-        invalid: migrationReport.invalid.filter((id) => CRITICAL_MIGRATIONS.has(id)),
-        failed: migrationReport.failed.filter((id) => CRITICAL_MIGRATIONS.has(id))
-      });
-      return api.getState();
-    }
-
+    startupState = 'restoring-auth';
     startupState = 'restoring-auth';
     try {
       const restored = await auth.restore();
@@ -277,14 +265,7 @@ export function createRuntime({
     }
     settingsUI?.updateAccount?.();
 
-    await syncEngine.start({
-      Lampa,
-      storage,
-      favorites,
-      cardContext,
-      statusService,
-      logger: runtimeLogger
-    });
+    await syncEngine.start({ Lampa, storage, cardContext, logger: runtimeLogger });
 
     started = true;
     startupState = 'ready';
@@ -324,15 +305,10 @@ export function createRuntime({
     auth,
     storage,
     governor,
-    favorites,
     cardContext,
-    statusService,
-    library,
-    watchlist,
-    watchlistUI,
     settingsUI,
-    watchlistSync,
     playback,
+    playbackNormalizer,
     scrobbling,
     syncEngine
   });

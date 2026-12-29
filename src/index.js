@@ -1,6 +1,9 @@
 import { createRuntime } from './runtime/create-runtime.js';
 import { setInstalledPluginName } from './lampa/plugin-registration.js';
 
+// Keep verbose playback diagnostics isolated to the dedicated debug artifact.
+const DEBUG_BUILD = typeof __LAMPA_SYNC_DEBUG__ !== 'undefined' && __LAMPA_SYNC_DEBUG__ === true;
+
 (function bootstrapLampaSync(root) {
   if (!root || !root.Lampa) return;
   if (root.__lampaSyncInstance === true || root.__lampaSyncInstance === 'starting') return;
@@ -12,7 +15,7 @@ import { setInstalledPluginName } from './lampa/plugin-registration.js';
     root.__lampaSyncInstance = 'starting';
     try {
       setInstalledPluginName(Lampa);
-      const runtime = createRuntime({ Lampa, root });
+      const runtime = createRuntime({ Lampa, root, debug: DEBUG_BUILD });
       root.__lampaSync = runtime.api;
       runtime.start().then((state) => {
         if (state.state === 'migration-blocked') {
