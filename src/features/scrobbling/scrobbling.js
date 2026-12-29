@@ -1,4 +1,5 @@
 import { createPlaybackAdapter } from '../../lampa/playback-adapter.js';
+import { createPlaybackNormalizer } from '../../playback/normalizer.js';
 
 const SCROBBLE_MIN_INTERVAL_MS = 21_000;
 const START_SETTLE_MS = 3_000;
@@ -26,16 +27,6 @@ function debugSnapshot(value, depth = 0, key = '') {
 function parseInteger(value) {
   const number = Number.parseInt(value, 10);
   return Number.isFinite(number) ? number : null;
-}
-
-export function parseOnlineModEpisodeCoordinates(label) {
-  if (typeof label !== 'string') return null;
-  const match = label.trim().match(/^S(\d+)\s*\/\s*Series\s+(\d+)$/i);
-  if (!match) return null;
-  const seasonIndex = Number.parseInt(match[1], 10);
-  const episode = Number.parseInt(match[2], 10);
-  if (!Number.isSafeInteger(seasonIndex) || !Number.isSafeInteger(episode) || episode < 1) return null;
-  return { season: seasonIndex + 1, episode };
 }
 
 function cardIds(card) {
@@ -74,7 +65,7 @@ function cardYear(card) {
   return match ? Number.parseInt(match[1], 10) : undefined;
 }
 
-function buildPlaybackMetadata(session, cardContext) {
+function buildPlaybackMetadata(session, cardContext, playbackNormalizer) {
   const activity = isObject(session?.activity) ? session.activity : {};
   const playdata = isObject(session?.playdata) ? session.playdata : {};
   const candidates = [
@@ -113,25 +104,9 @@ function buildPlaybackMetadata(session, cardContext) {
     isObject(playdata.timeline) ? playdata.timeline : {},
     isObject(playdata.fields) ? playdata.fields : {}
   );
-  const episodeField = fields.episode;
-  const nestedEpisode = isObject(episodeField) ? episodeField : null;
-  let season = parseInteger(fields.season);
-  let episode = parseInteger(nestedEpisode ? nestedEpisode.number : episodeField);
-  if (season === null && nestedEpisode) season = parseInteger(nestedEpisode.season);
-  if (season === null) season = parseInteger(card.season);
-  if (episode === null) episode = parseInteger(card.episode);
-
-  // Online Mod labels encode the regular-season index as zero-based S<n>.
-  // Only this explicitly identified provider format is translated; specials
-  // and unrelated labels remain unresolved rather than being guessed.
-  if ((season === null || episode === null) &&
-      String(activity.fields?.component || '').toLowerCase() === 'online_mod') {
-    const coordinates = parseOnlineModEpisodeCoordinates(playdata.title);
-    if (coordinates) {
-      if (season === null) season = coordinates.season;
-      if (episode === null) episode = coordinates.episode;
-    }
-  }
+  const normalizedPlayback = playbackNormalizer.resolve(session, { card, fields });
+  const season = normalizedPlayback.season;
+  const episode = normalizedPlayback.episode;
 
   const mediaType = String(
     card.media_type || fields.media_type || card.type || fields.type ||
@@ -162,6 +137,10 @@ function buildPlaybackMetadata(session, cardContext) {
     fields,
     season,
     episode,
+    episodeTitle: normalizedPlayback.episodeTitle,
+    coordinateState: normalizedPlayback.state,
+    coordinateReason: normalizedPlayback.reason,
+    coordinateProvenance: normalizedPlayback.provenance,
     mediaType,
     isAnime,
     hasAnimeNativeIds,
@@ -170,15 +149,13 @@ function buildPlaybackMetadata(session, cardContext) {
   };
 }
 
-function buildSimklItem(session, cardContext, metadata = buildPlaybackMetadata(session, cardContext)) {
-  if (!metadata) return null;
+function buildSimklItem(session, cardContext, metadata = buildPlaybackMetadata(session, cardContext, normalizer)) {
+  if (!metadata || metadata.coordinateState === 'conflict') return null;
 
   const {
-    title, ids, year, fields, season, episode,
+    title, ids, year, season, episode,
     mediaType, isAnime, hasAnimeNativeIds, isSeries
   } = metadata;
-  // Online Mod's playdata.title is a coordinate label, not an episode title.
-  const isOnlineMod = String(session?.activity?.fields?.component || '').toLowerCase() === 'online_mod';
 
   if (episode !== null && episode > 0) {
     const series = metadata.show || { title, ids };
@@ -188,13 +165,13 @@ function buildSimklItem(session, cardContext, metadata = buildPlaybackMetadata(s
     // TMDB/TVDB episodes (including Anime) use show coordinates.
     if (isAnime && season === null && hasAnimeNativeIds) {
       const result = { anime: series, episode: { number: episode } };
-      if (!isOnlineMod && fields.title && fields.title !== title) result.episode.title = fields.title;
+      if (metadata.episodeTitle) result.episode.title = metadata.episodeTitle;
       return result;
     }
 
     if (season !== null && season >= 0) {
       const result = { show: series, episode: { season, number: episode } };
-      if (!isOnlineMod && fields.title && fields.title !== title) result.episode.title = fields.title;
+      if (metadata.episodeTitle) result.episode.title = metadata.episodeTitle;
       return result;
     }
     return null;
@@ -248,6 +225,7 @@ export function createScrobblingFeature({
   playback = null,
   logger = null,
   onScrobbleStop = null,
+  playbackNormalizer = null,
   now = () => Date.now(),
   setTimer = setTimeout,
   clearTimer = clearTimeout
@@ -257,6 +235,7 @@ export function createScrobblingFeature({
   if (!cardContext || typeof cardContext.resolve !== 'function') throw new TypeError('Card context adapter is required');
 
   const events = playback || createPlaybackAdapter({ Lampa });
+  const normalizer = playbackNormalizer || createPlaybackNormalizer({ Lampa });
   let currentSession = null;
   let pending = [];
   let inFlight = null;
@@ -548,7 +527,7 @@ export function createScrobblingFeature({
 
   function maybeAddShowToWatching(session) {
     if (!session || !autoAddEnabled() || session.showWatchingCheckStarted) return;
-    const metadata = buildPlaybackMetadata(session, cardContext);
+    const metadata = buildPlaybackMetadata(session, cardContext, normalizer);
     const show = metadata?.show;
     if (!show || !hasExternalIds(show.ids)) return;
 
@@ -611,7 +590,7 @@ export function createScrobblingFeature({
     if (eventName === 'play') {
       if (session.scrobbleActive) return;
       if (!session.simklItem) {
-        const metadata = buildPlaybackMetadata(session, cardContext);
+        const metadata = buildPlaybackMetadata(session, cardContext, normalizer);
         const context = readSessionCardContext(session);
         log('debug', 'metadata_resolved', {
           sessionId: session.id,
@@ -642,7 +621,7 @@ export function createScrobblingFeature({
             catalog: context.catalog || 'unknown',
             reason: context.state === 'ambiguous'
               ? 'ambiguous_lampa_catalog_context'
-              : 'insufficient_media_metadata_or_episode_coordinates'
+              : metadata?.coordinateReason || 'insufficient_media_metadata_or_episode_coordinates'
           });
         }
         return;
@@ -730,6 +709,7 @@ export function createScrobblingFeature({
   function start() {
     if (started) return;
     started = true;
+    normalizer.start();
     unsubscribe = events.onEvent(onPlaybackEvent);
     events.start();
     log('info', 'feature_started', {
@@ -744,6 +724,7 @@ export function createScrobblingFeature({
     if (currentSession) finalize(currentSession, currentSession.latestVideoState, 'runtime.stop');
     currentSession = null;
     events.stop();
+    normalizer.stop();
     if (unsubscribe) unsubscribe();
     unsubscribe = null;
     started = false;
