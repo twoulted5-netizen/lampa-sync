@@ -589,8 +589,9 @@ export function createScrobblingFeature({
 
     if (eventName === 'play') {
       if (session.scrobbleActive) return;
+      let metadata = null;
       if (!session.simklItem) {
-        const metadata = buildPlaybackMetadata(session, cardContext, normalizer);
+        metadata = buildPlaybackMetadata(session, cardContext, normalizer);
         const context = readSessionCardContext(session);
         log('debug', 'metadata_resolved', {
           sessionId: session.id,
