@@ -711,6 +711,11 @@ test('Runtime starts and exposes only a narrow public API', async () => {
   assert.equal('migration' in state, false);
   assert.equal('auth' in runtime.api, false);
   assert.equal('storage' in runtime.api, false);
+  assert.deepEqual(runtime.syncEngine.listModules(), ['scrobbling']);
+  assert.equal('watchlistSync' in runtime, false);
+  assert.equal('retryWatchlistSync' in runtime.api, false);
+  assert.equal('runInitialWatchLaterSync' in runtime.api, false);
+  assert.equal('watchlistSync' in state, false);
   await runtime.stop();
 });
 
