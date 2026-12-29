@@ -4175,3 +4175,63 @@ test('a movie without a Simkl entry opens the available status menu instead of a
 
   ui.stop();
 });
+
+test('Online Mod playback label drives the Simkl episode coordinates without becoming its title', async () => {
+  const { createScrobblingFeature } = await import('../src/features/scrobbling/scrobbling.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const playback = createFakePlayback();
+  const clock = createFakeClock();
+  const storage = createStorageAdapter(fakeStorage({
+    lampa_sync_scrobble_enabled: true,
+    lampa_sync_auto_add_show_watching: false
+  }));
+  const cardContext = createCardContextAdapter();
+  const card = {
+    id: 30983,
+    source: 'tmdb',
+    media_type: 'tv',
+    title: 'Detective Conan',
+    first_air_date: '1996-01-08',
+    ids: { tmdb: 30983 }
+  };
+  cardContext.remember(card, { catalog: 'anime', source: 'tmdb' });
+  const calls = [];
+  const feature = createScrobblingFeature({
+    provider: {
+      isConnected: () => true,
+      request: async (method, path, body, options) => {
+        options?.onDispatch?.();
+        calls.push({ method, path, body });
+        return { action: 'scrobble_started' };
+      }
+    },
+    storage,
+    playback,
+    cardContext,
+    now: clock.now,
+    setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer
+  });
+  feature.start();
+
+  playback.emit({
+    type: 'player:start',
+    playdata: { title: 'S0 / Series 1' },
+    activity: {
+      movie: card,
+      fields: { component: 'online_mod', type: 'Scripted' }
+    }
+  });
+  playback.emit({
+    type: 'video:play',
+    details: { currentTime: 0, videoDuration: 1200, readyState: 3 }
+  });
+  await clock.advance(3000);
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].path, '/scrobble/start?min_progress=80');
+  assert.deepEqual(calls[0].body.show.ids, { tmdb: 30983 });
+  assert.deepEqual(calls[0].body.episode, { season: 1, number: 1 });
+  feature.stop();
+});
