@@ -144,7 +144,7 @@ Build and publication are independent:
 - Each workflow uses the exact commit SHA that triggered its build. There is no historical artifact search, SemVer-based artifact selection, shared Pages coordinator, or cross-channel artifact dependency.
 - Separate concurrency groups serialize production Pages deployments and test repository pushes. A failure in either channel cannot publish or block the other channel.
 
-One-time test publication setup: create and initialize a separate repository with a default branch; enable GitHub Pages from that branch's root; set source-repository Actions variables `TEST_PAGES_REPOSITORY` (`owner/repo`) and `TEST_PAGES_URL` (the exact HTTPS URL displayed by Pages); add secret `TEST_PAGES_DEPLOY_TOKEN` with Contents read/write access to that publication repository. The workflow deliberately does not create repositories or configure GitHub settings/secrets.
+The test publication repository `twoulted5-netizen/lampa-sync-test` has been created and initialized with a `main` branch, landing page, README and `.nojekyll`. Remaining one-time setup: enable GitHub Pages from `main`'s root; set source-repository Actions variable `TEST_PAGES_REPOSITORY=twoulted5-netizen/lampa-sync-test`; set `TEST_PAGES_URL` to the exact HTTPS URL displayed by Settings → Pages; add secret `TEST_PAGES_DEPLOY_TOKEN` with Contents read/write access to the publication repository. The workflow does not configure GitHub settings or secrets.
 
 Publication success does not replace real-device validation. Settings registration, AUTH V2 restoration and playback/scrobbling still require confirmation in the user's regular Lampa client before claiming the product is fully stable.
 
