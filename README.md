@@ -2,7 +2,7 @@
 
 An experimental Lampa plugin integrating Simkl AUTH V2, playback scrobbling and synchronization between Simkl and Lampa.
 
-**Release channels:** production uses stable `X.Y.Z` versions; test and debug use `X.Y.Z-alpha.N` versions. Each channel is built independently, and one Pages deployment assembles the highest successful SemVer version from each build workflow.
+**Release channels:** production uses stable `X.Y.Z` versions and its own GitHub Pages deployment. Test and Debug use `X.Y.Z-alpha.N` versions and publish to a separate Pages repository. The channels have independent builds and publication.
 
 ## Scope
 
@@ -25,15 +25,21 @@ There is no client-side multi-provider mode. Trakt and server-side broker functi
 
 https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync.js
 
-**Test (alpha):**
+**Test and Debug (alpha):**
 
-https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync-test.js
+Their install URLs are taken from the separate test publication repository's Settings → Pages URL (`TEST_PAGES_URL` in the source repository Actions variables), followed by `/Lampa-Sync-test.js` or `/Lampa-Sync-debug.js`. These URLs are not active until that repository is created and Pages is enabled.
 
-**Debug (alpha with diagnostics):**
+Production is built and deployed only from `main`. Test and Debug are built and published only from the dedicated `test` branch. Feature branches do not publish; feature work enters `test` through a PR, and promotion from `test` to `main` is a separate PR. PR CI checks both target branches but never deploys. Each channel builds and publishes independently from the exact triggering commit; no historical artifact selection or shared Pages deployment is involved.
 
-https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync-debug.js
+### One-time test publication setup
 
-Production is built only from `main`. Test and Debug are built from pushes to `refactor/settings-provider-boundaries` and `feature/*` branches. Pull requests run source checks only and never publish. Separate build workflows create immutable artifacts; the Pages deployment selects the highest successful SemVer version for each channel, verifies provenance, metadata and syntax, then assembles all three URLs.
+1. Create a separate GitHub repository for test bundles and initialize its default branch (for example, with a README).
+2. In that repository, open **Settings → Pages** and enable deployment from the default branch's root directory.
+3. In the source repository (`twoulted5-netizen/lampa-sync`), add Actions variable `TEST_PAGES_REPOSITORY` with the publication repository's `owner/repo` name.
+4. Add Actions variable `TEST_PAGES_URL` with the exact HTTPS URL shown in the publication repository's **Settings → Pages**.
+5. Add Actions secret `TEST_PAGES_DEPLOY_TOKEN` containing a token with Contents read/write access to the publication repository.
+
+The test workflow updates only `Lampa-Sync-test.js`, `Lampa-Sync-debug.js` and `.nojekyll` in that repository. It does not create the repository or configure its Pages settings.
 
 Only one Lampa Sync copy should be enabled at a time. Existing settings and account data remain in Lampa Storage; switching code versions does not require a storage migration.
 
@@ -60,4 +66,6 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) and [docs/legacy-identifier-map.md](./d
 
 ## Versioning and releases
 
-`package.json` is the single source of truth for the plugin version. Production builds require stable SemVer `X.Y.Z`; Test and Debug builds require prereleases such as `0.1.6-alpha.19`. Production and test builds run independently. A single Pages deployment workflow publishes the highest successful SemVer version from each channel together; a queued deployment therefore cannot discard an update to the other channel.
+`package.json` is the single source of truth for the plugin version. Production builds from `main` require stable SemVer `X.Y.Z`; Test and Debug builds from `test` require prereleases `X.Y.Z-alpha.N`. Each workflow builds and publishes only its own channel. A failed or queued deployment in one channel cannot replace or block the other channel. For promotion to production, the PR from `test` to `main` must set the next stable version.
+
+[executed on device: dc-agent (ff6ac423-51c1-499b-a894-ed3975a784c4)]

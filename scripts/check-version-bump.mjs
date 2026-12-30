@@ -13,7 +13,8 @@ const changedFiles = execFileSync('git', ['diff', '--name-only', baseRef + '...H
   .split(/\r?\n/)
   .filter(Boolean);
 
-const releasePaths = /^(src\/|scripts\/|dist\/|package\.json$|package-lock\.json$|\.github\/workflows\/deploy-pages\.yml$)/;
+// CI-only version validation does not change the installable plugin bundle.
+const releasePaths = /^(src\/|scripts\/(?!check-version-bump\.mjs$)|dist\/|package\.json$|package-lock\.json$)/;
 const requiresVersionBump = changedFiles.some((file) => releasePaths.test(file));
 
 if (!requiresVersionBump) {
@@ -22,10 +23,16 @@ if (!requiresVersionBump) {
 }
 
 if (compareSemver(currentVersion, baseVersion) <= 0) {
+  const isProductionPromotion = baseRef === 'main' || baseRef.endsWith('/main');
+  const nextVersionInstruction = isProductionPromotion
+    ? 'Set the next stable X.Y.Z version for the production promotion.'
+    : 'Run npm run release:alpha once in this PR, then commit package.json and package-lock.json.';
   throw new Error([
     'Plugin changes require a version greater than ' + baseVersion + ' (PR currently has ' + currentVersion + ').',
-    'Run npm run release:alpha once in this PR, then commit package.json and package-lock.json.'
+    nextVersionInstruction
   ].join('\n'));
 }
 
 console.log('Verified release version bump: ' + baseVersion + ' -> ' + currentVersion);
+
+[executed on device: dc-agent (ff6ac423-51c1-499b-a894-ed3975a784c4)]

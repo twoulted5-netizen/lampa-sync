@@ -2,7 +2,7 @@
 
 Экспериментальный плагин Lampa: интеграция с Simkl AUTH V2, scrobbling воспроизведения и синхронизация Simkl с Lampa.
 
-**Каналы релизов:** production использует стабильные версии `X.Y.Z`; test и debug — версии `X.Y.Z-alpha.N`. Каждый канал собирается независимо, а единый Pages-деплой публикует наибольшую успешную SemVer-версию каждого канала.
+**Каналы релизов:** production использует стабильные версии `X.Y.Z` и собственный GitHub Pages deployment. Test и Debug используют `X.Y.Z-alpha.N` и публикуются в отдельный Pages-репозиторий. Сборка и публикация каналов независимы.
 
 ## Состав
 
@@ -25,15 +25,21 @@
 
 https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync.js
 
-**Test (alpha):**
+**Test и Debug (alpha):**
 
-https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync-test.js
+Адреса берутся из Settings → Pages отдельного test-репозитория (`TEST_PAGES_URL` в Actions variables исходного репозитория), с путями `/Lampa-Sync-test.js` и `/Lampa-Sync-debug.js`. Эти URL неактивны до создания репозитория и включения Pages.
 
-**Debug (alpha с диагностикой):**
+Production собирается и публикуется только из `main`. Test и Debug собираются и публикуются только из отдельной ветки `test`. Feature-ветки ничего не публикуют: изменения попадают в `test` через PR, а продвижение из `test` в `main` выполняется отдельным PR. PR CI проверяет обе целевые ветки, но никогда не запускает публикацию. Каждый канал собирается и публикуется независимо из точного commit, который запустил сборку; исторического выбора артефактов и общего Pages deployment больше нет.
 
-https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync-debug.js
+### Одноразовая настройка test-публикации
 
-Production собирается только из `main`. Test и Debug собираются после push в `refactor/settings-provider-boundaries` и ветки `feature/*`. Pull request запускает только проверки исходников и ничего не публикует. Независимые workflow создают неизменяемые артефакты; единый Pages-деплой выбирает наибольшую успешную SemVer-версию каждого канала, проверяет provenance, метаданные и синтаксис, затем публикует все три URL.
+1. Создать отдельный GitHub-репозиторий для тестовых bundle и инициализировать его default branch (например, README-файлом).
+2. В репозитории открыть **Settings → Pages** и включить публикацию из корня default branch.
+3. В исходном репозитории (`twoulted5-netizen/lampa-sync`) добавить Actions variable `TEST_PAGES_REPOSITORY` со значением `owner/repo`.
+4. Добавить Actions variable `TEST_PAGES_URL` с точным HTTPS URL из **Settings → Pages** тестового репозитория.
+5. Добавить Actions secret `TEST_PAGES_DEPLOY_TOKEN` с правами Contents read/write только для тестового репозитория.
+
+Workflow обновляет в нём только `Lampa-Sync-test.js`, `Lampa-Sync-debug.js` и `.nojekyll`. Создание репозитория и настройку Pages workflow не выполняет.
 
 Одновременно должна быть включена только одна копия Lampa Sync. Существующие настройки и данные аккаунта остаются в Lampa Storage; переключение версии кода не требует миграции хранилища.
 
@@ -60,4 +66,6 @@ Production собирается только из `main`. Test и Debug соби
 
 ## Версионирование и релизы
 
-`package.json` — единственный источник версии плагина. Production требует стабильную SemVer `X.Y.Z`; Test и Debug используют prerelease, например `0.1.6-alpha.19`. Production и test собираются независимо. Единый Pages workflow публикует наибольшую успешную SemVer-версию каждого канала вместе, поэтому ожидающий деплой не может потерять обновление другого канала.
+`package.json` — единственный источник версии плагина. Production из `main` требует стабильную SemVer `X.Y.Z`; Test и Debug из `test` используют prerelease `X.Y.Z-alpha.N`. Каждый workflow собирает и публикует только свой канал. Сбой или очередь публикации одного канала не может заменить или заблокировать другой. Для продвижения в production PR из `test` в `main` должен установить следующую стабильную версию.
+
+[executed on device: dc-agent (ff6ac423-51c1-499b-a894-ed3975a784c4)]
