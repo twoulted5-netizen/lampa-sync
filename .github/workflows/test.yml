@@ -1,8 +1,13 @@
 name: Lampa Sync source checks
 
 on:
+  push:
+    branches:
+      - 'feature/**'
+      - 'codex/**'
   pull_request:
     branches:
+      - test
       - main
   workflow_dispatch:
 
@@ -16,7 +21,6 @@ concurrency:
 jobs:
   # Keep this job ID for the repository required status check.
   test-and-build:
-    if: ${{ github.event_name != 'workflow_dispatch' || github.ref_name == 'main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -29,11 +33,10 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Check Node, npm and deployment selector syntax
+      - name: Check Node and npm
         run: |
           node --version
           npm --version
-          python3 -m py_compile .github/scripts/select-pages-artifacts.py
 
       - name: Install locked dependencies
         run: npm ci
@@ -43,17 +46,23 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
-          changed_files="$(git diff --name-only "origin/$BASE_REF...HEAD")"
-          if printf '%s\\n' "$changed_files" | grep -Eq '^(src/|scripts/|dist/|package\\.json$|package-lock\\.json$)'; then
-            node scripts/check-version-bump.mjs "origin/$BASE_REF"
+          set -euo pipefail
+          changed_files="$(git diff --name-only "origin/${BASE_REF}...HEAD")"
+          if printf '%s\n' "${changed_files}" | grep -Eq '^(src/|scripts/|dist/|package\.json$|package-lock\.json$)'; then
+            node scripts/check-version-bump.mjs "origin/${BASE_REF}"
           else
             echo "Only workflow/documentation files changed; plugin version bump is not required."
           fi
 
-      - name: Run source tests and import-boundary checks
-        run: |
-          npm test
-          node scripts/check-import-boundaries.mjs
+      - name: Run source checks
+        run: npm run check
 
       - name: Check patch whitespace
-        run: git diff --check
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            git diff --check "origin/${BASE_REF}...HEAD"
+          else
+            git diff --check
+          fi

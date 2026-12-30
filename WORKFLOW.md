@@ -96,6 +96,10 @@ PR должен ссылаться на задачу через `Refs #<number>`
 - Не очищать auth, cache, links, checkpoints или пользовательские списки как способ исправления. Миграции должны быть проверяемыми и сохранять старое значение до подтверждённой записи нового.
 - Все пользовательские строки локализовать минимум на RU и EN с выбором языка из настроек Lampa.
 - GitHub Pages — канал поставки. Production и persistent test URL — разные каналы; тестовый URL предназначен для приёмки, а не для одновременной установки с production.
+- Production собирается и публикуется только workflow для `main`: он сам выполняет проверки, загружает Pages artifact и деплоит только `Lampa-Sync.js` в Pages этого репозитория.
+- Test собирается и публикуется только после push в ветку `test` или ручного запуска workflow на `test`. Он публикует только `Lampa-Sync-test.js`, `Lampa-Sync-debug.js` и при необходимости `.nojekyll` во внешний репозиторий из переменной `TEST_PAGES_REPOSITORY`, используя secret `TEST_PAGES_DEPLOY_TOKEN`.
+- Feature branches создаются для работы и направляют PR в `test`; promotion из `test` в `main` выполняется отдельным PR. PR CI проверяет PR, направленные в `test` и `main`, но никогда не публикует.
+- Test-репозиторий `twoulted5-netizen/lampa-sync-test` уже создан и инициализирован с веткой `main`, landing page, README и `.nojekyll`. GitHub Pages нужно включить вручную из корня `main`; затем настроить `TEST_PAGES_REPOSITORY`, `TEST_PAGES_URL` и `TEST_PAGES_DEPLOY_TOKEN` в исходном репозитории. Workflow не настраивает GitHub Pages, secrets или variables и не угадывает URL.
 - Не заявлять о реальной проверке в Lampa, если она не выполнялась или пользователь её не подтвердил.
 
 ## Не входит в backlog автоматически

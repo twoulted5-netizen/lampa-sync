@@ -129,22 +129,22 @@ History extraction stays in tools/history-extractor.dev.js; it is a development 
 
 ## Published channels
 
-Target repository: twoulted5-netizen/lampa-sync.
+Source repository: `twoulted5-netizen/lampa-sync`.
 
 - Production (stable `X.Y.Z`): https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync.js
-- Test (alpha `X.Y.Z-alpha.N`): https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync-test.js
-- Debug (alpha `X.Y.Z-alpha.N`): https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync-debug.js
+- Test and Debug (alpha `X.Y.Z-alpha.N`): published to a separate repository selected by the source repository variable `TEST_PAGES_REPOSITORY`. Its exact install URLs are the `TEST_PAGES_URL` value from that repository's Settings → Pages, with `/Lampa-Sync-test.js` and `/Lampa-Sync-debug.js` appended. Do not infer or hardcode the URL before Pages is enabled.
 
 The old `bylampa-simkl` URL and old plugin install URLs remain retired. No redirect, alias or compatibility bundle is planned. Production, Test and Debug are build variants of the same plugin; enable only one copy in Lampa at a time.
 
-Build and publication are separate:
+Build and publication are independent:
 
-- The production build workflow runs only for relevant changes on `main`, enforces stable `X.Y.Z`, and builds only `Lampa-Sync.js`.
-- The test build workflow runs only for relevant changes on `refactor/settings-provider-boundaries` or `feature/*`, enforces `X.Y.Z-alpha.N`, and builds only Test and Debug.
-- Pull-request checks run source tests and import-boundary validation; the PR event does not publish.
-- Each build uploads an immutable artifact with its source ref, commit SHA and version. The Pages coordinator does not compile plugin bundles. It selects the highest successful SemVer artifact for each channel, validates provenance and bundle metadata, assembles the three files into one complete Pages site, and verifies published MIME types and bytes.
-- Only the coordinator deploys Pages. Its job-level `github-pages` concurrency group serializes site replacement. Every run reselects artifacts for both channels, so replacing a pending deployment cannot silently drop an update from the other channel.
-- Artifacts are retained for 90 days. The coordinator refuses to publish below the current safety floors: production `0.1.2` and test/debug `0.1.6-alpha.19`.
+- Production workflow runs only from `main`, enforces stable `X.Y.Z`, builds only `Lampa-Sync.js`, and deploys that file to this repository's GitHub Pages site in the same workflow.
+- Test workflow runs only from the dedicated `test` branch, enforces `X.Y.Z-alpha.N`, builds Test and Debug, and pushes only those two bundles plus `.nojekyll` to the separately configured publication repository. It does not write to the source repository's Pages site.
+- Feature branches are not deployment sources. Feature work enters `test` through PRs; promotion from `test` to `main` is another PR. Source-check CI validates PRs targeting `test` and `main` and never deploys.
+- Each workflow uses the exact commit SHA that triggered its build. There is no historical artifact search, SemVer-based artifact selection, shared Pages coordinator, or cross-channel artifact dependency.
+- Separate concurrency groups serialize production Pages deployments and test repository pushes. A failure in either channel cannot publish or block the other channel.
+
+The test publication repository `twoulted5-netizen/lampa-sync-test` has been created and initialized with a `main` branch, landing page, README and `.nojekyll`. Remaining one-time setup: enable GitHub Pages from `main`'s root; set source-repository Actions variable `TEST_PAGES_REPOSITORY=twoulted5-netizen/lampa-sync-test`; set `TEST_PAGES_URL` to the exact HTTPS URL displayed by Settings → Pages; add secret `TEST_PAGES_DEPLOY_TOKEN` with Contents read/write access to the publication repository. The workflow does not configure GitHub settings or secrets.
 
 Publication success does not replace real-device validation. Settings registration, AUTH V2 restoration and playback/scrobbling still require confirmation in the user's regular Lampa client before claiming the product is fully stable.
 
