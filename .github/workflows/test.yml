@@ -14,7 +14,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test-and-check:
+  # Keep this job ID for the repository required status check.
+  test-and-build:
     if: ${{ github.event_name != 'workflow_dispatch' || github.ref_name == 'main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
