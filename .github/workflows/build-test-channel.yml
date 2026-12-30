@@ -11,13 +11,6 @@ on:
       - "package.json"
       - "package-lock.json"
       - "dist/**"
-  pull_request:
-    branches:
-      - main
-    types:
-      - opened
-      - synchronize
-      - reopened
   workflow_dispatch:
 
 env:
@@ -29,7 +22,7 @@ permissions:
 
 jobs:
   build-test-channel:
-    if: ${{ (github.event_name != 'workflow_dispatch' || github.ref_name == 'refactor/settings-provider-boundaries') && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'feature/')) }}
+    if: ${{ github.event_name != 'workflow_dispatch' || github.ref_name == 'refactor/settings-provider-boundaries' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -61,7 +54,8 @@ jobs:
       - name: Install dependencies and verify
         run: |
           npm ci
-          npm run check
+          npm test
+          node scripts/check-import-boundaries.mjs
 
       - name: Build test-channel bundle
         env:
