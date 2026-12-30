@@ -24,6 +24,8 @@ const TEXT = {
     apiQuota: 'Simkl API quota',
     scrobble: 'Playback scrobbling',
     scrobbleDesc: 'Send playback start, pause and stop to Simkl.',
+    autoWatching: 'Add new shows to Watching',
+    autoWatchingDesc: 'When playback starts, add a show to Watching only if it is absent from both Simkl Shows and Anime. Existing statuses are left unchanged.',
     threshold: 'Completion threshold',
     thresholdDesc: 'Simkl start/stop min_progress threshold.',
     connecting: 'Requesting a device code…',
@@ -66,6 +68,8 @@ const TEXT = {
     apiQuota: 'Квота Simkl API',
     scrobble: 'Отправлять просмотр в Simkl',
     scrobbleDesc: 'Передавать начало, паузу и завершение воспроизведения.',
+    autoWatching: 'Добавлять новые сериалы в Watching',
+    autoWatchingDesc: 'При первом воспроизведении добавлять сериал в Watching, только если его нет ни в Shows, ни в Anime Simkl. Существующие статусы не изменяются.',
     threshold: 'Порог завершения',
     thresholdDesc: 'Порог min_progress для start/stop запросов Simkl.',
     connecting: 'Запрашиваю код авторизации…',
@@ -94,6 +98,7 @@ const RETIRED_WATCHLIST_COMPONENT = 'lampa_sync_settings_watchlist';
 const KEYS = {
   remember: 'lampa_sync_remember_auth',
   scrobble: 'lampa_sync_scrobble_enabled',
+  autoWatching: 'lampa_sync_auto_add_show_watching',
   threshold: 'lampa_sync_scrobble_completion_percent'
 };
 
@@ -482,6 +487,9 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
         }
         storage.set(KEYS.scrobble, enabled);
       }, { default: false, component: PLAYBACK_COMPONENT });
+      addParam(KEYS.autoWatching, 'trigger', t('autoWatching'), t('autoWatchingDesc'), (value) => {
+        storage.set(KEYS.autoWatching, value === true || value === 'true');
+      }, { default: true, component: PLAYBACK_COMPONENT });
       addParam(KEYS.threshold, 'select', t('threshold'), t('thresholdDesc'), null, {
         values: { 50: '50%', 60: '60%', 70: '70%', 80: '80%', 85: '85%', 90: '90%', 95: '95%', 100: '100%' },
         default: 80,

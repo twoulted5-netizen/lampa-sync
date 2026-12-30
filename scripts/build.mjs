@@ -15,7 +15,7 @@ if (typeof version !== 'string' || !version.trim()) {
 
 const banner = `/*
  * @name ${pluginName}
- * @description Lampa playback scrobbling for Simkl AUTH V2.
+ * @description Lampa playback scrobbling and optional new-show Watching for Simkl AUTH V2.
  * @version ${version}
  */`;
 
