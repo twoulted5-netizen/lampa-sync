@@ -27,16 +27,16 @@ https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync.js
 
 **Test и Debug (alpha):**
 
-Адреса берутся из Settings → Pages отдельного test-репозитория (`TEST_PAGES_URL` в Actions variables исходного репозитория), с путями `/Lampa-Sync-test.js` и `/Lampa-Sync-debug.js`. Эти URL неактивны до создания репозитория и включения Pages.
+Адреса берутся из Settings → Pages отдельного репозитория `twoulted5-netizen/lampa-sync-test` (`TEST_PAGES_URL` в Actions variables исходного репозитория), с путями `/Lampa-Sync-test.js` и `/Lampa-Sync-debug.js`. Репозиторий уже инициализирован; URL заработают после включения Pages и настройки variables/secret в исходном репозитории.
 
 Production собирается и публикуется только из `main`. Test и Debug собираются и публикуются только из отдельной ветки `test`. Feature-ветки ничего не публикуют: изменения попадают в `test` через PR, а продвижение из `test` в `main` выполняется отдельным PR. PR CI проверяет обе целевые ветки, но никогда не запускает публикацию. Каждый канал собирается и публикуется независимо из точного commit, который запустил сборку; исторического выбора артефактов и общего Pages deployment больше нет.
 
 ### Одноразовая настройка test-публикации
 
-1. Создать отдельный GitHub-репозиторий для тестовых bundle и инициализировать его default branch (например, README-файлом).
-2. В репозитории открыть **Settings → Pages** и включить публикацию из корня default branch.
-3. В исходном репозитории (`twoulted5-netizen/lampa-sync`) добавить Actions variable `TEST_PAGES_REPOSITORY` со значением `owner/repo`.
-4. Добавить Actions variable `TEST_PAGES_URL` с точным HTTPS URL из **Settings → Pages** тестового репозитория.
+1. Использовать уже созданный и инициализированный репозиторий `twoulted5-netizen/lampa-sync-test`.
+2. В нём открыть **Settings → Pages** и включить публикацию из корня ветки `main`.
+3. В исходном репозитории (`twoulted5-netizen/lampa-sync`) установить Actions variable `TEST_PAGES_REPOSITORY=twoulted5-netizen/lampa-sync-test`.
+4. Установить Actions variable `TEST_PAGES_URL` с точным HTTPS URL из **Settings → Pages** тестового репозитория.
 5. Добавить Actions secret `TEST_PAGES_DEPLOY_TOKEN` с правами Contents read/write только для тестового репозитория.
 
 Workflow обновляет в нём только `Lampa-Sync-test.js`, `Lampa-Sync-debug.js` и `.nojekyll`. Создание репозитория и настройку Pages workflow не выполняет.
