@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   deploy-test-channel:
-    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && (github.event.workflow_run.head_branch == 'refactor/settings-provider-boundaries' || startsWith(github.event.workflow_run.head_branch, 'feature/')) }}
+    if: ${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && (github.event.workflow_run.head_branch == 'refactor/settings-provider-boundaries' || startsWith(github.event.workflow_run.head_branch, 'feature/')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
