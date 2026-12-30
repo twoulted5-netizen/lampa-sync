@@ -87,10 +87,9 @@ jobs:
           grep -Fq '@name Lampa Sync Test' dist/Lampa-Sync-test.js
           grep -Fq '@name Lampa Sync Debug' dist/Lampa-Sync-debug.js
 
-      # The source repository uses SHA-256 Git objects; the separate Pages repository
-      # is a normal GitHub repository and is initialized with Git's default SHA-1 format.
-      - name: Restore default Git object format for external repository
-        run: git config --global --unset init.defaultObjectFormat || true
+      # Both repositories use SHA-256 Git objects in this setup.
+      - name: Configure SHA-256 Git object format for external Pages repository
+        run: git config --global init.defaultObjectFormat sha256
 
       - name: Check out external test Pages repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
