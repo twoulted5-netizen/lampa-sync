@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   build-test-channel:
-    if: ${{ github.ref_name == 'refactor/settings-provider-boundaries' || startsWith(github.ref_name, 'feature/') }}
+    if: ${{ github.event_name != 'workflow_dispatch' || github.ref_name == 'refactor/settings-provider-boundaries' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
