@@ -27,16 +27,16 @@ https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync.js
 
 **Test and Debug (alpha):**
 
-Their install URLs are taken from the separate test publication repository's Settings → Pages URL (`TEST_PAGES_URL` in the source repository Actions variables), followed by `/Lampa-Sync-test.js` or `/Lampa-Sync-debug.js`. These URLs are not active until that repository is created and Pages is enabled.
+Their install URLs use the separate publication repository `twoulted5-netizen/lampa-sync-test` and the exact Settings → Pages URL (`TEST_PAGES_URL` in the source repository Actions variables), followed by `/Lampa-Sync-test.js` or `/Lampa-Sync-debug.js`. The repository is initialized; these URLs become active after Pages and the source-repository variables/secret are configured.
 
 Production is built and deployed only from `main`. Test and Debug are built and published only from the dedicated `test` branch. Feature branches do not publish; feature work enters `test` through a PR, and promotion from `test` to `main` is a separate PR. PR CI checks both target branches but never deploys. Each channel builds and publishes independently from the exact triggering commit; no historical artifact selection or shared Pages deployment is involved.
 
 ### One-time test publication setup
 
-1. Create a separate GitHub repository for test bundles and initialize its default branch (for example, with a README).
-2. In that repository, open **Settings → Pages** and enable deployment from the default branch's root directory.
-3. In the source repository (`twoulted5-netizen/lampa-sync`), add Actions variable `TEST_PAGES_REPOSITORY` with the publication repository's `owner/repo` name.
-4. Add Actions variable `TEST_PAGES_URL` with the exact HTTPS URL shown in the publication repository's **Settings → Pages**.
+1. Use the already initialized publication repository `twoulted5-netizen/lampa-sync-test`.
+2. In that repository, open **Settings → Pages** and enable deployment from the `main` branch's root directory.
+3. In the source repository (`twoulted5-netizen/lampa-sync`), set Actions variable `TEST_PAGES_REPOSITORY=twoulted5-netizen/lampa-sync-test`.
+4. Set Actions variable `TEST_PAGES_URL` to the exact HTTPS URL shown in the publication repository's **Settings → Pages**.
 5. Add Actions secret `TEST_PAGES_DEPLOY_TOKEN` containing a token with Contents read/write access to the publication repository.
 
 The test workflow updates only `Lampa-Sync-test.js`, `Lampa-Sync-debug.js` and `.nojekyll` in that repository. It does not create the repository or configure its Pages settings.
