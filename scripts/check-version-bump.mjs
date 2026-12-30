@@ -9,6 +9,10 @@ const packageJson = JSON.parse(fs.readFileSync(new URL('../package.json', import
 const currentVersion = packageJson.version;
 const basePackage = JSON.parse(execFileSync('git', ['show', baseRef + ':package.json'], { encoding: 'utf8' }));
 const baseVersion = basePackage.version;
+const isProductionPromotion = baseRef === 'main' || baseRef.endsWith('/main');
+if (isProductionPromotion && !/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(currentVersion)) {
+  throw new Error('A pull request into main must set a stable production version (X.Y.Z); got ' + currentVersion + '.');
+}
 const changedFiles = execFileSync('git', ['diff', '--name-only', baseRef + '...HEAD'], { encoding: 'utf8' })
   .split(/\r?\n/)
   .filter(Boolean);
@@ -23,7 +27,6 @@ if (!requiresVersionBump) {
 }
 
 if (compareSemver(currentVersion, baseVersion) <= 0) {
-  const isProductionPromotion = baseRef === 'main' || baseRef.endsWith('/main');
   const nextVersionInstruction = isProductionPromotion
     ? 'Set the next stable X.Y.Z version for the production promotion.'
     : 'Run npm run release:alpha once in this PR, then commit package.json and package-lock.json.';
