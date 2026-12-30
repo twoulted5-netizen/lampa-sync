@@ -29,6 +29,20 @@ function parseInteger(value) {
   return Number.isFinite(number) ? number : null;
 }
 
+function hasExternalIds(ids) {
+  return isObject(ids) && Object.values(ids).some((value) =>
+    value !== null && typeof value !== 'undefined' && value !== ''
+  );
+}
+
+function showIdsMatch(left, right) {
+  if (!isObject(left) || !isObject(right)) return false;
+  const keys = ['simkl', 'imdb', 'tmdb', 'tvdb', 'mal', 'anidb', 'anilist', 'kitsu'];
+  return keys.some((key) => left[key] !== null && typeof left[key] !== 'undefined' && left[key] !== '' &&
+    right[key] !== null && typeof right[key] !== 'undefined' && right[key] !== '' &&
+    String(left[key]).toLowerCase() === String(right[key]).toLowerCase());
+}
+
 function cardIds(card) {
   const result = {};
   if (!isObject(card)) return result;
@@ -205,6 +219,7 @@ function progressFromState(state) {
 export function createScrobblingFeature({
   Lampa,
   provider,
+  library = null,
   storage,
   cardContext,
   playback = null,
@@ -240,6 +255,11 @@ export function createScrobblingFeature({
   function completionPercent() {
     const value = parseInteger(setting('lampa_sync_scrobble_completion_percent', 80));
     return value !== null && value >= 50 && value <= 100 ? value : 80;
+  }
+
+  function autoAddEnabled() {
+    const value = setting('lampa_sync_auto_add_show_watching', true);
+    return value !== false && value !== 'false';
   }
 
   function log(level, event, details = {}) {
@@ -447,6 +467,67 @@ export function createScrobblingFeature({
     scheduleDrain();
   }
 
+  async function ensureShowWatching(session, show) {
+    if (!show || !hasExternalIds(show.ids) || !library ||
+        typeof library.getCollections !== 'function') return false;
+
+    try {
+      const collections = await library.getCollections(['shows', 'anime']);
+      if (!isObject(collections) || !Array.isArray(collections.shows) ||
+          !Array.isArray(collections.anime)) {
+        throw new Error('Simkl returned an invalid shows/anime library response');
+      }
+      const items = [...collections.shows, ...collections.anime];
+
+      const exists = items.some((entry) => {
+        const media = entry?.show || entry?.anime;
+        return isObject(media) && showIdsMatch(show.ids, media.ids || entry.ids);
+      });
+      if (exists) {
+        log('info', 'auto_add_show_already_in_library', { sessionId: session.id });
+        return false;
+      }
+
+      const result = await provider.request('POST', '/sync/add-to-list', {
+        shows: [{ ids: show.ids, to: 'watching' }]
+      }, { deduplicate: false });
+      library.invalidate?.();
+      log('info', 'auto_add_show_added', {
+        sessionId: session.id,
+        added: Boolean(result?.added?.shows)
+      });
+      return true;
+    } catch (error) {
+      log('warn', 'auto_add_show_failed', {
+        sessionId: session.id,
+        status: Number(error?.status) || 0,
+        code: String(error?.apiCode || error?.code || ''),
+        message: String(error?.message || 'unknown').slice(0, 180)
+      });
+      return false;
+    }
+  }
+
+  function maybeAddShowToWatching(session) {
+    if (!session || !autoAddEnabled() || session.showWatchingCheckStarted ||
+        !library || typeof library.getCollections !== 'function') return;
+
+    try {
+      const metadata = buildPlaybackMetadata(session, cardContext, normalizer);
+      const show = metadata?.show;
+      if (!show || !hasExternalIds(show.ids)) return;
+
+      session.showIdentity = show;
+      session.showWatchingCheckStarted = true;
+      void ensureShowWatching(session, show);
+    } catch (error) {
+      log('warn', 'auto_add_show_metadata_failed', {
+        sessionId: session.id,
+        message: String(error?.message || error).slice(0, 180)
+      });
+    }
+  }
+
   function finalize(session, state, reason) {
     if (!session || session.scrobbleFinalized) return;
     session.scrobbleFinalized = true;
@@ -481,7 +562,9 @@ export function createScrobblingFeature({
 
     if (eventName === 'play') {
       session.playbackStarted = true;
-
+      // Auto-Watching is a separate preference and must work even when
+      // playback-progress scrobbling is disabled.
+      maybeAddShowToWatching(session);
     }
 
     const scrobblingEnabled = enabled();
@@ -622,6 +705,7 @@ export function createScrobblingFeature({
     events.start();
     log('info', 'feature_started', {
       completionPercent: completionPercent(),
+      autoAddShowToWatching: autoAddEnabled(),
       scrobblingEnabled: enabled()
     });
   }

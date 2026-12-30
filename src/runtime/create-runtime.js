@@ -6,6 +6,7 @@ import { createRequestGovernor } from '../infrastructure/request-governor.js';
 import { createSimklAuthAdapter } from '../providers/simkl/auth.js';
 import { createSimklProviderAdapter } from '../providers/simkl/adapter.js';
 import { createSimklAccountService } from '../providers/simkl/account.js';
+import { createSimklLibraryRepository } from '../providers/simkl/library-repository.js';
 import { createPlaybackAdapter } from '../lampa/playback-adapter.js';
 import { createPlaybackNormalizer } from '../playback/normalizer.js';
 import { createCardContextAdapter } from '../lampa/card-context.js';
@@ -113,11 +114,12 @@ export function createRuntime({
   auth = createSimklAuthAdapter({ storage, http });
   const provider = createSimklProviderAdapter({ http, auth, governor });
   const account = createSimklAccountService({ auth, provider });
+  const library = createSimklLibraryRepository({ provider, storage });
   const cardContext = createCardContextAdapter();
   const playback = createPlaybackAdapter({ Lampa });
   const playbackNormalizer = createPlaybackNormalizer({ Lampa });
   const scrobbling = createScrobblingFeature({
-    Lampa, provider, storage, cardContext, playback, playbackNormalizer, logger: runtimeLogger
+    Lampa, provider, library, storage, cardContext, playback, playbackNormalizer, logger: runtimeLogger
   });
   const syncEngine = createSyncEngine({ provider, modules: [scrobbling], logger: runtimeLogger });
 

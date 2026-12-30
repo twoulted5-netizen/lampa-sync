@@ -2949,7 +2949,7 @@ test('Player start payload drives episode scrobbling even when Player.playdata i
   feature.stop();
 });
 
-test('Scrobbling never performs Simkl list reads or writes', async () => {
+test('Scrobbling with auto-Watching disabled performs no Simkl list reads or writes', async () => {
   const { createScrobblingFeature } = await import('../src/features/scrobbling/scrobbling.js');
   const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
   const playback = createFakePlayback();
@@ -2962,7 +2962,7 @@ test('Scrobbling never performs Simkl list reads or writes', async () => {
   const calls = [];
   const storage = createStorageAdapter(fakeStorage({
     lampa_sync_scrobble_enabled: false,
-    lampa_sync_auto_add_show_watching: true
+    lampa_sync_auto_add_show_watching: false
   }));
   const feature = createScrobblingFeature({
     provider: {
@@ -2989,14 +2989,14 @@ test('Scrobbling never performs Simkl list reads or writes', async () => {
   assert.equal(calls.some((call) => call.path.includes('/sync/')), false);
   feature.stop();
 });
-test('Scrobbling does not read or mutate list membership for Anime series', async () => {
+test('Scrobbling with auto-Watching disabled does not read or mutate Anime membership', async () => {
   const { createScrobblingFeature } = await import('../src/features/scrobbling/scrobbling.js');
   const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
   const playback = createFakePlayback();
   const clock = createFakeClock();
   const storage = createStorageAdapter(fakeStorage({
     lampa_sync_scrobble_enabled: true,
-    lampa_sync_auto_add_show_watching: true
+    lampa_sync_auto_add_show_watching: false
   }));
   const cardContext = createCardContextAdapter();
   const card = {
@@ -3279,13 +3279,14 @@ test('Settings component registration uses the current runtime version and compo
   assert.ok(params.some((entry) => entry.param.name === 'lampa_sync_api_quota'));
 });
 
-test('Settings expose only account and playback subpages in the scrobbling-only build', async () => {
+test('Settings expose the auto-Watching option on the Playback subpage', async () => {
   const { createSettingsUI } = await import('../src/ui/settings-ui.js');
   const components = [];
   const removedComponents = [];
   const params = [];
   const templates = [];
   const navigations = [];
+  const storage = fakeStorage({});
   const Lampa = {
     Storage: { get: (key, fallback) => key === 'language' ? 'en' : fallback },
     Template: { add: (...args) => templates.push(args) },
@@ -3297,9 +3298,9 @@ test('Settings expose only account and playback subpages in the scrobbling-only 
     }
   };
   const ui = createSettingsUI({
-    Lampa, root: {}, storage: fakeStorage({}),
+    Lampa, root: {}, storage,
     getRuntime: () => ({
-      version: '0.1.2',
+      version: '0.1.3',
       getSettings: () => ({ clientId: '' }),
       getState: () => ({ connected: false, accountStatus: null })
     })
@@ -3322,9 +3323,15 @@ test('Settings expose only account and playback subpages in the scrobbling-only 
     'lampa_sync_disconnect'
   ]);
   assert.deepEqual(byComponent('lampa_sync_settings_playback').map((entry) => entry.param.name), [
-    'lampa_sync_scrobble_enabled', 'lampa_sync_scrobble_completion_percent'
+    'lampa_sync_scrobble_enabled', 'lampa_sync_auto_add_show_watching', 'lampa_sync_scrobble_completion_percent'
   ]);
-  assert.equal(params.some((entry) => /watchlist|watchlater|auto_add_show/.test(entry.param.name)), false);
+  const autoWatching = byComponent('lampa_sync_settings_playback')
+    .find((entry) => entry.param.name === 'lampa_sync_auto_add_show_watching');
+  assert.equal(autoWatching.param.default, true);
+  assert.equal(autoWatching.field.name, 'Add new shows to Watching');
+  assert.match(autoWatching.field.description, /both Simkl Shows and Anime/);
+  autoWatching.onChange(false);
+  assert.equal(storage.get('lampa_sync_auto_add_show_watching', true), false);
   assert.equal(byComponent('lampa_sync_settings_account').find((entry) => entry.param.name === 'lampa_sync_remember_auth').param.default, false);
   assert.equal(byComponent('lampa_sync_settings_playback').find((entry) => entry.param.name === 'lampa_sync_scrobble_enabled').param.default, false);
   assert.equal(byComponent('lampa_sync_settings_playback').find((entry) => entry.param.name === 'lampa_sync_scrobble_completion_percent').param.default, 80);
@@ -3335,6 +3342,34 @@ test('Settings expose only account and playback subpages in the scrobbling-only 
   navigations[0].options.onBack();
   assert.equal(navigations[1].component, 'lampa_sync_settings');
 });
+test('Auto-Watching setting is localized in Russian', async () => {
+  const { createSettingsUI } = await import('../src/ui/settings-ui.js');
+  const params = [];
+  const Lampa = {
+    Storage: { get: (key, fallback) => key === 'language' ? 'ru' : fallback },
+    SettingsApi: {
+      removeComponent() {},
+      addComponent() {},
+      addParam(value) { params.push(value); }
+    }
+  };
+  const ui = createSettingsUI({
+    Lampa,
+    root: {},
+    storage: fakeStorage({}),
+    getRuntime: () => ({
+      version: '0.1.3',
+      getSettings: () => ({ clientId: '' }),
+      getState: () => ({ connected: false, accountStatus: null })
+    })
+  });
+  ui.start();
+
+  const autoWatching = params.find((entry) => entry.param.name === 'lampa_sync_auto_add_show_watching');
+  assert.equal(autoWatching.field.name, 'Добавлять новые сериалы в Watching');
+  assert.match(autoWatching.field.description, /ни в Shows, ни в Anime Simkl/);
+});
+
 test('Remember Authorization displays the refresh-token security warning in both locales', async () => {
   const { createSettingsUI } = await import('../src/ui/settings-ui.js');
 
