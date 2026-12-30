@@ -127,17 +127,26 @@ The check runs the test suite, builds dist/Lampa-Sync.js, checks JavaScript synt
 
 History extraction stays in tools/history-extractor.dev.js; it is a development diagnostic and is not part of the public installable bundle.
 
-## Published bundle
+## Published channels
 
 Target repository: twoulted5-netizen/lampa-sync.
 
-Current installation URL:
+- Production (stable `X.Y.Z`): https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync.js
+- Test (alpha `X.Y.Z-alpha.N`): https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync-test.js
+- Debug (alpha `X.Y.Z-alpha.N`): https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync-debug.js
 
-https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync.js
+The old `bylampa-simkl` URL and old plugin install URLs remain retired. No redirect, alias or compatibility bundle is planned. Production, Test and Debug are build variants of the same plugin; enable only one copy in Lampa at a time.
 
-The existing bylampa-simkl Pages URL and all old plugin install URLs are intentionally retired. No redirect, alias or compatibility bundle is planned. The single current installation is switched once to the new URL after the alpha is verified.
+Build and publication are separate:
 
-The Pages workflow publishes only the built Lampa-Sync.js file and verifies its MIME type and bytes. The current installation uses this single published bundle; stability is not claimed until real-device validation is complete.
+- The production build workflow runs only for relevant changes on `main`, enforces stable `X.Y.Z`, and builds only `Lampa-Sync.js`.
+- The test build workflow runs only for relevant changes on `refactor/settings-provider-boundaries` or `feature/*`, enforces `X.Y.Z-alpha.N`, and builds only Test and Debug.
+- Pull-request checks run source tests and import-boundary validation; the PR event does not publish.
+- Each build uploads an immutable artifact with its source ref, commit SHA and version. The Pages coordinator does not compile plugin bundles. It selects the highest successful SemVer artifact for each channel, validates provenance and bundle metadata, assembles the three files into one complete Pages site, and verifies published MIME types and bytes.
+- Only the coordinator deploys Pages. Its job-level `github-pages` concurrency group serializes site replacement. Every run reselects artifacts for both channels, so replacing a pending deployment cannot silently drop an update from the other channel.
+- Artifacts are retained for 90 days. The coordinator refuses to publish below the current safety floors: production `0.1.2` and test/debug `0.1.6-alpha.19`.
+
+Publication success does not replace real-device validation. Settings registration, AUTH V2 restoration and playback/scrobbling still require confirmation in the user's regular Lampa client before claiming the product is fully stable.
 
 ## Current limitations
 

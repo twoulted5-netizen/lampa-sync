@@ -1,0 +1,72 @@
+name: Build Lampa Sync production
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "scripts/**"
+      - "dist/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/build-production.yml"
+      - ".github/workflows/deploy-pages.yml"
+      - ".github/scripts/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-production:
+    if: ${{ github.event_name != 'workflow_dispatch' || github.ref_name == 'main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256
+      - name: Check out exact production source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify checked out production source
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: test "$(git rev-parse HEAD)" = "${SOURCE_SHA}"
+      - name: Show build toolchain
+        run: |
+          node --version
+          npm --version
+      - name: Install dependencies and verify production build
+        run: |
+          npm ci
+          npm run check
+      - name: Enforce stable production version and prepare artifact
+        env:
+          SOURCE_REF: ${{ github.ref_name }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          if ! [[ "${version}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Production version must be stable (X.Y.Z), got ${version}" >&2
+            exit 1
+          fi
+          test -s dist/Lampa-Sync.js
+          node --check dist/Lampa-Sync.js
+          grep -Fq '@name Lampa Sync' dist/Lampa-Sync.js
+          grep -Fq "@version ${version}" dist/Lampa-Sync.js
+          rm -rf _artifact
+          mkdir -p _artifact
+          cp dist/Lampa-Sync.js _artifact/Lampa-Sync.js
+          printf '%s\n' "${SOURCE_REF}" > _artifact/production-channel.ref
+          printf '%s\n' "${SOURCE_SHA}" > _artifact/production-channel.sha
+          printf '%s\n' "${version}" > _artifact/production-channel.version
+      - name: Upload verified production bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: lampa-sync-production
+          path: _artifact
+          retention-days: 90

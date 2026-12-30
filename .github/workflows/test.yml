@@ -1,10 +1,7 @@
-name: Lampa Sync checks
+name: Lampa Sync source checks
 
 on:
   pull_request:
-    branches:
-      - main
-  push:
     branches:
       - main
   workflow_dispatch:
@@ -13,11 +10,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: lampa-sync-checks-${{ github.ref }}
+  group: lampa-sync-source-checks-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  test-and-build:
+  test-and-check:
+    if: ${{ github.event_name != 'workflow_dispatch' || github.ref_name == 'main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -30,10 +28,11 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Check Node and npm
+      - name: Check Node, npm and deployment selector syntax
         run: |
           node --version
           npm --version
+          python3 -m py_compile .github/scripts/select-pages-artifacts.py
 
       - name: Install locked dependencies
         run: npm ci
@@ -50,8 +49,10 @@ jobs:
             echo "Only workflow/documentation files changed; plugin version bump is not required."
           fi
 
-      - name: Run tests and build verification
-        run: npm run check
+      - name: Run source tests and import-boundary checks
+        run: |
+          npm test
+          node scripts/check-import-boundaries.mjs
 
       - name: Check patch whitespace
         run: git diff --check

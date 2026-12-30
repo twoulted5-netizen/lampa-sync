@@ -8,100 +8,71 @@ on:
     paths:
       - "src/**"
       - "scripts/**"
+      - "dist/**"
+      # Workflow-only edits are validated with workflow_dispatch on an allowed test branch.
       - "package.json"
       - "package-lock.json"
-      - "dist/**"
   workflow_dispatch:
-
-env:
-  SOURCE_REF: ${{ github.head_ref || github.ref_name }}
-  SOURCE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
 
 permissions:
   contents: read
 
 jobs:
   build-test-channel:
-    if: ${{ github.event_name != 'workflow_dispatch' || github.ref_name == 'refactor/settings-provider-boundaries' }}
+    if: ${{ github.ref_name == 'refactor/settings-provider-boundaries' || startsWith(github.ref_name, 'feature/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256
-
-      - name: Show test source reference
-        run: |
-          echo "Event: $GITHUB_EVENT_NAME"
-          echo "Source ref: $SOURCE_REF"
-          echo "Source SHA: $SOURCE_SHA"
-
-      - name: Check out test source
+      - name: Check out exact test source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ env.SOURCE_REF }}
+          ref: ${{ github.sha }}
           persist-credentials: false
-
+      - name: Verify checked out test source
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: test "$(git rev-parse HEAD)" = "${SOURCE_SHA}"
       - name: Show build toolchain
         run: |
           node --version
           npm --version
-
-      - name: Verify checked out source
-        run: |
-          actual_sha="$(git rev-parse HEAD)"
-          test "${actual_sha}" = "${SOURCE_SHA}"
-
-      - name: Install dependencies and verify
+      - name: Install dependencies and run test checks
         run: |
           npm ci
           npm test
           node scripts/check-import-boundaries.mjs
-
-      - name: Build test-channel bundle
+      - name: Build test and debug bundles
         env:
-          LAMPA_SYNC_PLUGIN_NAME: Lampa Sync Test
-          LAMPA_SYNC_OUTPUT: dist/Lampa-Sync-test.js
-          SOURCE_SHA: ${{ env.SOURCE_SHA }}
+          SOURCE_REF: ${{ github.ref_name }}
+          SOURCE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          npm run build
           version="$(node -p "require('./package.json').version")"
-          if ! [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]]; then
+          if ! [[ "${version}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-alpha\.(0|[1-9][0-9]*)$ ]]; then
             echo "Test channel must use <release>-alpha.<number>; got ${version}" >&2
             exit 1
           fi
+          LAMPA_SYNC_PLUGIN_NAME='Lampa Sync Test' LAMPA_SYNC_OUTPUT=dist/Lampa-Sync-test.js npm run build
           test -s dist/Lampa-Sync-test.js
           node --check dist/Lampa-Sync-test.js
           grep -Fq '@name Lampa Sync Test' dist/Lampa-Sync-test.js
           grep -Fq "@version ${version}" dist/Lampa-Sync-test.js
-          printf '%s\n' "${SOURCE_REF}" > dist/test-channel.ref
-          printf '%s\n' "${SOURCE_SHA}" > dist/test-channel.sha
-          printf '%s\n' "${version}" > dist/test-channel.version
-          sha256sum dist/Lampa-Sync-test.js
-
-      - name: Build debug-channel bundle
-        env:
-          LAMPA_SYNC_PLUGIN_NAME: Lampa Sync Debug
-          LAMPA_SYNC_OUTPUT: dist/Lampa-Sync-debug.js
-          LAMPA_SYNC_DEBUG: "1"
-        run: |
-          set -euo pipefail
-          npm run build
-          version="$(node -p "require('./package.json').version")"
+          LAMPA_SYNC_PLUGIN_NAME='Lampa Sync Debug' LAMPA_SYNC_OUTPUT=dist/Lampa-Sync-debug.js LAMPA_SYNC_DEBUG=1 npm run build
           test -s dist/Lampa-Sync-debug.js
           node --check dist/Lampa-Sync-debug.js
           grep -Fq '@name Lampa Sync Debug' dist/Lampa-Sync-debug.js
           grep -Fq "@version ${version}" dist/Lampa-Sync-debug.js
-          sha256sum dist/Lampa-Sync-debug.js
-
+          rm -rf _artifact
+          mkdir -p _artifact
+          cp dist/Lampa-Sync-test.js dist/Lampa-Sync-debug.js _artifact/
+          printf '%s\n' "${SOURCE_REF}" > _artifact/test-channel.ref
+          printf '%s\n' "${SOURCE_SHA}" > _artifact/test-channel.sha
+          printf '%s\n' "${version}" > _artifact/test-channel.version
       - name: Upload verified test and debug bundles
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: lampa-sync-test
-          path: |
-            dist/Lampa-Sync-test.js
-            dist/Lampa-Sync-debug.js
-            dist/test-channel.ref
-            dist/test-channel.sha
-            dist/test-channel.version
-          retention-days: 1
+          path: _artifact
+          retention-days: 90
