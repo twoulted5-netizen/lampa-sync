@@ -99,7 +99,7 @@ PR должен ссылаться на задачу через `Refs #<number>`
 - Production собирается и публикуется только workflow для `main`: он сам выполняет проверки, загружает Pages artifact и деплоит только `Lampa-Sync.js` в Pages этого репозитория.
 - Test собирается и публикуется только после push в ветку `test` или ручного запуска workflow на `test`. Он публикует только `Lampa-Sync-test.js`, `Lampa-Sync-debug.js` и при необходимости `.nojekyll` во внешний репозиторий из переменной `TEST_PAGES_REPOSITORY`, используя secret `TEST_PAGES_DEPLOY_TOKEN`.
 - Feature branches создаются для работы и направляют PR в `test`; promotion из `test` в `main` выполняется отдельным PR. PR CI проверяет PR, направленные в `test` и `main`, но никогда не публикует.
-- Внешний test-репозиторий должен быть создан и инициализирован с default branch, а GitHub Pages должен быть включён вручную. Его URL берётся из Settings → Pages этого репозитория; workflow не создаёт репозиторий, не настраивает secret/variable и не угадывает URL.
+- Test-репозиторий `twoulted5-netizen/lampa-sync-test` уже создан и инициализирован с веткой `main`, landing page, README и `.nojekyll`. GitHub Pages нужно включить вручную из корня `main`; затем настроить `TEST_PAGES_REPOSITORY`, `TEST_PAGES_URL` и `TEST_PAGES_DEPLOY_TOKEN` в исходном репозитории. Workflow не настраивает GitHub Pages, secrets или variables и не угадывает URL.
 - Не заявлять о реальной проверке в Lampa, если она не выполнялась или пользователь её не подтвердил.
 
 ## Не входит в backlog автоматически
