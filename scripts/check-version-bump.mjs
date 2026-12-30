@@ -34,5 +34,3 @@ if (compareSemver(currentVersion, baseVersion) <= 0) {
 }
 
 console.log('Verified release version bump: ' + baseVersion + ' -> ' + currentVersion);
-
-[executed on device: dc-agent (ff6ac423-51c1-499b-a894-ed3975a784c4)]

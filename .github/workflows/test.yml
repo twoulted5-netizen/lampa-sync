@@ -66,7 +66,3 @@ jobs:
           else
             git diff --check
           fi
-
-[executed on device: dc-agent (ff6ac423-51c1-499b-a894-ed3975a784c4)]
-
-[executed on device: dc-agent (ff6ac423-51c1-499b-a894-ed3975a784c4)]

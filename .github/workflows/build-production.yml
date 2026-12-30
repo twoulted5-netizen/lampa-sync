@@ -103,10 +103,8 @@ jobs:
           published_url="${PAGE_URL%/}/Lampa-Sync.js?sha=${SOURCE_SHA}"
           curl --retry 12 --retry-all-errors --retry-delay 5 --retry-max-time 120 -H 'Cache-Control: no-cache' -fsS "${published_url}" -o /tmp/Lampa-Sync.published.js
           cmp -s dist/Lampa-Sync.js /tmp/Lampa-Sync.published.js
-          content_type="$(curl -fsSI "${published_url}" | awk 'BEGIN { IGNORECASE=1 } /^content-type:/ { sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print; exit }')"
+          content_type="$(curl -fsSI -H 'Cache-Control: no-cache' "${published_url}" | awk 'tolower($1) == "content-type:" { print tolower($2); exit }' | tr -d '\r')"
           case "${content_type}" in
             application/javascript*|text/javascript*) ;;
             *) echo "Unexpected JavaScript content type: ${content_type}" >&2; exit 1 ;;
           esac
-
-[executed on device: dc-agent (ff6ac423-51c1-499b-a894-ed3975a784c4)]

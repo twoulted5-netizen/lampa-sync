@@ -67,5 +67,3 @@ Workflow обновляет в нём только `Lampa-Sync-test.js`, `Lampa-
 ## Версионирование и релизы
 
 `package.json` — единственный источник версии плагина. Production из `main` требует стабильную SemVer `X.Y.Z`; Test и Debug из `test` используют prerelease `X.Y.Z-alpha.N`. Каждый workflow собирает и публикует только свой канал. Сбой или очередь публикации одного канала не может заменить или заблокировать другой. Для продвижения в production PR из `test` в `main` должен установить следующую стабильную версию.
-
-[executed on device: dc-agent (ff6ac423-51c1-499b-a894-ed3975a784c4)]

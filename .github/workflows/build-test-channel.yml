@@ -139,5 +139,3 @@ jobs:
             curl --retry 12 --retry-all-errors --retry-delay 5 --retry-max-time 120 -H 'Cache-Control: no-cache' -fsS "${published_url}" -o "/tmp/${file}.published"
             cmp -s "dist/${file}" "/tmp/${file}.published"
           done
-
-[executed on device: dc-agent (ff6ac423-51c1-499b-a894-ed3975a784c4)]

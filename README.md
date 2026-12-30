@@ -67,5 +67,3 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) and [docs/legacy-identifier-map.md](./d
 ## Versioning and releases
 
 `package.json` is the single source of truth for the plugin version. Production builds from `main` require stable SemVer `X.Y.Z`; Test and Debug builds from `test` require prereleases `X.Y.Z-alpha.N`. Each workflow builds and publishes only its own channel. A failed or queued deployment in one channel cannot replace or block the other channel. For promotion to production, the PR from `test` to `main` must set the next stable version.
-
-[executed on device: dc-agent (ff6ac423-51c1-499b-a894-ed3975a784c4)]
