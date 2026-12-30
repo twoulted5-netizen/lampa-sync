@@ -1,6 +1,10 @@
 name: Lampa Sync source checks
 
 on:
+  push:
+    branches:
+      - 'feature/**'
+      - 'codex/**'
   pull_request:
     branches:
       - test
@@ -17,7 +21,6 @@ concurrency:
 jobs:
   # Keep this job ID for the repository required status check.
   test-and-build:
-    if: ${{ github.event_name != 'workflow_dispatch' || github.ref_name == 'test' || github.ref_name == 'main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -63,5 +66,7 @@ jobs:
           else
             git diff --check
           fi
+
+[executed on device: dc-agent (ff6ac423-51c1-499b-a894-ed3975a784c4)]
 
 [executed on device: dc-agent (ff6ac423-51c1-499b-a894-ed3975a784c4)]
