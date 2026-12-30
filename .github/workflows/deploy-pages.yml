@@ -1,4 +1,4 @@
-name: Build and deploy Lampa Sync channels
+name: Build and deploy Lampa Sync production
 
 on:
   push:
@@ -10,16 +10,10 @@ on:
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/deploy-pages.yml"
-      - ".github/workflows/build-test-channel.yml"
+      - ".github/workflows/deploy-test-channel.yml"
   workflow_dispatch:
-  workflow_run:
-    workflows:
-      - Build Lampa Sync test channel
-    types:
-      - completed
 
 permissions:
-  actions: read
   contents: read
   pages: write
   id-token: write
@@ -29,8 +23,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
-    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && (github.event.workflow_run.head_branch == 'refactor/settings-provider-boundaries' || startsWith(github.event.workflow_run.head_branch, 'feature/'))) }}
+  build-and-deploy-production:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
@@ -44,7 +37,6 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: main
-          path: production
           persist-credentials: false
 
       - name: Show build toolchain
@@ -54,7 +46,6 @@ jobs:
 
       - name: Enforce stable production version
         id: production-version
-        working-directory: production
         run: |
           set -euo pipefail
           production_version="$(node -p "require('./package.json').version")"
@@ -65,7 +56,6 @@ jobs:
           echo "version=${production_version}" >> "$GITHUB_OUTPUT"
 
       - name: Install production dependencies and verify
-        working-directory: production
         env:
           PRODUCTION_VERSION: ${{ steps.production-version.outputs.version }}
         run: |
@@ -73,48 +63,7 @@ jobs:
           npm run check
           grep -Fq "@version ${PRODUCTION_VERSION}" dist/Lampa-Sync.js
 
-      - name: Download verified test-channel artifact
-        if: ${{ github.event_name == 'workflow_run' }}
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: lampa-sync-test
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          path: _test-artifact
-
-      - name: Read verified test artifact manifest
-        if: ${{ github.event_name == 'workflow_run' }}
-        id: test-manifest
-        run: |
-          set -euo pipefail
-          source_ref="$(cat _test-artifact/test-channel.ref)"
-          source_sha="$(cat _test-artifact/test-channel.sha)"
-          version="$(cat _test-artifact/test-channel.version)"
-          if ! [[ "${source_sha}" =~ ^[0-9a-f]{64}$ ]]; then
-            echo "Invalid test source SHA: ${source_sha}" >&2
-            exit 1
-          fi
-          echo "source_ref=${source_ref}" >> "$GITHUB_OUTPUT"
-          echo "source_sha=${source_sha}" >> "$GITHUB_OUTPUT"
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-
-      - name: Check out test source
-        if: ${{ github.event_name == 'workflow_run' }}
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ steps.test-manifest.outputs.source_ref }}
-          path: test
-          persist-credentials: false
-
-      - name: Verify checked out test source
-        if: ${{ github.event_name == 'workflow_run' }}
-        env:
-          TEST_SOURCE_SHA: ${{ steps.test-manifest.outputs.source_sha }}
-        working-directory: test
-        run: test "$(git rev-parse HEAD)" = "${TEST_SOURCE_SHA}"
-
       - name: Preserve currently published test-channel bundle
-        if: ${{ github.event_name != 'workflow_run' }}
         run: |
           set -euo pipefail
           curl --fail --silent --show-error --location \
@@ -131,7 +80,6 @@ jobs:
           echo "Preserving published test-channel version ${version}"
 
       - name: Preserve currently published debug-channel bundle
-        if: ${{ github.event_name != 'workflow_run' }}
         run: |
           set -euo pipefail
           curl --fail --silent --show-error --location \
@@ -147,45 +95,26 @@ jobs:
           fi
           echo "Preserving published debug-channel version ${version}"
 
-      - name: Prepare both permanent Pages URLs
-        env:
-          TEST_SOURCE_SHA: ${{ steps.test-manifest.outputs.source_sha || '' }}
+      - name: Prepare production Pages site
         run: |
           set -euo pipefail
           rm -rf _site
           mkdir -p _site
-          test -s production/dist/Lampa-Sync.js
-          cp production/dist/Lampa-Sync.js _site/Lampa-Sync.js
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
-            test_version="$(cat _test-artifact/test-channel.version)"
-            if ! [[ "${test_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]]; then
-              echo "Test artifact has invalid version: ${test_version}" >&2
-              exit 1
-            fi
-            test -s _test-artifact/Lampa-Sync-test.js
-            test -s _test-artifact/Lampa-Sync-debug.js
-            artifact_sha="$(cat _test-artifact/test-channel.sha)"
-            test "${artifact_sha}" = "${TEST_SOURCE_SHA}"
-            grep -Fq "@version ${test_version}" _test-artifact/Lampa-Sync-test.js
-            grep -Fq "@name Lampa Sync Debug" _test-artifact/Lampa-Sync-debug.js
-            grep -Fq "@version ${test_version}" _test-artifact/Lampa-Sync-debug.js
-            cp _test-artifact/Lampa-Sync-test.js _site/Lampa-Sync-test.js
-            cp _test-artifact/Lampa-Sync-debug.js _site/Lampa-Sync-debug.js
-          else
-            test -s _preserved-test-bundle.js
-            test -s _preserved-debug-bundle.js
-            cp _preserved-test-bundle.js _site/Lampa-Sync-test.js
-            cp _preserved-debug-bundle.js _site/Lampa-Sync-debug.js
-            test_version="$(sed -n 's/^ \* @version //p' _site/Lampa-Sync-test.js | head -n 1)"
-          fi
+          test -s dist/Lampa-Sync.js
+          test -s _preserved-test-bundle.js
+          test -s _preserved-debug-bundle.js
+          cp dist/Lampa-Sync.js _site/Lampa-Sync.js
+          cp _preserved-test-bundle.js _site/Lampa-Sync-test.js
+          cp _preserved-debug-bundle.js _site/Lampa-Sync-debug.js
           touch _site/.nojekyll
-          node --check _site/Lampa-Sync.js
-          node --check _site/Lampa-Sync-test.js
-          node --check _site/Lampa-Sync-debug.js
+          for file in Lampa-Sync.js Lampa-Sync-test.js Lampa-Sync-debug.js; do
+            node --check "_site/${file}"
+          done
           grep -Fq '@name Lampa Sync' _site/Lampa-Sync.js
           grep -Fq '@name Lampa Sync Test' _site/Lampa-Sync-test.js
           grep -Fq '@name Lampa Sync Debug' _site/Lampa-Sync-debug.js
-          production_version="$(node -p "require('./production/package.json').version")"
+          production_version="$(node -p "require('./package.json').version")"
+          test_version="$(sed -n 's/^ \* @version //p' _site/Lampa-Sync-test.js | head -n 1)"
           grep -Fq "@version ${production_version}" _site/Lampa-Sync.js
           grep -Fq "@version ${test_version}" _site/Lampa-Sync-test.js
           grep -Fq "@version ${test_version}" _site/Lampa-Sync-debug.js
@@ -200,16 +129,13 @@ jobs:
           name: github-pages-${{ github.run_attempt }}
           path: _site
 
-      - name: Wait for Pages artifact metadata
-        run: sleep 60
-
-      - name: Deploy both channels
+      - name: Deploy production channel
         id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
 
-      - name: Verify both published bundles, MIME types and bytes
+      - name: Verify published bundles, MIME types and bytes
         env:
           PAGES_URL: ${{ steps.deployment.outputs.page_url }}
         run: |
@@ -227,7 +153,7 @@ jobs:
               *) echo "Unexpected Content-Type for ${file}: ${content_type}" >&2; exit 1 ;;
             esac
             cmp --silent "_site/${file}" "/tmp/${file}" || {
-              echo "Published ${file} differs from verified build artifact" >&2
+              echo "Published ${file} differs from preserved or verified bundle" >&2
               exit 1
             }
             node --check "/tmp/${file}"
