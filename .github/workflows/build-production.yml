@@ -37,7 +37,7 @@ jobs:
       - name: Check out exact production commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.ref_name }}
           fetch-depth: 0
           persist-credentials: false
 
