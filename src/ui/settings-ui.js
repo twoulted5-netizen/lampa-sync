@@ -5,8 +5,10 @@ const TEXT = {
     component: 'Lampa Sync',
     accountPage: 'Simkl account',
     playbackPage: 'Playback',
+    watchlistPage: 'Watchlist',
     openAccount: 'Simkl account',
     openPlayback: 'Playback',
+    openWatchlist: 'Watchlist',
     clientId: 'Simkl Client ID',
     clientIdDesc: 'Public Client ID for Simkl AUTH V2.',
     unset: 'Not set',
@@ -24,8 +26,13 @@ const TEXT = {
     apiQuota: 'Simkl API quota',
     scrobble: 'Playback scrobbling',
     scrobbleDesc: 'Send playback start, pause and stop to Simkl.',
+    autoWatching: 'Add new shows to Watching',
+    autoWatchingDesc: 'When playback starts, add a show to Watching if it is not in the Simkl library.',
     threshold: 'Completion threshold',
     thresholdDesc: 'Simkl start/stop min_progress threshold.',
+    syncNow: 'Sync Watch Later now',
+    initialSync: 'Initial Watch Later synchronization',
+    initialSyncDesc: 'Compare current Lampa Watch Later with Simkl Plan to Watch. Conflicts are resolved explicitly.',
     connecting: 'Requesting a device code…',
     authIntro: 'Open the Simkl page and enter this code. Keep Lampa open until authorization completes.',
     authWaiting: 'Waiting for authorization…',
@@ -39,6 +46,15 @@ const TEXT = {
     copied: 'Copied.',
     copyFailed: 'Could not copy.',
     accountRefreshFailed: 'Could not refresh Simkl account: ',
+    syncComplete: 'Watchlist synchronization completed.',
+    syncFailed: 'Watchlist synchronization failed: ',
+    syncConflict: 'This Lampa item has a different Simkl status.',
+    useLampa: 'Use Lampa — set Simkl to Plan to Watch',
+    useSimkl: 'Use Simkl — remove from Lampa Watch Later',
+    unresolved: 'Some items could not be identified unambiguously.',
+    conflicts: 'Unresolved conflicts: ',
+    imported: 'Imported from Simkl: ',
+    uploaded: 'Uploaded to Simkl: ',
     expired: 'The device code expired. Start again.',
     denied: 'Authorization was denied.',
     authCancelled: 'Authorization cancelled.',
@@ -47,8 +63,10 @@ const TEXT = {
     component: 'Lampa Sync',
     accountPage: 'Аккаунт Simkl',
     playbackPage: 'Воспроизведение',
+    watchlistPage: 'Список просмотра',
     openAccount: 'Аккаунт Simkl',
     openPlayback: 'Воспроизведение',
+    openWatchlist: 'Список просмотра',
     clientId: 'Simkl Client ID',
     clientIdDesc: 'Публичный Client ID для Simkl AUTH V2.',
     unset: 'Не задан',
@@ -66,8 +84,13 @@ const TEXT = {
     apiQuota: 'Квота Simkl API',
     scrobble: 'Отправлять просмотр в Simkl',
     scrobbleDesc: 'Передавать начало, паузу и завершение воспроизведения.',
+    autoWatching: 'Добавлять новые сериалы в Watching',
+    autoWatchingDesc: 'При начале просмотра добавлять сериал в Watching, если его ещё нет в библиотеке Simkl.',
     threshold: 'Порог завершения',
     thresholdDesc: 'Порог min_progress для start/stop запросов Simkl.',
+    syncNow: 'Синхронизировать Watch Later',
+    initialSync: 'Первичная синхронизация Watch Later',
+    initialSyncDesc: 'Сравнить Lampa Watch Later с Simkl Plan to Watch. Конфликты разрешаются явно.',
     connecting: 'Запрашиваю код авторизации…',
     authIntro: 'Открой страницу Simkl и введи этот код. Не закрывай Lampa до завершения авторизации.',
     authWaiting: 'Ожидание подтверждения…',
@@ -81,6 +104,15 @@ const TEXT = {
     copied: 'Скопировано.',
     copyFailed: 'Не удалось скопировать.',
     accountRefreshFailed: 'Не удалось обновить аккаунт Simkl: ',
+    syncComplete: 'Синхронизация списков завершена.',
+    syncFailed: 'Ошибка синхронизации Watchlist: ',
+    syncConflict: 'У этой карточки в Simkl уже другой статус.',
+    useLampa: 'Использовать Lampa — установить Plan to Watch в Simkl',
+    useSimkl: 'Использовать Simkl — убрать из Lampa Watch Later',
+    unresolved: 'Некоторые карточки не удалось однозначно сопоставить.',
+    conflicts: 'Неразрешённые конфликты: ',
+    imported: 'Импортировано из Simkl: ',
+    uploaded: 'Отправлено в Simkl: ',
     expired: 'Срок действия кода истёк. Начни подключение заново.',
     denied: 'Авторизация отклонена.',
     authCancelled: 'Авторизация отменена.',
@@ -90,10 +122,11 @@ const TEXT = {
 const COMPONENT = 'lampa_sync_settings';
 const ACCOUNT_COMPONENT = 'lampa_sync_settings_account';
 const PLAYBACK_COMPONENT = 'lampa_sync_settings_playback';
-const RETIRED_WATCHLIST_COMPONENT = 'lampa_sync_settings_watchlist';
+const WATCHLIST_COMPONENT = 'lampa_sync_settings_watchlist';
 const KEYS = {
   remember: 'lampa_sync_remember_auth',
   scrobble: 'lampa_sync_scrobble_enabled',
+  autoWatching: 'lampa_sync_auto_add_show_watching',
   threshold: 'lampa_sync_scrobble_completion_percent'
 };
 
@@ -349,6 +382,7 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
       }
       updateAccount();
       notify(t('connected'));
+      await runtime.retryWatchlistSync();
     } catch (error) {
       if (session.cancelled || authSession !== session) return;
       authSession = null;
@@ -391,6 +425,57 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
     updateAccount();
   }
 
+  async function manualSync() {
+    try {
+      const result = await getRuntime().retryWatchlistSync();
+      if (result.state === 'complete') {
+        notify(t('syncComplete') + ' ' + t('imported') + result.imported + '.');
+      } else notify(t('syncFailed') + String(result.message || result.state));
+    } catch (error) {
+      notify(t('syncFailed') + String(error?.message || error).slice(0, 180));
+    }
+  }
+
+  function resolveConflicts(result, decisions = {}) {
+    if (!result || result.state !== 'incomplete') return Promise.resolve(result);
+    if (result.conflicts?.length) {
+      const conflict = result.conflicts[0];
+      const title = conflict.title || conflict.card?.title || conflict.card?.name || t('syncConflict');
+      return new Promise((resolve) => {
+        Lampa.Select.show({
+          title: t('syncConflict') + '\n' + title,
+          items: [
+            { title: t('useLampa'), onSelect: async () => {
+              decisions[conflict.key] = 'lampa';
+              const next = await getRuntime().runInitialWatchLaterSync({ decisions });
+              resolve(resolveConflicts(next, decisions));
+            } },
+            { title: t('useSimkl'), onSelect: async () => {
+              decisions[conflict.key] = 'simkl';
+              const next = await getRuntime().runInitialWatchLaterSync({ decisions });
+              resolve(resolveConflicts(next, decisions));
+            } }
+          ]
+        });
+      });
+    }
+    return Promise.resolve(result);
+  }
+
+  async function initialSync() {
+    try {
+      let result = await getRuntime().runInitialWatchLaterSync();
+      result = await resolveConflicts(result);
+      if (result?.state === 'complete') notify(t('syncComplete') + ' ' + t('uploaded') + result.uploaded + '.');
+      else {
+        const count = result?.conflicts?.length || result?.unresolved?.length || result?.failures?.length || 0;
+        notify(t('unresolved') + ' ' + t('conflicts') + count);
+      }
+    } catch (error) {
+      notify(t('syncFailed') + String(error?.message || error).slice(0, 180));
+    }
+  }
+
   function addParam(name, type, title, description, onChange = null, extra = {}) {
     const { component = COMPONENT, ...paramExtra } = extra;
     Lampa.SettingsApi.addParam({
@@ -425,7 +510,7 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
     }
     started = true;
     try {
-      for (const component of [COMPONENT, ACCOUNT_COMPONENT, PLAYBACK_COMPONENT, RETIRED_WATCHLIST_COMPONENT]) {
+      for (const component of [COMPONENT, ACCOUNT_COMPONENT, PLAYBACK_COMPONENT, WATCHLIST_COMPONENT]) {
         settings.removeComponent?.(component);
       }
       settings.addComponent({
@@ -436,11 +521,12 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
 
       // Lampa's native subpage pattern: templates are hidden from the main
       // settings list and opened from button parameters via Settings.create.
-      for (const component of [ACCOUNT_COMPONENT, PLAYBACK_COMPONENT]) {
+      for (const component of [ACCOUNT_COMPONENT, PLAYBACK_COMPONENT, WATCHLIST_COMPONENT]) {
         Lampa.Template?.add?.('settings_' + component, '<div></div>');
       }
       addNavigationParam('lampa_sync_open_account', t('openAccount'), ACCOUNT_COMPONENT);
       addNavigationParam('lampa_sync_open_playback', t('openPlayback'), PLAYBACK_COMPONENT);
+      addNavigationParam('lampa_sync_open_watchlist', t('openWatchlist'), WATCHLIST_COMPONENT);
 
       settings.addParam({
         component: ACCOUNT_COMPONENT,
@@ -482,11 +568,16 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
         }
         storage.set(KEYS.scrobble, enabled);
       }, { default: false, component: PLAYBACK_COMPONENT });
+      addParam(KEYS.autoWatching, 'trigger', t('autoWatching'), t('autoWatchingDesc'), (value) => {
+        storage.set(KEYS.autoWatching, value === true || value === 'true');
+      }, { default: true, component: PLAYBACK_COMPONENT });
       addParam(KEYS.threshold, 'select', t('threshold'), t('thresholdDesc'), null, {
         values: { 50: '50%', 60: '60%', 70: '70%', 80: '80%', 85: '85%', 90: '90%', 95: '95%', 100: '100%' },
         default: 80,
         component: PLAYBACK_COMPONENT
       });
+      addParam('lampa_sync_watchlist_now', 'button', t('syncNow'), '', manualSync, { component: WATCHLIST_COMPONENT });
+      addParam('lampa_sync_initial_watchlater', 'button', t('initialSync'), t('initialSyncDesc'), initialSync, { component: WATCHLIST_COMPONENT });
       if (typeof root?.setInterval === 'function') {
         rateLimitTimer = root.setInterval(updateRateLimit, 60_000);
       }
@@ -500,9 +591,7 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
   function stop() {
     if (!started) return;
     if (authModalOpen) cancelAuthorization();
-    for (const component of [COMPONENT, ACCOUNT_COMPONENT, PLAYBACK_COMPONENT, RETIRED_WATCHLIST_COMPONENT]) {
-      try { Lampa.SettingsApi.removeComponent?.(component); } catch {}
-    }
+    try { Lampa.SettingsApi.removeComponent?.(COMPONENT); } catch {}
     accountItem = null;
     rateLimitItem = null;
     if (rateLimitTimer !== null && typeof root?.clearInterval === 'function') {

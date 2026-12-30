@@ -17,7 +17,7 @@ if (!header) throw new Error('Lampa plugin metadata header is missing from the b
 
 for (const [field, expected] of [
   ['name', 'Lampa Sync'],
-  ['description', 'Lampa playback scrobbling for Simkl AUTH V2.'],
+  ['description', 'Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.'],
   ['version', version]
 ]) {
   const value = header[1].match(new RegExp('@' + field + '\\s+([^\\r\\n*]+)'));
