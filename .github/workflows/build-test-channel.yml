@@ -1,0 +1,141 @@
+name: Build and publish Lampa Sync test channel
+
+on:
+  push:
+    branches:
+      - test
+    paths:
+      - "src/**"
+      - "scripts/**"
+      - "dist/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/build-test-channel.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lampa-sync-test-publication
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish-test:
+    if: ${{ github.event_name != 'workflow_dispatch' || github.ref_name == 'test' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Validate external test Pages configuration
+        env:
+          TEST_PAGES_REPOSITORY: ${{ vars.TEST_PAGES_REPOSITORY }}
+          TEST_PAGES_URL: ${{ vars.TEST_PAGES_URL }}
+          TEST_PAGES_DEPLOY_TOKEN: ${{ secrets.TEST_PAGES_DEPLOY_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "${TEST_PAGES_REPOSITORY}" || { echo 'Set repository variable TEST_PAGES_REPOSITORY (owner/repo).' >&2; exit 1; }
+          test "${TEST_PAGES_REPOSITORY}" != "${GITHUB_REPOSITORY}" || { echo 'Test Pages repository must be separate from the source repository.' >&2; exit 1; }
+          [[ "${TEST_PAGES_REPOSITORY}" == */* ]] || { echo 'TEST_PAGES_REPOSITORY must use owner/repo format.' >&2; exit 1; }
+          [[ "${TEST_PAGES_URL}" == https://* ]] || { echo 'Set TEST_PAGES_URL to the exact HTTPS URL shown in the test repository Settings → Pages.' >&2; exit 1; }
+          test -n "${TEST_PAGES_DEPLOY_TOKEN}" || { echo 'Set secret TEST_PAGES_DEPLOY_TOKEN with write access to the test Pages repository.' >&2; exit 1; }
+
+      - name: Configure Git SHA-256 object format for source checkout
+        run: git config --global init.defaultObjectFormat sha256
+
+      - name: Check out exact test commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify source commit and branch
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+          SOURCE_REF: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          test "${SOURCE_REF}" = test
+          git checkout --detach "${SOURCE_SHA}"
+          test "$(git rev-parse HEAD)" = "${SOURCE_SHA}"
+
+      - name: Show build toolchain
+        run: |
+          node --version
+          npm --version
+
+      - name: Install dependencies and run source checks
+        run: |
+          npm ci
+          npm run check
+
+      - name: Build and verify Test and Debug bundles
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          if ! [[ "${version}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-alpha\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Test channel must use <release>-alpha.<number>; got ${version}" >&2
+            exit 1
+          fi
+          LAMPA_SYNC_PLUGIN_NAME='Lampa Sync Test' LAMPA_SYNC_OUTPUT=dist/Lampa-Sync-test.js npm run build
+          LAMPA_SYNC_PLUGIN_NAME='Lampa Sync Debug' LAMPA_SYNC_OUTPUT=dist/Lampa-Sync-debug.js LAMPA_SYNC_DEBUG=1 npm run build
+          for file in Lampa-Sync-test.js Lampa-Sync-debug.js; do
+            test -s "dist/${file}"
+            node --check "dist/${file}"
+            grep -Fq "@version ${version}" "dist/${file}"
+          done
+          grep -Fq '@name Lampa Sync Test' dist/Lampa-Sync-test.js
+          grep -Fq '@name Lampa Sync Debug' dist/Lampa-Sync-debug.js
+
+      # The source repository uses SHA-256 Git objects; the separate Pages repository
+      # is a normal GitHub repository and is initialized with Git's default SHA-1 format.
+      - name: Restore default Git object format for external repository
+        run: git config --global --unset init.defaultObjectFormat || true
+
+      - name: Check out external test Pages repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ vars.TEST_PAGES_REPOSITORY }}
+          token: ${{ secrets.TEST_PAGES_DEPLOY_TOKEN }}
+          path: _test-pages
+          persist-credentials: true
+
+      - name: Publish only Test and Debug bundles
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          publication_branch="$(git -C _test-pages branch --show-current)"
+          test -n "${publication_branch}" || {
+            echo 'The external test Pages checkout is detached; initialize it with a default branch.' >&2
+            exit 1
+          }
+          cp dist/Lampa-Sync-test.js dist/Lampa-Sync-debug.js _test-pages/
+          touch _test-pages/.nojekyll
+          git -C _test-pages add -- Lampa-Sync-test.js Lampa-Sync-debug.js .nojekyll
+          staged_files="$(git -C _test-pages diff --cached --name-only)"
+          if printf '%s\n' "${staged_files}" | grep -Ev '^(Lampa-Sync-test\.js|Lampa-Sync-debug\.js|\.nojekyll)$'; then
+            echo 'Refusing to publish files outside the two test bundles and .nojekyll.' >&2
+            exit 1
+          fi
+          if git -C _test-pages diff --cached --quiet; then
+            echo 'Published Test and Debug bundles already match this build; no update is required.'
+          else
+            git -C _test-pages config user.name 'github-actions[bot]'
+            git -C _test-pages config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git -C _test-pages commit -m "Publish Lampa Sync test bundles from ${SOURCE_SHA}"
+            git -C _test-pages push origin "HEAD:${publication_branch}"
+          fi
+
+      - name: Verify published Test and Debug bundles
+        env:
+          TEST_PAGES_URL: ${{ vars.TEST_PAGES_URL }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          base_url="${TEST_PAGES_URL%/}"
+          for file in Lampa-Sync-test.js Lampa-Sync-debug.js; do
+            published_url="${base_url}/${file}?sha=${SOURCE_SHA}"
+            curl --retry 12 --retry-all-errors --retry-delay 5 --retry-max-time 120 -H 'Cache-Control: no-cache' -fsS "${published_url}" -o "/tmp/${file}.published"
+            cmp -s "dist/${file}" "/tmp/${file}.published"
+          done
