@@ -2,12 +2,12 @@
 
 An experimental Lampa plugin integrating Simkl AUTH V2, playback scrobbling and synchronization between Simkl and Lampa.
 
-**Release status:** the stable/production channel is retired. Only the test channel is currently published. The former `Lampa-Sync.js` install URL is intentionally unavailable.
+**Release channels:** production uses stable `X.Y.Z` versions; test and debug use `X.Y.Z-alpha.N` versions. Each channel is built independently, and one Pages deployment assembles the highest successful SemVer version from each build workflow.
 
 ## Scope
 
 - One active provider: Simkl.
-- One published test bundle.
+- Separate stable production, test and debug bundles.
 - Simkl AUTH V2 Device Authorization and optional remembered refresh-token persistence.
 - Account subscription and daily AUTH V2 quota display, read from existing response headers without a separate quota request.
 - Playback scrobbling with a configurable completion threshold of 50–100% (default 80%).
@@ -21,15 +21,19 @@ There is no client-side multi-provider mode. Trakt and server-side broker functi
 
 ## Installation
 
-**Current test channel (persistent URL):**
+**Production (stable):**
+
+https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync.js
+
+**Test (alpha):**
 
 https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync-test.js
 
-The channel is built from `refactor/settings-provider-boundaries`. Successful builds from that branch are published to this fixed URL. Eligible `feature/*` pull requests also produce test artifacts for verification.
+**Debug (alpha with diagnostics):**
 
-The former stable URL is retired and must not be used:
+https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync-debug.js
 
-`https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync.js`
+Production is built only from `main`. Test and Debug are built from pushes to `refactor/settings-provider-boundaries` and `feature/*` branches. Pull requests run source checks only and never publish. Separate build workflows create immutable artifacts; the Pages deployment selects the highest successful SemVer version for each channel, verifies provenance, metadata and syntax, then assembles all three URLs.
 
 Only one Lampa Sync copy should be enabled at a time. Existing settings and account data remain in Lampa Storage; switching code versions does not require a storage migration.
 
@@ -56,4 +60,4 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) and [docs/legacy-identifier-map.md](./d
 
 ## Versioning and releases
 
-`package.json` is the single source of truth for the plugin version. The published test channel uses SemVer prereleases such as `0.1.6-alpha.16`. The stable/production publication channel is retired; the Pages workflow publishes only `Lampa-Sync-test.js`. The former `Lampa-Sync.js` path is verified to return HTTP 404 after each deployment.
+`package.json` is the single source of truth for the plugin version. Production builds require stable SemVer `X.Y.Z`; Test and Debug builds require prereleases such as `0.1.6-alpha.19`. Production and test builds run independently. A single Pages deployment workflow publishes the highest successful SemVer version from each channel together; a queued deployment therefore cannot discard an update to the other channel.
