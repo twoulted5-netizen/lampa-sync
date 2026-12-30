@@ -187,7 +187,7 @@ def published_version_floor(channel: str) -> tuple[int, ...] | None:
         try:
             with urllib.request.urlopen(request, timeout=15) as response:
                 header = response.read(4096).decode('utf-8', errors='replace')
-            match = re.search(r'@version\\s+([0-9A-Za-z.-]+)', header)
+            match = re.search(r'@version\s+([0-9A-Za-z.-]+)', header)
             if match:
                 versions.append(parse_version(match.group(1), channel))
         except Exception as error:
