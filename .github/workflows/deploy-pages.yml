@@ -10,7 +10,6 @@ on:
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/deploy-pages.yml"
-      - ".github/workflows/deploy-test-channel.yml"
   workflow_dispatch:
 
 permissions:
