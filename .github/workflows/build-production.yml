@@ -26,15 +26,18 @@ jobs:
     steps:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256
-      - name: Check out exact production source
+      - name: Check out production branch history
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
           persist-credentials: false
-      - name: Verify checked out production source
+      - name: Check out and verify exact production commit
         env:
           SOURCE_SHA: ${{ github.sha }}
-        run: test "$(git rev-parse HEAD)" = "${SOURCE_SHA}"
+        run: |
+          git checkout --detach "${SOURCE_SHA}"
+          test "$(git rev-parse HEAD)" = "${SOURCE_SHA}"
       - name: Show build toolchain
         run: |
           node --version
