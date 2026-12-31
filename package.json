@@ -1,6 +1,6 @@
 {
   "name": "lampa-sync",
-  "version": "0.1.6-alpha.23",
+  "version": "0.1.6-alpha.24",
   "private": true,
   "description": "Modular Lampa client with provider adapters and synchronization modules",
   "type": "module",
@@ -12,5 +12,8 @@
   },
   "devDependencies": {
     "esbuild": "^0.28.2"
+  },
+  "dependencies": {
+    "qrcode-generator": "^1.5.2"
   }
 }
