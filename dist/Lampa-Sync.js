@@ -1,7 +1,7 @@
 /*
  * @name Lampa Sync
  * @description Lampa playback scrobbling and optional new-show Watching for Simkl AUTH V2.
- * @version 0.1.3
+ * @version 0.1.4
  */
 (() => {
   var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require : typeof Proxy !== "undefined" ? new Proxy(x, {
@@ -101,7 +101,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.3",
+    version: "0.1.4",
     private: true,
     description: "Lampa playback scrobbling and optional new-show Watching for Simkl AUTH V2",
     type: "module",
@@ -2060,6 +2060,7 @@
     let lastRequestAt = 0;
     let unsubscribe = null;
     let started = false;
+    let sessionSequence = 0;
     function setting(key, fallback) {
       return storage.get(key, fallback);
     }
@@ -2087,8 +2088,9 @@
     }
     function createSession(event) {
       var _a, _b, _c, _d, _e, _f, _g, _h;
+      sessionSequence += 1;
       currentSession = {
-        id: "p" + now().toString(36) + Math.random().toString(36).slice(2, 7),
+        id: "p" + now().toString(36) + sessionSequence.toString(36),
         startedAt: now(),
         playdata: event.playdata || event.data || null,
         activity: event.activity || null,

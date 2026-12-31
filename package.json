@@ -1,6 +1,6 @@
 {
   "name": "lampa-sync",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "Lampa playback scrobbling and optional new-show Watching for Simkl AUTH V2",
   "type": "module",
