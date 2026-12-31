@@ -3412,6 +3412,54 @@ test('Watchlist status icons follow Simkl status metaphors and keep remove disti
   }
 });
 
+test('Simkl Client ID is visually truncated without changing its full value', async () => {
+  const { createSettingsUI } = await import('../src/ui/settings-ui.js');
+  const params = [];
+  const clientId = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+  const rendered = { styles: null, attributes: {}, value: '' };
+  const valueElement = {
+    css(styles) { rendered.styles = styles; return this; },
+    text(value) { rendered.value = value; return this; },
+    attr(name, value) { rendered.attributes[name] = value; return this; }
+  };
+  const Lampa = {
+    Storage: { get: (key, fallback) => key === 'language' ? 'en' : fallback },
+    SettingsApi: {
+      removeComponent() {},
+      addComponent() {},
+      addParam(value) { params.push(value); }
+    }
+  };
+  const runtime = {
+    version: '0.1.6-alpha.28',
+    getSettings: () => ({ clientId }),
+    getState: () => ({ connected: false, accountStatus: null })
+  };
+  const ui = createSettingsUI({
+    Lampa,
+    root: { jQuery: () => valueElement },
+    storage: fakeStorage({}),
+    getRuntime: () => runtime
+  });
+  ui.start();
+
+  const clientIdParam = params.find((entry) => entry.param.name === 'lampa_sync_client_id');
+  const appended = [];
+  clientIdParam.onRender({ append(value) { appended.push(value); } });
+
+  assert.equal(appended[0], valueElement);
+  assert.equal(rendered.value, clientId, 'the full Client ID remains in the rendered element');
+  assert.equal(rendered.attributes.title, clientId, 'the full value remains available as a title');
+  assert.deepEqual(rendered.styles, {
+    'max-width': '48%',
+    'min-width': '0',
+    'overflow': 'hidden',
+    'text-overflow': 'ellipsis',
+    'white-space': 'nowrap'
+  });
+  assert.equal(runtime.getSettings().clientId, clientId, 'display styling must not mutate the configured Client ID');
+});
+
 test('Settings component registration uses the current runtime version and component SVG icon', async () => {
   const { createSettingsUI } = await import('../src/ui/settings-ui.js');
   const components = [];

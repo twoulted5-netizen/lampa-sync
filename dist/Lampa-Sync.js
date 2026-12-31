@@ -1,7 +1,7 @@
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.6-alpha.27
+ * @version 0.1.6-alpha.28
  */
 (() => {
   var __create = Object.create;
@@ -1817,7 +1817,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.6-alpha.27",
+    version: "0.1.6-alpha.28",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -7222,16 +7222,29 @@
         formatDate: formatCheckedAt
       });
     }
-    function renderClientId(item) {
+    function setClientIdDisplay(value) {
       var _a, _b;
+      const displayValue = String(value || t("unset"));
+      (_a = clientIdValue == null ? void 0 : clientIdValue.text) == null ? void 0 : _a.call(clientIdValue, displayValue);
+      (_b = clientIdValue == null ? void 0 : clientIdValue.attr) == null ? void 0 : _b.call(clientIdValue, "title", value ? displayValue : "");
+    }
+    function renderClientId(item) {
+      var _a, _b, _c;
       if (!$ || !(item == null ? void 0 : item.append)) return;
       clientIdValue = $('<div class="settings-param__value"></div>');
-      clientIdValue.text(((_b = (_a = getRuntime()) == null ? void 0 : _a.getSettings()) == null ? void 0 : _b.clientId) || t("unset"));
+      (_a = clientIdValue.css) == null ? void 0 : _a.call(clientIdValue, {
+        "max-width": "48%",
+        "min-width": "0",
+        "overflow": "hidden",
+        "text-overflow": "ellipsis",
+        "white-space": "nowrap"
+      });
+      setClientIdDisplay((_c = (_b = getRuntime()) == null ? void 0 : _b.getSettings()) == null ? void 0 : _c.clientId);
       item.append(clientIdValue);
     }
     function updateClientId() {
-      var _a, _b, _c;
-      (_c = clientIdValue == null ? void 0 : clientIdValue.text) == null ? void 0 : _c.call(clientIdValue, ((_b = (_a = getRuntime()) == null ? void 0 : _a.getSettings()) == null ? void 0 : _b.clientId) || t("unset"));
+      var _a, _b;
+      setClientIdDisplay((_b = (_a = getRuntime()) == null ? void 0 : _a.getSettings()) == null ? void 0 : _b.clientId);
     }
     function renderAccount(item) {
       var _a;

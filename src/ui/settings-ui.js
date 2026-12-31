@@ -197,15 +197,28 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
     });
   }
 
+  function setClientIdDisplay(value) {
+    const displayValue = String(value || t('unset'));
+    clientIdValue?.text?.(displayValue);
+    clientIdValue?.attr?.('title', value ? displayValue : '');
+  }
+
   function renderClientId(item) {
     if (!$ || !item?.append) return;
     clientIdValue = $('<div class="settings-param__value"></div>');
-    clientIdValue.text(getRuntime()?.getSettings()?.clientId || t('unset'));
+    clientIdValue.css?.({
+      'max-width': '48%',
+      'min-width': '0',
+      'overflow': 'hidden',
+      'text-overflow': 'ellipsis',
+      'white-space': 'nowrap'
+    });
+    setClientIdDisplay(getRuntime()?.getSettings()?.clientId);
     item.append(clientIdValue);
   }
 
   function updateClientId() {
-    clientIdValue?.text?.(getRuntime()?.getSettings()?.clientId || t('unset'));
+    setClientIdDisplay(getRuntime()?.getSettings()?.clientId);
   }
 
   function renderAccount(item) {
