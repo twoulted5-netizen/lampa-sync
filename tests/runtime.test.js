@@ -1868,7 +1868,10 @@ test('An open Lampa card refreshes its Simkl status icon after a Watch Later sta
   renderedButton = createButton();
   const currentButton = renderedButton;
   currentStatus = 'plantowatch';
-  statusListener({ card, status: 'plantowatch', collection: 'movies' });
+  // Reconciliation returns the Later favorite, while Lampa keeps a separate
+  // detail-card object open. Identity, not object reference, must associate
+  // the event with the active card.
+  statusListener({ card: { ...card }, status: 'plantowatch', collection: 'movies' });
   assert.equal(currentButton.attributes['data-lampa-sync-status'], 'plantowatch');
   assert.equal(currentButton.textValue, 'Plan to Watch');
   assert.notEqual(originalButton.attributes['data-lampa-sync-status'], 'plantowatch',
@@ -1887,6 +1890,65 @@ test('An open Lampa card refreshes its Simkl status icon after a Watch Later sta
 
   ui.stop();
   assert.equal(statusListener, null);
+});
+
+test('Playback reconciliation refreshes the open card with the matched Later card identity', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+
+  const detailCard = {
+    id: 1700, source: 'tmdb', media_type: 'movie', title: 'Playback completion refresh',
+    year: 2026, ids: { tmdb: 1700 }
+  };
+  const laterCard = { ...detailCard, ids: { tmdb: 1700 } };
+  const entry = {
+    status: 'completed',
+    movie: { title: detailCard.title, year: detailCard.year, ids: { simkl: 17700, tmdb: 1700 } }
+  };
+  const cardContext = createCardContextAdapter();
+  cardContext.remember(detailCard, { catalog: 'movies', source: 'tmdb' });
+  cardContext.remember(laterCard, { catalog: 'movies', source: 'tmdb' });
+  const list = [laterCard];
+  const storage = createStorageAdapter(fakeStorage({}));
+  const library = {
+    getAccountId: () => '101',
+    async getCollections(collections) {
+      return { movies: collections.includes('movies') ? [entry] : [], shows: [], anime: [] };
+    },
+    getCachedCollections: () => ({ movies: [entry], shows: [], anime: [] }),
+    invalidate() {}
+  };
+  const favorites = {
+    get: () => list,
+    remove(item) { const index = list.indexOf(item); if (index >= 0) list.splice(index, 1); },
+    add(item) { list.push(item); },
+    on: () => () => {}
+  };
+  const watchlist = createWatchlistService({
+    provider: { getAccountId: () => '101', request: async () => ({}) },
+    library, storage, favorites, cardContext, statusService: { assertAllowed: () => true }
+  });
+  await watchlist.getStatus(laterCard);
+  const changes = [];
+  watchlist.onStatusChange((change) => changes.push(change));
+  const sync = createWatchlistSyncFeature({
+    library, watchlist, favorites, mediaResolver: { resolve: async () => null },
+    playback: createFakePlayback(), storage, setTimer: () => 1, clearTimer() {}
+  });
+
+  sync.start();
+  const result = await sync.poll({ refreshActivities: true });
+  sync.stop();
+
+  assert.equal(result.state, 'complete');
+  assert.equal(result.removed, 1);
+  assert.deepEqual(list, []);
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].card, laterCard, 'the event uses the actual Later card');
+  assert.notEqual(changes[0].card, detailCard, 'the event is not the open-card object by reference');
+  assert.equal(changes[0].status, 'completed');
+  assert.equal(changes[0].collection, 'movies');
 });
 
 test('Manual Later removal offers only supported replacement statuses and a separately confirmed full deletion', async () => {
