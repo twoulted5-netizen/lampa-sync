@@ -1,7 +1,7 @@
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.6-alpha.19
+ * @version 0.1.6-alpha.20
  */
 (() => {
   var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require : typeof Proxy !== "undefined" ? new Proxy(x, {
@@ -101,7 +101,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.6-alpha.19",
+    version: "0.1.6-alpha.20",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -3028,6 +3028,13 @@
     if (["tv", "show", "shows", "series", "tvshow", "tvshows"].includes(format)) return "shows";
     return null;
   }
+  function collectionsForStatusRead(mediaFormat, catalogHint) {
+    const formatCollection = collectionFromMediaFormat(mediaFormat);
+    if (formatCollection === "shows") return ["shows", "anime"];
+    if (formatCollection === "movies") return ["movies", "anime"];
+    const hintedCollection = COLLECTION_BY_CATALOG[catalogHint] || null;
+    return hintedCollection ? [hintedCollection] : COLLECTIONS2;
+  }
   function lampaFavoriteCollection(card) {
     return collectionFromMediaFormat(card.mediaFormat) || "unknown";
   }
@@ -3209,7 +3216,7 @@
     }
     async function resolveCard(card, { load = true } = {}) {
       let { normalized, context, collection: hint } = normalizeCard(card);
-      const collections = hint ? [hint] : COLLECTIONS2;
+      const collections = collectionsForStatusRead(normalized.mediaFormat, hint);
       const itemsByCollection = load ? await library.getCollections(collections) : library.getCachedCollections();
       const matches = [];
       const ambiguous = [];
