@@ -2810,6 +2810,52 @@ test('Remote status changes remove linked Later cards regardless of their origin
   assert.equal(service.getLocalState().links['movies:77'], undefined);
 });
 
+test('Confirmed provider status is emitted when the linked Lampa Later card is already absent', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const cardContext = createCardContextAdapter();
+  const entry = {
+    status: 'completed',
+    movie: { title: 'Finished movie', year: 2024, ids: { simkl: 8801, tmdb: 801 } }
+  };
+  const native = fakeStorage({
+    lampa_sync_watchlater_sync_v1: {
+      account_id: '101',
+      links: {
+        'movies:8801': {
+          collection: 'movies', ids: { simkl: 8801, tmdb: 801 }, title: 'Finished movie',
+          year: 2024, lampa_collection: 'movies', catalog: 'movies', lampa_id: 801
+        }
+      },
+      initial_sync_completed_at: ''
+    }
+  });
+  const service = createWatchlistService({
+    provider: { getAccountId: () => '101', request: async () => ({}) },
+    library: {
+      getAccountId: () => '101',
+      getCollections: async () => ({ movies: [entry], shows: [], anime: [] }),
+      getCachedCollections: () => ({ movies: [entry], shows: [], anime: [] }),
+      invalidate() {}
+    },
+    storage: createStorageAdapter(native),
+    favorites: { get: () => [], add() {}, remove() {}, on: () => () => {} },
+    cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+  const changes = [];
+  service.onStatusChange((change) => changes.push(change));
+
+  const result = await service.removeFromProvider(entry, 'movies');
+  assert.equal(result.state, 'already-absent');
+  assert.equal(service.getLocalState().links['movies:8801'], undefined);
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].status, 'completed');
+  assert.equal(changes[0].card.id, 801);
+  assert.deepEqual(changes[0].card.ids, { simkl: 8801, tmdb: 801 });
+  assert.equal(cardContext.resolve(changes[0].card).catalog, 'movies');
+});
+
 test('When a remote Simkl item disappears, every linked Later card is removed regardless of origin', async () => {
   const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
   const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
@@ -2851,18 +2897,22 @@ test('When a remote Simkl item disappears, every linked Later card is removed re
       statusService: { assertAllowed: () => true }
     });
 
+    const changes = [];
+    service.onStatusChange((change) => changes.push(change));
     const result = await service.removeMissingLink('movies:88');
-    return { result, list, state: service.getLocalState() };
+    return { result, list, state: service.getLocalState(), changes };
   }
   const importedResult = await run(true);
   assert.equal(importedResult.result.state, 'removed');
   assert.equal(importedResult.list.length, 0);
   assert.equal(importedResult.state.links['movies:88'], undefined);
+  assert.deepEqual(importedResult.changes.map((change) => change.status), [null]);
 
   const userResult = await run(false);
   assert.equal(userResult.result.state, 'removed');
   assert.equal(userResult.list.length, 0);
   assert.equal(userResult.state.links['movies:88'], undefined);
+  assert.deepEqual(userResult.changes.map((change) => change.status), [null]);
 });
 
 
@@ -4242,6 +4292,9 @@ test('buffers a completed status received while the detail card is inactive', as
   const { createWatchlistUI } = await import('../src/ui/watchlist-ui.js');
   const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
   const movie = { id: 801, source: 'tmdb', title: 'Finished movie', year: 2024, release_date: '2024-01-01', ids: { tmdb: 801 } };
+  const laterCard = { id: 801, title: 'Finished movie', year: 2024, media_type: 'movie', ids: { simkl: 8801, tmdb: 801 } };
+  const cardContext = createCardContextAdapter();
+  cardContext.remember(laterCard, { catalog: 'movies', mediaFormat: 'movie' });
   const unrelated = { id: 802, source: 'tmdb', title: 'Other movie', year: 2024, release_date: '2024-01-01', ids: { tmdb: 802 } };
   let fullListener = null;
   let statusListener = null;
@@ -4308,7 +4361,7 @@ test('buffers a completed status received while the detail card is inactive', as
     Lampa, root, watchlist,
     provider: { getAccountId: () => '101', capabilities: { statuses: { movies: ['plantowatch', 'completed'] } } },
     favorites: { get: () => [] },
-    cardContext: createCardContextAdapter(),
+    cardContext,
     createRemovalInterceptor: () => ({ start: () => true, stop() {} })
   });
 
@@ -4317,7 +4370,7 @@ test('buffers a completed status received while the detail card is inactive', as
   const complete = (card) => fullListener({ type: 'complite', data: { movie: card }, object: { component: 'full', method: 'movie' }, body: makeBody() });
 
   start(movie);
-  statusListener({ card: movie, status: 'completed', collection: 'movies' });
+  statusListener({ card: laterCard, status: 'completed', collection: 'movies' });
   start(unrelated);
   complete(unrelated);
   await new Promise((resolve) => setImmediate(resolve));

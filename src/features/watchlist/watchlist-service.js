@@ -446,6 +446,22 @@ export function createWatchlistService({
     return true;
   }
 
+  function linkedCardForStatusChange(link) {
+    const card = {
+      id: link?.lampa_id,
+      title: link?.title || '',
+      year: link?.year || null,
+      ids: { ...(link?.ids || {}) }
+    };
+    const mediaFormat = link?.lampa_collection === 'shows'
+      ? 'tv'
+      : link?.lampa_collection === 'movies' ? 'movie' : '';
+    if (mediaFormat) card.media_type = mediaFormat;
+    const catalog = link?.catalog || (link?.collection === 'anime' ? 'anime' : link?.collection || 'unknown');
+    cardContext.remember(card, { catalog, mediaFormat: mediaFormat || 'unknown' });
+    return card;
+  }
+
   function removeLink(target, card = null) {
     const state = getState();
     const key = linkKey(target);
@@ -649,7 +665,9 @@ export function createWatchlistService({
       const state = getState();
       delete state.links[linked.key];
       saveState(state);
-      return { state: 'already-absent' };
+      const changeCard = linkedCardForStatusChange(linked.link);
+      emitStatusChange(changeCard, entry.status || null, { ...target, card: changeCard });
+      return { state: 'already-absent', card: changeCard };
     }
 
     markLocalMutation('remove', card);
@@ -672,6 +690,7 @@ export function createWatchlistService({
     const state = getState();
     const link = state.links[linkKeyValue];
     if (!link) return { state: 'already-unlinked' };
+    const changeCard = linkedCardForStatusChange(link);
     const target = {
       collection: link.collection,
       item: { ids: link.ids || {}, title: link.title || '', year: link.year || null, runtime: link.runtime || null },
@@ -680,7 +699,7 @@ export function createWatchlistService({
         mediaFormat: link.lampa_collection === 'shows' ? 'tv' : 'movie',
         catalog: link.catalog || (link.collection === 'anime' ? 'anime' : link.collection)
       },
-      card: { id: link.lampa_id, media_type: link.lampa_collection === 'shows' ? 'tv' : 'movie' }
+      card: changeCard
     };
     const card = findLaterCard(target);
     if (!card) {
@@ -688,7 +707,8 @@ export function createWatchlistService({
       if (collision) return { state: 'collision' };
       delete state.links[linkKeyValue];
       saveState(state);
-      return { state: 'already-absent' };
+      emitStatusChange(changeCard, null, target);
+      return { state: 'already-absent', card: changeCard };
     }
     markLocalMutation('remove', card);
     mutationDepth += 1;
@@ -699,6 +719,7 @@ export function createWatchlistService({
     const updated = getState();
     delete updated.links[linkKeyValue];
     saveState(updated);
+    emitStatusChange(card || changeCard, null, { ...target, card: card || changeCard });
     return { state: 'removed', card };
   }
 
