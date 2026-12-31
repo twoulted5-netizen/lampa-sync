@@ -1,7 +1,7 @@
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.6-alpha.20
+ * @version 0.1.6-alpha.21
  */
 (() => {
   var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require : typeof Proxy !== "undefined" ? new Proxy(x, {
@@ -101,7 +101,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.6-alpha.20",
+    version: "0.1.6-alpha.21",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -3604,6 +3604,7 @@
         const state2 = getState();
         delete state2.links[linked.key];
         saveState(state2);
+        emitStatusChange(target.card, (entry == null ? void 0 : entry.status) || null, target);
         return { state: "already-absent" };
       }
       markLocalMutation("remove", card);
@@ -3620,6 +3621,7 @@
       const state = getState();
       delete state.links[linked.key];
       saveState(state);
+      emitStatusChange(card, (entry == null ? void 0 : entry.status) || null, target);
       return { state: "removed", card };
     }
     async function removeMissingLink(linkKeyValue) {
@@ -3644,6 +3646,7 @@
         if (collision) return { state: "collision" };
         delete state.links[linkKeyValue];
         saveState(state);
+        emitStatusChange(target.card, null, target);
         return { state: "already-absent" };
       }
       markLocalMutation("remove", card);
@@ -3660,6 +3663,7 @@
       const updated = getState();
       delete updated.links[linkKeyValue];
       saveState(updated);
+      emitStatusChange(card, null, target);
       return { state: "removed", card };
     }
     async function getStatus(card) {
