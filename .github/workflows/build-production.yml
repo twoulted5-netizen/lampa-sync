@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -58,6 +58,43 @@ jobs:
           npm ci
           npm run check
 
+      - name: Check out immutable production archive branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: release/production-archives
+          path: _production-archives
+          token: ${{ github.token }}
+          persist-credentials: true
+
+      - name: Add immutable production version archive
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          if ! [[ "${version}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Production version must be stable (X.Y.Z), got ${version}" >&2
+            exit 1
+          fi
+          archive="_production-archives/production/Lampa-Sync-${version}.js"
+          mkdir -p "$(dirname "${archive}")"
+          if [[ -e "${archive}" ]]; then
+            if ! cmp -s dist/Lampa-Sync.js "${archive}"; then
+              echo "Version archive collision: ${archive} already exists with different bytes." >&2
+              echo "Existing SHA-256: $(sha256sum "${archive}" | cut -d ' ' -f1)" >&2
+              echo "New SHA-256:      $(sha256sum dist/Lampa-Sync.js | cut -d ' ' -f1)" >&2
+              exit 1
+            fi
+            echo "Immutable archive already exists and matches: ${archive}"
+          else
+            cp dist/Lampa-Sync.js "${archive}"
+            git -C _production-archives add -- "production/Lampa-Sync-${version}.js"
+            git -C _production-archives config user.name 'github-actions[bot]'
+            git -C _production-archives config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git -C _production-archives commit -m "Archive production bundle ${version} from ${SOURCE_SHA}"
+            git -C _production-archives push origin HEAD:release/production-archives
+          fi
+
       - name: Enforce stable version and prepare Pages site
         env:
           SOURCE_REF: ${{ github.ref_name }}
@@ -77,6 +114,7 @@ jobs:
           rm -rf _site
           mkdir -p _site
           cp dist/Lampa-Sync.js _site/Lampa-Sync.js
+          cp _production-archives/production/Lampa-Sync-*.js _site/
           touch _site/.nojekyll
 
       - name: Configure GitHub Pages
@@ -94,17 +132,26 @@ jobs:
         with:
           artifact_name: github-pages-production-${{ github.run_attempt }}
 
-      - name: Verify published production bundle
+      - name: Verify published production stable and versioned bundles
         env:
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
           SOURCE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          published_url="${PAGE_URL%/}/Lampa-Sync.js?sha=${SOURCE_SHA}"
-          curl --retry 12 --retry-all-errors --retry-delay 5 --retry-max-time 120 -H 'Cache-Control: no-cache' -fsS "${published_url}" -o /tmp/Lampa-Sync.published.js
-          cmp -s dist/Lampa-Sync.js /tmp/Lampa-Sync.published.js
-          content_type="$(curl -fsSI -H 'Cache-Control: no-cache' "${published_url}" | awk 'tolower($1) == "content-type:" { print tolower($2); exit }' | tr -d '\r')"
-          case "${content_type}" in
-            application/javascript*|text/javascript*) ;;
-            *) echo "Unexpected JavaScript content type: ${content_type}" >&2; exit 1 ;;
-          esac
+          version="$(node -p "require('./package.json').version")"
+          base_url="${PAGE_URL%/}"
+          for file in Lampa-Sync.js "Lampa-Sync-${version}.js"; do
+            published_url="${base_url}/${file}?sha=${SOURCE_SHA}"
+            published_path="/tmp/${file}.published"
+            curl --retry 12 --retry-all-errors --retry-delay 5 --retry-max-time 120 -H 'Cache-Control: no-cache' -fsS "${published_url}" -o "${published_path}"
+            cmp -s dist/Lampa-Sync.js "${published_path}"
+            expected_sha="$(sha256sum dist/Lampa-Sync.js | cut -d ' ' -f1)"
+            actual_sha="$(sha256sum "${published_path}" | cut -d ' ' -f1)"
+            test "${actual_sha}" = "${expected_sha}"
+            content_type="$(curl -fsSI -H 'Cache-Control: no-cache' "${published_url}" | awk 'tolower($1) == "content-type:" { print tolower($2); exit }' | tr -d '\r')"
+            case "${content_type}" in
+              application/javascript*|text/javascript*) ;;
+              *) echo "Unexpected JavaScript content type for ${file}: ${content_type}" >&2; exit 1 ;;
+            esac
+            echo "${file}: verified SHA-256 ${actual_sha}"
+          done
