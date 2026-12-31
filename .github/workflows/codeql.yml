@@ -16,7 +16,6 @@ permissions:
 
 jobs:
   classify-changes:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     outputs:
@@ -26,7 +25,7 @@ jobs:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256
 
-      - name: Check out pull request diff
+      - name: Check out event commit and history
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -35,11 +34,37 @@ jobs:
       - name: Detect JavaScript and TypeScript changes
         id: classify
         env:
+          EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
         shell: bash
         run: |
           set -euo pipefail
-          changed_files="$(git diff --name-only "${BASE_SHA}...HEAD")"
+
+          case "${EVENT_NAME}" in
+            pull_request)
+              diff_range="${BASE_SHA}...HEAD"
+              ;;
+            push)
+              # A zero before-SHA means a new ref or unavailable prior commit;
+              # run CodeQL rather than risk skipping an unclassified change.
+              if [[ "${BEFORE_SHA}" =~ ^0+$ ]]; then
+                echo 'javascript=true' >> "$GITHUB_OUTPUT"
+                echo 'No usable push before-SHA; CodeQL will run.'
+                exit 0
+              fi
+              diff_range="${BEFORE_SHA}..${AFTER_SHA}"
+              ;;
+            *)
+              # workflow_dispatch remains an explicit full scan.
+              echo 'javascript=true' >> "$GITHUB_OUTPUT"
+              echo 'Manual or unclassified event; CodeQL will run.'
+              exit 0
+              ;;
+          esac
+
+          changed_files="$(git diff --name-only "${diff_range}")"
           printf '%s\n' 'Changed files:'
           printf '%s\n' "${changed_files}"
 
@@ -54,13 +79,12 @@ jobs:
   analyze:
     name: Analyze JavaScript
     needs: classify-changes
-    # Keep the job/check present on every PR to main. A conditional skip is
-    # reported as success by GitHub for required status-check purposes.
+    # Keep the required check present on every PR. A conditional skip is
+    # reported as success for required status-check purposes.
     # If classification fails, run CodeQL rather than skip the security scan.
     if: >-
       always() &&
       (
-        github.event_name != 'pull_request' ||
         needs.classify-changes.result != 'success' ||
         needs.classify-changes.outputs.javascript == 'true'
       )
