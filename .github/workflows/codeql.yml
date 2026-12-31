@@ -15,8 +15,55 @@ permissions:
   security-events: write
 
 jobs:
+  classify-changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      javascript: ${{ steps.classify.outputs.javascript }}
+    steps:
+      # Set SHA-256 before checkout initializes the local repository.
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256
+
+      - name: Check out pull request diff
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Detect JavaScript and TypeScript changes
+        id: classify
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          changed_files="$(git diff --name-only "${BASE_SHA}...HEAD")"
+          printf '%s\n' 'Changed files:'
+          printf '%s\n' "${changed_files}"
+
+          if printf '%s\n' "${changed_files}" | grep -Eq '(^|/)[^/]+\.(js|mjs|cjs|jsx|ts|tsx)$'; then
+            echo 'javascript=true' >> "$GITHUB_OUTPUT"
+            echo 'JavaScript/TypeScript changed; CodeQL will run.'
+          else
+            echo 'javascript=false' >> "$GITHUB_OUTPUT"
+            echo 'No JavaScript/TypeScript changes; CodeQL will be skipped.'
+          fi
+
   analyze:
     name: Analyze JavaScript
+    needs: classify-changes
+    # Keep the job/check present on every PR to main. A conditional skip is
+    # reported as success by GitHub for required status-check purposes.
+    # If classification fails, run CodeQL rather than skip the security scan.
+    if: >-
+      always() &&
+      (
+        github.event_name != 'pull_request' ||
+        needs.classify-changes.result != 'success' ||
+        needs.classify-changes.outputs.javascript == 'true'
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
