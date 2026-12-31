@@ -649,10 +649,6 @@ export function createWatchlistService({
       const state = getState();
       delete state.links[linked.key];
       saveState(state);
-      // Remote status reconciliation can outlive the playback screen while
-      // the movie detail card remains mounted. Notify its Simkl button even
-      // when the local Later card was already removed independently.
-      emitStatusChange(target.card, entry?.status || null, target);
       return { state: 'already-absent' };
     }
 
@@ -665,9 +661,6 @@ export function createWatchlistService({
     const state = getState();
     delete state.links[linked.key];
     saveState(state);
-    // The entry is still in Simkl, but no longer in Plan to Watch.
-    // Publish its authoritative current status after Lampa confirms removal.
-    emitStatusChange(card, entry?.status || null, target);
     return { state: 'removed', card };
   }
 
@@ -691,7 +684,6 @@ export function createWatchlistService({
       if (collision) return { state: 'collision' };
       delete state.links[linkKeyValue];
       saveState(state);
-      emitStatusChange(target.card, null, target);
       return { state: 'already-absent' };
     }
     markLocalMutation('remove', card);
@@ -703,7 +695,6 @@ export function createWatchlistService({
     const updated = getState();
     delete updated.links[linkKeyValue];
     saveState(updated);
-    emitStatusChange(card, null, target);
     return { state: 'removed', card };
   }
 
