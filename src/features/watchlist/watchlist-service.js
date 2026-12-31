@@ -30,6 +30,19 @@ function collectionFromMediaFormat(value) {
   return null;
 }
 
+// Lampa's media format describes presentation, not Simkl's catalogue.
+// TV-format cards can live in Shows or Anime; movie-format cards can live in
+// Movies or Anime. Always read both possible collections before concluding
+// that an item is absent. If the format is genuinely unknown, fall back to an
+// explicit catalogue hint; without one, inspect all supported collections.
+function collectionsForStatusRead(mediaFormat, catalogHint) {
+  const formatCollection = collectionFromMediaFormat(mediaFormat);
+  if (formatCollection === 'shows') return ['shows', 'anime'];
+  if (formatCollection === 'movies') return ['movies', 'anime'];
+  const hintedCollection = COLLECTION_BY_CATALOG[catalogHint] || null;
+  return hintedCollection ? [hintedCollection] : COLLECTIONS;
+}
+
 function lampaFavoriteCollection(card) {
   return collectionFromMediaFormat(card.mediaFormat) || 'unknown';
 }
@@ -224,7 +237,7 @@ export function createWatchlistService({
 
   async function resolveCard(card, { load = true } = {}) {
     let { normalized, context, collection: hint } = normalizeCard(card);
-    const collections = hint ? [hint] : COLLECTIONS;
+    const collections = collectionsForStatusRead(normalized.mediaFormat, hint);
     const itemsByCollection = load
       ? await library.getCollections(collections)
       : library.getCachedCollections();
@@ -433,6 +446,22 @@ export function createWatchlistService({
     return true;
   }
 
+  function linkedCardForStatusChange(link) {
+    const card = {
+      id: link?.lampa_id,
+      title: link?.title || '',
+      year: link?.year || null,
+      ids: { ...(link?.ids || {}) }
+    };
+    const mediaFormat = link?.lampa_collection === 'shows'
+      ? 'tv'
+      : link?.lampa_collection === 'movies' ? 'movie' : '';
+    if (mediaFormat) card.media_type = mediaFormat;
+    const catalog = link?.catalog || (link?.collection === 'anime' ? 'anime' : link?.collection || 'unknown');
+    cardContext.remember(card, { catalog, mediaFormat: mediaFormat || 'unknown' });
+    return card;
+  }
+
   function removeLink(target, card = null) {
     const state = getState();
     const key = linkKey(target);
@@ -636,7 +665,9 @@ export function createWatchlistService({
       const state = getState();
       delete state.links[linked.key];
       saveState(state);
-      return { state: 'already-absent' };
+      const changeCard = linkedCardForStatusChange(linked.link);
+      emitStatusChange(changeCard, entry.status || null, { ...target, card: changeCard });
+      return { state: 'already-absent', card: changeCard };
     }
 
     markLocalMutation('remove', card);
@@ -648,6 +679,10 @@ export function createWatchlistService({
     const state = getState();
     delete state.links[linked.key];
     saveState(state);
+    // Reconciliation has confirmed the provider status and removed the
+    // linked Later card. Notify the open-card UI with the actual Later card,
+    // rather than the synthetic resolver card used internally above.
+    emitStatusChange(card, entry.status || null, target);
     return { state: 'removed', card };
   }
 
@@ -655,6 +690,7 @@ export function createWatchlistService({
     const state = getState();
     const link = state.links[linkKeyValue];
     if (!link) return { state: 'already-unlinked' };
+    const changeCard = linkedCardForStatusChange(link);
     const target = {
       collection: link.collection,
       item: { ids: link.ids || {}, title: link.title || '', year: link.year || null, runtime: link.runtime || null },
@@ -663,7 +699,7 @@ export function createWatchlistService({
         mediaFormat: link.lampa_collection === 'shows' ? 'tv' : 'movie',
         catalog: link.catalog || (link.collection === 'anime' ? 'anime' : link.collection)
       },
-      card: { id: link.lampa_id, media_type: link.lampa_collection === 'shows' ? 'tv' : 'movie' }
+      card: changeCard
     };
     const card = findLaterCard(target);
     if (!card) {
@@ -671,7 +707,8 @@ export function createWatchlistService({
       if (collision) return { state: 'collision' };
       delete state.links[linkKeyValue];
       saveState(state);
-      return { state: 'already-absent' };
+      emitStatusChange(changeCard, null, target);
+      return { state: 'already-absent', card: changeCard };
     }
     markLocalMutation('remove', card);
     mutationDepth += 1;
@@ -682,6 +719,7 @@ export function createWatchlistService({
     const updated = getState();
     delete updated.links[linkKeyValue];
     saveState(updated);
+    emitStatusChange(card || changeCard, null, { ...target, card: card || changeCard });
     return { state: 'removed', card };
   }
 

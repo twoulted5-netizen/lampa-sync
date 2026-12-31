@@ -1,14 +1,1730 @@
 /*
  * @name Lampa Sync
- * @description Lampa playback scrobbling and optional new-show Watching for Simkl AUTH V2.
- * @version 0.1.4
+ * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
+ * @version 0.1.6
  */
 (() => {
+  var __create = Object.create;
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __getProtoOf = Object.getPrototypeOf;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
   var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require : typeof Proxy !== "undefined" ? new Proxy(x, {
     get: (a, b) => (typeof require !== "undefined" ? require : a)[b]
   }) : x)(function(x) {
     if (typeof require !== "undefined") return require.apply(this, arguments);
     throw Error('Dynamic require of "' + x + '" is not supported');
+  });
+  var __commonJS = (cb, mod) => function __require2() {
+    try {
+      return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+    } catch (e) {
+      throw mod = 0, e;
+    }
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+    // If the importer is in node compatibility mode or this is not an ESM
+    // file that has been converted to a CommonJS file using a Babel-
+    // compatible transform (i.e. "__esModule" has not been set), then set
+    // "default" to the CommonJS "module.exports" for node compatibility.
+    isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+    mod
+  ));
+
+  // node_modules/qrcode-generator/qrcode.js
+  var require_qrcode = __commonJS({
+    "node_modules/qrcode-generator/qrcode.js"(exports, module) {
+      var qrcode2 = (function() {
+        var qrcode3 = function(typeNumber, errorCorrectionLevel) {
+          var PAD0 = 236;
+          var PAD1 = 17;
+          var _typeNumber = typeNumber;
+          var _errorCorrectionLevel = QRErrorCorrectionLevel[errorCorrectionLevel];
+          var _modules = null;
+          var _moduleCount = 0;
+          var _dataCache = null;
+          var _dataList = [];
+          var _this = {};
+          var makeImpl = function(test, maskPattern) {
+            _moduleCount = _typeNumber * 4 + 17;
+            _modules = (function(moduleCount) {
+              var modules = new Array(moduleCount);
+              for (var row = 0; row < moduleCount; row += 1) {
+                modules[row] = new Array(moduleCount);
+                for (var col = 0; col < moduleCount; col += 1) {
+                  modules[row][col] = null;
+                }
+              }
+              return modules;
+            })(_moduleCount);
+            setupPositionProbePattern(0, 0);
+            setupPositionProbePattern(_moduleCount - 7, 0);
+            setupPositionProbePattern(0, _moduleCount - 7);
+            setupPositionAdjustPattern();
+            setupTimingPattern();
+            setupTypeInfo(test, maskPattern);
+            if (_typeNumber >= 7) {
+              setupTypeNumber(test);
+            }
+            if (_dataCache == null) {
+              _dataCache = createData(_typeNumber, _errorCorrectionLevel, _dataList);
+            }
+            mapData(_dataCache, maskPattern);
+          };
+          var setupPositionProbePattern = function(row, col) {
+            for (var r = -1; r <= 7; r += 1) {
+              if (row + r <= -1 || _moduleCount <= row + r) continue;
+              for (var c = -1; c <= 7; c += 1) {
+                if (col + c <= -1 || _moduleCount <= col + c) continue;
+                if (0 <= r && r <= 6 && (c == 0 || c == 6) || 0 <= c && c <= 6 && (r == 0 || r == 6) || 2 <= r && r <= 4 && 2 <= c && c <= 4) {
+                  _modules[row + r][col + c] = true;
+                } else {
+                  _modules[row + r][col + c] = false;
+                }
+              }
+            }
+          };
+          var getBestMaskPattern = function() {
+            var minLostPoint = 0;
+            var pattern = 0;
+            for (var i = 0; i < 8; i += 1) {
+              makeImpl(true, i);
+              var lostPoint = QRUtil.getLostPoint(_this);
+              if (i == 0 || minLostPoint > lostPoint) {
+                minLostPoint = lostPoint;
+                pattern = i;
+              }
+            }
+            return pattern;
+          };
+          var setupTimingPattern = function() {
+            for (var r = 8; r < _moduleCount - 8; r += 1) {
+              if (_modules[r][6] != null) {
+                continue;
+              }
+              _modules[r][6] = r % 2 == 0;
+            }
+            for (var c = 8; c < _moduleCount - 8; c += 1) {
+              if (_modules[6][c] != null) {
+                continue;
+              }
+              _modules[6][c] = c % 2 == 0;
+            }
+          };
+          var setupPositionAdjustPattern = function() {
+            var pos = QRUtil.getPatternPosition(_typeNumber);
+            for (var i = 0; i < pos.length; i += 1) {
+              for (var j = 0; j < pos.length; j += 1) {
+                var row = pos[i];
+                var col = pos[j];
+                if (_modules[row][col] != null) {
+                  continue;
+                }
+                for (var r = -2; r <= 2; r += 1) {
+                  for (var c = -2; c <= 2; c += 1) {
+                    if (r == -2 || r == 2 || c == -2 || c == 2 || r == 0 && c == 0) {
+                      _modules[row + r][col + c] = true;
+                    } else {
+                      _modules[row + r][col + c] = false;
+                    }
+                  }
+                }
+              }
+            }
+          };
+          var setupTypeNumber = function(test) {
+            var bits = QRUtil.getBCHTypeNumber(_typeNumber);
+            for (var i = 0; i < 18; i += 1) {
+              var mod = !test && (bits >> i & 1) == 1;
+              _modules[Math.floor(i / 3)][i % 3 + _moduleCount - 8 - 3] = mod;
+            }
+            for (var i = 0; i < 18; i += 1) {
+              var mod = !test && (bits >> i & 1) == 1;
+              _modules[i % 3 + _moduleCount - 8 - 3][Math.floor(i / 3)] = mod;
+            }
+          };
+          var setupTypeInfo = function(test, maskPattern) {
+            var data = _errorCorrectionLevel << 3 | maskPattern;
+            var bits = QRUtil.getBCHTypeInfo(data);
+            for (var i = 0; i < 15; i += 1) {
+              var mod = !test && (bits >> i & 1) == 1;
+              if (i < 6) {
+                _modules[i][8] = mod;
+              } else if (i < 8) {
+                _modules[i + 1][8] = mod;
+              } else {
+                _modules[_moduleCount - 15 + i][8] = mod;
+              }
+            }
+            for (var i = 0; i < 15; i += 1) {
+              var mod = !test && (bits >> i & 1) == 1;
+              if (i < 8) {
+                _modules[8][_moduleCount - i - 1] = mod;
+              } else if (i < 9) {
+                _modules[8][15 - i - 1 + 1] = mod;
+              } else {
+                _modules[8][15 - i - 1] = mod;
+              }
+            }
+            _modules[_moduleCount - 8][8] = !test;
+          };
+          var mapData = function(data, maskPattern) {
+            var inc = -1;
+            var row = _moduleCount - 1;
+            var bitIndex = 7;
+            var byteIndex = 0;
+            var maskFunc = QRUtil.getMaskFunction(maskPattern);
+            for (var col = _moduleCount - 1; col > 0; col -= 2) {
+              if (col == 6) col -= 1;
+              while (true) {
+                for (var c = 0; c < 2; c += 1) {
+                  if (_modules[row][col - c] == null) {
+                    var dark = false;
+                    if (byteIndex < data.length) {
+                      dark = (data[byteIndex] >>> bitIndex & 1) == 1;
+                    }
+                    var mask = maskFunc(row, col - c);
+                    if (mask) {
+                      dark = !dark;
+                    }
+                    _modules[row][col - c] = dark;
+                    bitIndex -= 1;
+                    if (bitIndex == -1) {
+                      byteIndex += 1;
+                      bitIndex = 7;
+                    }
+                  }
+                }
+                row += inc;
+                if (row < 0 || _moduleCount <= row) {
+                  row -= inc;
+                  inc = -inc;
+                  break;
+                }
+              }
+            }
+          };
+          var createBytes = function(buffer, rsBlocks) {
+            var offset = 0;
+            var maxDcCount = 0;
+            var maxEcCount = 0;
+            var dcdata = new Array(rsBlocks.length);
+            var ecdata = new Array(rsBlocks.length);
+            for (var r = 0; r < rsBlocks.length; r += 1) {
+              var dcCount = rsBlocks[r].dataCount;
+              var ecCount = rsBlocks[r].totalCount - dcCount;
+              maxDcCount = Math.max(maxDcCount, dcCount);
+              maxEcCount = Math.max(maxEcCount, ecCount);
+              dcdata[r] = new Array(dcCount);
+              for (var i = 0; i < dcdata[r].length; i += 1) {
+                dcdata[r][i] = 255 & buffer.getBuffer()[i + offset];
+              }
+              offset += dcCount;
+              var rsPoly = QRUtil.getErrorCorrectPolynomial(ecCount);
+              var rawPoly = qrPolynomial(dcdata[r], rsPoly.getLength() - 1);
+              var modPoly = rawPoly.mod(rsPoly);
+              ecdata[r] = new Array(rsPoly.getLength() - 1);
+              for (var i = 0; i < ecdata[r].length; i += 1) {
+                var modIndex = i + modPoly.getLength() - ecdata[r].length;
+                ecdata[r][i] = modIndex >= 0 ? modPoly.getAt(modIndex) : 0;
+              }
+            }
+            var totalCodeCount = 0;
+            for (var i = 0; i < rsBlocks.length; i += 1) {
+              totalCodeCount += rsBlocks[i].totalCount;
+            }
+            var data = new Array(totalCodeCount);
+            var index = 0;
+            for (var i = 0; i < maxDcCount; i += 1) {
+              for (var r = 0; r < rsBlocks.length; r += 1) {
+                if (i < dcdata[r].length) {
+                  data[index] = dcdata[r][i];
+                  index += 1;
+                }
+              }
+            }
+            for (var i = 0; i < maxEcCount; i += 1) {
+              for (var r = 0; r < rsBlocks.length; r += 1) {
+                if (i < ecdata[r].length) {
+                  data[index] = ecdata[r][i];
+                  index += 1;
+                }
+              }
+            }
+            return data;
+          };
+          var createData = function(typeNumber2, errorCorrectionLevel2, dataList) {
+            var rsBlocks = QRRSBlock.getRSBlocks(typeNumber2, errorCorrectionLevel2);
+            var buffer = qrBitBuffer();
+            for (var i = 0; i < dataList.length; i += 1) {
+              var data = dataList[i];
+              buffer.put(data.getMode(), 4);
+              buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber2));
+              data.write(buffer);
+            }
+            var totalDataCount = 0;
+            for (var i = 0; i < rsBlocks.length; i += 1) {
+              totalDataCount += rsBlocks[i].dataCount;
+            }
+            if (buffer.getLengthInBits() > totalDataCount * 8) {
+              throw "code length overflow. (" + buffer.getLengthInBits() + ">" + totalDataCount * 8 + ")";
+            }
+            if (buffer.getLengthInBits() + 4 <= totalDataCount * 8) {
+              buffer.put(0, 4);
+            }
+            while (buffer.getLengthInBits() % 8 != 0) {
+              buffer.putBit(false);
+            }
+            while (true) {
+              if (buffer.getLengthInBits() >= totalDataCount * 8) {
+                break;
+              }
+              buffer.put(PAD0, 8);
+              if (buffer.getLengthInBits() >= totalDataCount * 8) {
+                break;
+              }
+              buffer.put(PAD1, 8);
+            }
+            return createBytes(buffer, rsBlocks);
+          };
+          _this.addData = function(data, mode) {
+            mode = mode || "Byte";
+            var newData = null;
+            switch (mode) {
+              case "Numeric":
+                newData = qrNumber(data);
+                break;
+              case "Alphanumeric":
+                newData = qrAlphaNum(data);
+                break;
+              case "Byte":
+                newData = qr8BitByte(data);
+                break;
+              case "Kanji":
+                newData = qrKanji(data);
+                break;
+              default:
+                throw "mode:" + mode;
+            }
+            _dataList.push(newData);
+            _dataCache = null;
+          };
+          _this.isDark = function(row, col) {
+            if (row < 0 || _moduleCount <= row || col < 0 || _moduleCount <= col) {
+              throw row + "," + col;
+            }
+            return _modules[row][col];
+          };
+          _this.getModuleCount = function() {
+            return _moduleCount;
+          };
+          _this.make = function() {
+            if (_typeNumber < 1) {
+              var typeNumber2 = 1;
+              for (; typeNumber2 < 40; typeNumber2++) {
+                var rsBlocks = QRRSBlock.getRSBlocks(typeNumber2, _errorCorrectionLevel);
+                var buffer = qrBitBuffer();
+                for (var i = 0; i < _dataList.length; i++) {
+                  var data = _dataList[i];
+                  buffer.put(data.getMode(), 4);
+                  buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber2));
+                  data.write(buffer);
+                }
+                var totalDataCount = 0;
+                for (var i = 0; i < rsBlocks.length; i++) {
+                  totalDataCount += rsBlocks[i].dataCount;
+                }
+                if (buffer.getLengthInBits() <= totalDataCount * 8) {
+                  break;
+                }
+              }
+              _typeNumber = typeNumber2;
+            }
+            makeImpl(false, getBestMaskPattern());
+          };
+          _this.createTableTag = function(cellSize, margin) {
+            cellSize = cellSize || 2;
+            margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+            var qrHtml = "";
+            qrHtml += '<table style="';
+            qrHtml += " border-width: 0px; border-style: none;";
+            qrHtml += " border-collapse: collapse;";
+            qrHtml += " padding: 0px; margin: " + margin + "px;";
+            qrHtml += '">';
+            qrHtml += "<tbody>";
+            for (var r = 0; r < _this.getModuleCount(); r += 1) {
+              qrHtml += "<tr>";
+              for (var c = 0; c < _this.getModuleCount(); c += 1) {
+                qrHtml += '<td style="';
+                qrHtml += " border-width: 0px; border-style: none;";
+                qrHtml += " border-collapse: collapse;";
+                qrHtml += " padding: 0px; margin: 0px;";
+                qrHtml += " width: " + cellSize + "px;";
+                qrHtml += " height: " + cellSize + "px;";
+                qrHtml += " background-color: ";
+                qrHtml += _this.isDark(r, c) ? "#000000" : "#ffffff";
+                qrHtml += ";";
+                qrHtml += '"/>';
+              }
+              qrHtml += "</tr>";
+            }
+            qrHtml += "</tbody>";
+            qrHtml += "</table>";
+            return qrHtml;
+          };
+          _this.createSvgTag = function(cellSize, margin, alt, title) {
+            var opts = {};
+            if (typeof arguments[0] == "object") {
+              opts = arguments[0];
+              cellSize = opts.cellSize;
+              margin = opts.margin;
+              alt = opts.alt;
+              title = opts.title;
+            }
+            cellSize = cellSize || 2;
+            margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+            alt = typeof alt === "string" ? { text: alt } : alt || {};
+            alt.text = alt.text || null;
+            alt.id = alt.text ? alt.id || "qrcode-description" : null;
+            title = typeof title === "string" ? { text: title } : title || {};
+            title.text = title.text || null;
+            title.id = title.text ? title.id || "qrcode-title" : null;
+            var size = _this.getModuleCount() * cellSize + margin * 2;
+            var c, mc, r, mr, qrSvg = "", rect;
+            rect = "l" + cellSize + ",0 0," + cellSize + " -" + cellSize + ",0 0,-" + cellSize + "z ";
+            qrSvg += '<svg version="1.1" xmlns="http://www.w3.org/2000/svg"';
+            qrSvg += !opts.scalable ? ' width="' + size + 'px" height="' + size + 'px"' : "";
+            qrSvg += ' viewBox="0 0 ' + size + " " + size + '" ';
+            qrSvg += ' preserveAspectRatio="xMinYMin meet"';
+            qrSvg += title.text || alt.text ? ' role="img" aria-labelledby="' + escapeXml([title.id, alt.id].join(" ").trim()) + '"' : "";
+            qrSvg += ">";
+            qrSvg += title.text ? '<title id="' + escapeXml(title.id) + '">' + escapeXml(title.text) + "</title>" : "";
+            qrSvg += alt.text ? '<description id="' + escapeXml(alt.id) + '">' + escapeXml(alt.text) + "</description>" : "";
+            qrSvg += '<rect width="100%" height="100%" fill="white" cx="0" cy="0"/>';
+            qrSvg += '<path d="';
+            for (r = 0; r < _this.getModuleCount(); r += 1) {
+              mr = r * cellSize + margin;
+              for (c = 0; c < _this.getModuleCount(); c += 1) {
+                if (_this.isDark(r, c)) {
+                  mc = c * cellSize + margin;
+                  qrSvg += "M" + mc + "," + mr + rect;
+                }
+              }
+            }
+            qrSvg += '" stroke="transparent" fill="black"/>';
+            qrSvg += "</svg>";
+            return qrSvg;
+          };
+          _this.createDataURL = function(cellSize, margin) {
+            cellSize = cellSize || 2;
+            margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+            var size = _this.getModuleCount() * cellSize + margin * 2;
+            var min = margin;
+            var max = size - margin;
+            return createDataURL(size, size, function(x, y) {
+              if (min <= x && x < max && min <= y && y < max) {
+                var c = Math.floor((x - min) / cellSize);
+                var r = Math.floor((y - min) / cellSize);
+                return _this.isDark(r, c) ? 0 : 1;
+              } else {
+                return 1;
+              }
+            });
+          };
+          _this.createImgTag = function(cellSize, margin, alt) {
+            cellSize = cellSize || 2;
+            margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+            var size = _this.getModuleCount() * cellSize + margin * 2;
+            var img = "";
+            img += "<img";
+            img += ' src="';
+            img += _this.createDataURL(cellSize, margin);
+            img += '"';
+            img += ' width="';
+            img += size;
+            img += '"';
+            img += ' height="';
+            img += size;
+            img += '"';
+            if (alt) {
+              img += ' alt="';
+              img += escapeXml(alt);
+              img += '"';
+            }
+            img += "/>";
+            return img;
+          };
+          var escapeXml = function(s) {
+            var escaped = "";
+            for (var i = 0; i < s.length; i += 1) {
+              var c = s.charAt(i);
+              switch (c) {
+                case "<":
+                  escaped += "&lt;";
+                  break;
+                case ">":
+                  escaped += "&gt;";
+                  break;
+                case "&":
+                  escaped += "&amp;";
+                  break;
+                case '"':
+                  escaped += "&quot;";
+                  break;
+                default:
+                  escaped += c;
+                  break;
+              }
+            }
+            return escaped;
+          };
+          var _createHalfASCII = function(margin) {
+            var cellSize = 1;
+            margin = typeof margin == "undefined" ? cellSize * 2 : margin;
+            var size = _this.getModuleCount() * cellSize + margin * 2;
+            var min = margin;
+            var max = size - margin;
+            var y, x, r1, r2, p;
+            var blocks = {
+              "\u2588\u2588": "\u2588",
+              "\u2588 ": "\u2580",
+              " \u2588": "\u2584",
+              "  ": " "
+            };
+            var blocksLastLineNoMargin = {
+              "\u2588\u2588": "\u2580",
+              "\u2588 ": "\u2580",
+              " \u2588": " ",
+              "  ": " "
+            };
+            var ascii = "";
+            for (y = 0; y < size; y += 2) {
+              r1 = Math.floor((y - min) / cellSize);
+              r2 = Math.floor((y + 1 - min) / cellSize);
+              for (x = 0; x < size; x += 1) {
+                p = "\u2588";
+                if (min <= x && x < max && min <= y && y < max && _this.isDark(r1, Math.floor((x - min) / cellSize))) {
+                  p = " ";
+                }
+                if (min <= x && x < max && min <= y + 1 && y + 1 < max && _this.isDark(r2, Math.floor((x - min) / cellSize))) {
+                  p += " ";
+                } else {
+                  p += "\u2588";
+                }
+                ascii += margin < 1 && y + 1 >= max ? blocksLastLineNoMargin[p] : blocks[p];
+              }
+              ascii += "\n";
+            }
+            if (size % 2 && margin > 0) {
+              return ascii.substring(0, ascii.length - size - 1) + Array(size + 1).join("\u2580");
+            }
+            return ascii.substring(0, ascii.length - 1);
+          };
+          _this.createASCII = function(cellSize, margin) {
+            cellSize = cellSize || 1;
+            if (cellSize < 2) {
+              return _createHalfASCII(margin);
+            }
+            cellSize -= 1;
+            margin = typeof margin == "undefined" ? cellSize * 2 : margin;
+            var size = _this.getModuleCount() * cellSize + margin * 2;
+            var min = margin;
+            var max = size - margin;
+            var y, x, r, p;
+            var white = Array(cellSize + 1).join("\u2588\u2588");
+            var black = Array(cellSize + 1).join("  ");
+            var ascii = "";
+            var line = "";
+            for (y = 0; y < size; y += 1) {
+              r = Math.floor((y - min) / cellSize);
+              line = "";
+              for (x = 0; x < size; x += 1) {
+                p = 1;
+                if (min <= x && x < max && min <= y && y < max && _this.isDark(r, Math.floor((x - min) / cellSize))) {
+                  p = 0;
+                }
+                line += p ? white : black;
+              }
+              for (r = 0; r < cellSize; r += 1) {
+                ascii += line + "\n";
+              }
+            }
+            return ascii.substring(0, ascii.length - 1);
+          };
+          _this.renderTo2dContext = function(context, cellSize) {
+            cellSize = cellSize || 2;
+            var length = _this.getModuleCount();
+            for (var row = 0; row < length; row++) {
+              for (var col = 0; col < length; col++) {
+                context.fillStyle = _this.isDark(row, col) ? "black" : "white";
+                context.fillRect(row * cellSize, col * cellSize, cellSize, cellSize);
+              }
+            }
+          };
+          return _this;
+        };
+        qrcode3.stringToBytesFuncs = {
+          "default": function(s) {
+            var bytes = [];
+            for (var i = 0; i < s.length; i += 1) {
+              var c = s.charCodeAt(i);
+              bytes.push(c & 255);
+            }
+            return bytes;
+          }
+        };
+        qrcode3.stringToBytes = qrcode3.stringToBytesFuncs["default"];
+        qrcode3.createStringToBytes = function(unicodeData, numChars) {
+          var unicodeMap = (function() {
+            var bin = base64DecodeInputStream(unicodeData);
+            var read = function() {
+              var b = bin.read();
+              if (b == -1) throw "eof";
+              return b;
+            };
+            var count = 0;
+            var unicodeMap2 = {};
+            while (true) {
+              var b0 = bin.read();
+              if (b0 == -1) break;
+              var b1 = read();
+              var b2 = read();
+              var b3 = read();
+              var k = String.fromCharCode(b0 << 8 | b1);
+              var v = b2 << 8 | b3;
+              unicodeMap2[k] = v;
+              count += 1;
+            }
+            if (count != numChars) {
+              throw count + " != " + numChars;
+            }
+            return unicodeMap2;
+          })();
+          var unknownChar = "?".charCodeAt(0);
+          return function(s) {
+            var bytes = [];
+            for (var i = 0; i < s.length; i += 1) {
+              var c = s.charCodeAt(i);
+              if (c < 128) {
+                bytes.push(c);
+              } else {
+                var b = unicodeMap[s.charAt(i)];
+                if (typeof b == "number") {
+                  if ((b & 255) == b) {
+                    bytes.push(b);
+                  } else {
+                    bytes.push(b >>> 8);
+                    bytes.push(b & 255);
+                  }
+                } else {
+                  bytes.push(unknownChar);
+                }
+              }
+            }
+            return bytes;
+          };
+        };
+        var QRMode = {
+          MODE_NUMBER: 1 << 0,
+          MODE_ALPHA_NUM: 1 << 1,
+          MODE_8BIT_BYTE: 1 << 2,
+          MODE_KANJI: 1 << 3
+        };
+        var QRErrorCorrectionLevel = {
+          L: 1,
+          M: 0,
+          Q: 3,
+          H: 2
+        };
+        var QRMaskPattern = {
+          PATTERN000: 0,
+          PATTERN001: 1,
+          PATTERN010: 2,
+          PATTERN011: 3,
+          PATTERN100: 4,
+          PATTERN101: 5,
+          PATTERN110: 6,
+          PATTERN111: 7
+        };
+        var QRUtil = (function() {
+          var PATTERN_POSITION_TABLE = [
+            [],
+            [6, 18],
+            [6, 22],
+            [6, 26],
+            [6, 30],
+            [6, 34],
+            [6, 22, 38],
+            [6, 24, 42],
+            [6, 26, 46],
+            [6, 28, 50],
+            [6, 30, 54],
+            [6, 32, 58],
+            [6, 34, 62],
+            [6, 26, 46, 66],
+            [6, 26, 48, 70],
+            [6, 26, 50, 74],
+            [6, 30, 54, 78],
+            [6, 30, 56, 82],
+            [6, 30, 58, 86],
+            [6, 34, 62, 90],
+            [6, 28, 50, 72, 94],
+            [6, 26, 50, 74, 98],
+            [6, 30, 54, 78, 102],
+            [6, 28, 54, 80, 106],
+            [6, 32, 58, 84, 110],
+            [6, 30, 58, 86, 114],
+            [6, 34, 62, 90, 118],
+            [6, 26, 50, 74, 98, 122],
+            [6, 30, 54, 78, 102, 126],
+            [6, 26, 52, 78, 104, 130],
+            [6, 30, 56, 82, 108, 134],
+            [6, 34, 60, 86, 112, 138],
+            [6, 30, 58, 86, 114, 142],
+            [6, 34, 62, 90, 118, 146],
+            [6, 30, 54, 78, 102, 126, 150],
+            [6, 24, 50, 76, 102, 128, 154],
+            [6, 28, 54, 80, 106, 132, 158],
+            [6, 32, 58, 84, 110, 136, 162],
+            [6, 26, 54, 82, 110, 138, 166],
+            [6, 30, 58, 86, 114, 142, 170]
+          ];
+          var G15 = 1 << 10 | 1 << 8 | 1 << 5 | 1 << 4 | 1 << 2 | 1 << 1 | 1 << 0;
+          var G18 = 1 << 12 | 1 << 11 | 1 << 10 | 1 << 9 | 1 << 8 | 1 << 5 | 1 << 2 | 1 << 0;
+          var G15_MASK = 1 << 14 | 1 << 12 | 1 << 10 | 1 << 4 | 1 << 1;
+          var _this = {};
+          var getBCHDigit = function(data) {
+            var digit = 0;
+            while (data != 0) {
+              digit += 1;
+              data >>>= 1;
+            }
+            return digit;
+          };
+          _this.getBCHTypeInfo = function(data) {
+            var d = data << 10;
+            while (getBCHDigit(d) - getBCHDigit(G15) >= 0) {
+              d ^= G15 << getBCHDigit(d) - getBCHDigit(G15);
+            }
+            return (data << 10 | d) ^ G15_MASK;
+          };
+          _this.getBCHTypeNumber = function(data) {
+            var d = data << 12;
+            while (getBCHDigit(d) - getBCHDigit(G18) >= 0) {
+              d ^= G18 << getBCHDigit(d) - getBCHDigit(G18);
+            }
+            return data << 12 | d;
+          };
+          _this.getPatternPosition = function(typeNumber) {
+            return PATTERN_POSITION_TABLE[typeNumber - 1];
+          };
+          _this.getMaskFunction = function(maskPattern) {
+            switch (maskPattern) {
+              case QRMaskPattern.PATTERN000:
+                return function(i, j) {
+                  return (i + j) % 2 == 0;
+                };
+              case QRMaskPattern.PATTERN001:
+                return function(i, j) {
+                  return i % 2 == 0;
+                };
+              case QRMaskPattern.PATTERN010:
+                return function(i, j) {
+                  return j % 3 == 0;
+                };
+              case QRMaskPattern.PATTERN011:
+                return function(i, j) {
+                  return (i + j) % 3 == 0;
+                };
+              case QRMaskPattern.PATTERN100:
+                return function(i, j) {
+                  return (Math.floor(i / 2) + Math.floor(j / 3)) % 2 == 0;
+                };
+              case QRMaskPattern.PATTERN101:
+                return function(i, j) {
+                  return i * j % 2 + i * j % 3 == 0;
+                };
+              case QRMaskPattern.PATTERN110:
+                return function(i, j) {
+                  return (i * j % 2 + i * j % 3) % 2 == 0;
+                };
+              case QRMaskPattern.PATTERN111:
+                return function(i, j) {
+                  return (i * j % 3 + (i + j) % 2) % 2 == 0;
+                };
+              default:
+                throw "bad maskPattern:" + maskPattern;
+            }
+          };
+          _this.getErrorCorrectPolynomial = function(errorCorrectLength) {
+            var a = qrPolynomial([1], 0);
+            for (var i = 0; i < errorCorrectLength; i += 1) {
+              a = a.multiply(qrPolynomial([1, QRMath.gexp(i)], 0));
+            }
+            return a;
+          };
+          _this.getLengthInBits = function(mode, type) {
+            if (1 <= type && type < 10) {
+              switch (mode) {
+                case QRMode.MODE_NUMBER:
+                  return 10;
+                case QRMode.MODE_ALPHA_NUM:
+                  return 9;
+                case QRMode.MODE_8BIT_BYTE:
+                  return 8;
+                case QRMode.MODE_KANJI:
+                  return 8;
+                default:
+                  throw "mode:" + mode;
+              }
+            } else if (type < 27) {
+              switch (mode) {
+                case QRMode.MODE_NUMBER:
+                  return 12;
+                case QRMode.MODE_ALPHA_NUM:
+                  return 11;
+                case QRMode.MODE_8BIT_BYTE:
+                  return 16;
+                case QRMode.MODE_KANJI:
+                  return 10;
+                default:
+                  throw "mode:" + mode;
+              }
+            } else if (type < 41) {
+              switch (mode) {
+                case QRMode.MODE_NUMBER:
+                  return 14;
+                case QRMode.MODE_ALPHA_NUM:
+                  return 13;
+                case QRMode.MODE_8BIT_BYTE:
+                  return 16;
+                case QRMode.MODE_KANJI:
+                  return 12;
+                default:
+                  throw "mode:" + mode;
+              }
+            } else {
+              throw "type:" + type;
+            }
+          };
+          _this.getLostPoint = function(qrcode4) {
+            var moduleCount = qrcode4.getModuleCount();
+            var lostPoint = 0;
+            for (var row = 0; row < moduleCount; row += 1) {
+              for (var col = 0; col < moduleCount; col += 1) {
+                var sameCount = 0;
+                var dark = qrcode4.isDark(row, col);
+                for (var r = -1; r <= 1; r += 1) {
+                  if (row + r < 0 || moduleCount <= row + r) {
+                    continue;
+                  }
+                  for (var c = -1; c <= 1; c += 1) {
+                    if (col + c < 0 || moduleCount <= col + c) {
+                      continue;
+                    }
+                    if (r == 0 && c == 0) {
+                      continue;
+                    }
+                    if (dark == qrcode4.isDark(row + r, col + c)) {
+                      sameCount += 1;
+                    }
+                  }
+                }
+                if (sameCount > 5) {
+                  lostPoint += 3 + sameCount - 5;
+                }
+              }
+            }
+            ;
+            for (var row = 0; row < moduleCount - 1; row += 1) {
+              for (var col = 0; col < moduleCount - 1; col += 1) {
+                var count = 0;
+                if (qrcode4.isDark(row, col)) count += 1;
+                if (qrcode4.isDark(row + 1, col)) count += 1;
+                if (qrcode4.isDark(row, col + 1)) count += 1;
+                if (qrcode4.isDark(row + 1, col + 1)) count += 1;
+                if (count == 0 || count == 4) {
+                  lostPoint += 3;
+                }
+              }
+            }
+            for (var row = 0; row < moduleCount; row += 1) {
+              for (var col = 0; col < moduleCount - 6; col += 1) {
+                if (qrcode4.isDark(row, col) && !qrcode4.isDark(row, col + 1) && qrcode4.isDark(row, col + 2) && qrcode4.isDark(row, col + 3) && qrcode4.isDark(row, col + 4) && !qrcode4.isDark(row, col + 5) && qrcode4.isDark(row, col + 6)) {
+                  lostPoint += 40;
+                }
+              }
+            }
+            for (var col = 0; col < moduleCount; col += 1) {
+              for (var row = 0; row < moduleCount - 6; row += 1) {
+                if (qrcode4.isDark(row, col) && !qrcode4.isDark(row + 1, col) && qrcode4.isDark(row + 2, col) && qrcode4.isDark(row + 3, col) && qrcode4.isDark(row + 4, col) && !qrcode4.isDark(row + 5, col) && qrcode4.isDark(row + 6, col)) {
+                  lostPoint += 40;
+                }
+              }
+            }
+            var darkCount = 0;
+            for (var col = 0; col < moduleCount; col += 1) {
+              for (var row = 0; row < moduleCount; row += 1) {
+                if (qrcode4.isDark(row, col)) {
+                  darkCount += 1;
+                }
+              }
+            }
+            var ratio = Math.abs(100 * darkCount / moduleCount / moduleCount - 50) / 5;
+            lostPoint += ratio * 10;
+            return lostPoint;
+          };
+          return _this;
+        })();
+        var QRMath = (function() {
+          var EXP_TABLE = new Array(256);
+          var LOG_TABLE = new Array(256);
+          for (var i = 0; i < 8; i += 1) {
+            EXP_TABLE[i] = 1 << i;
+          }
+          for (var i = 8; i < 256; i += 1) {
+            EXP_TABLE[i] = EXP_TABLE[i - 4] ^ EXP_TABLE[i - 5] ^ EXP_TABLE[i - 6] ^ EXP_TABLE[i - 8];
+          }
+          for (var i = 0; i < 255; i += 1) {
+            LOG_TABLE[EXP_TABLE[i]] = i;
+          }
+          var _this = {};
+          _this.glog = function(n) {
+            if (n < 1) {
+              throw "glog(" + n + ")";
+            }
+            return LOG_TABLE[n];
+          };
+          _this.gexp = function(n) {
+            while (n < 0) {
+              n += 255;
+            }
+            while (n >= 256) {
+              n -= 255;
+            }
+            return EXP_TABLE[n];
+          };
+          return _this;
+        })();
+        function qrPolynomial(num, shift) {
+          if (typeof num.length == "undefined") {
+            throw num.length + "/" + shift;
+          }
+          var _num = (function() {
+            var offset = 0;
+            while (offset < num.length && num[offset] == 0) {
+              offset += 1;
+            }
+            var _num2 = new Array(num.length - offset + shift);
+            for (var i = 0; i < num.length - offset; i += 1) {
+              _num2[i] = num[i + offset];
+            }
+            return _num2;
+          })();
+          var _this = {};
+          _this.getAt = function(index) {
+            return _num[index];
+          };
+          _this.getLength = function() {
+            return _num.length;
+          };
+          _this.multiply = function(e) {
+            var num2 = new Array(_this.getLength() + e.getLength() - 1);
+            for (var i = 0; i < _this.getLength(); i += 1) {
+              for (var j = 0; j < e.getLength(); j += 1) {
+                num2[i + j] ^= QRMath.gexp(QRMath.glog(_this.getAt(i)) + QRMath.glog(e.getAt(j)));
+              }
+            }
+            return qrPolynomial(num2, 0);
+          };
+          _this.mod = function(e) {
+            if (_this.getLength() - e.getLength() < 0) {
+              return _this;
+            }
+            var ratio = QRMath.glog(_this.getAt(0)) - QRMath.glog(e.getAt(0));
+            var num2 = new Array(_this.getLength());
+            for (var i = 0; i < _this.getLength(); i += 1) {
+              num2[i] = _this.getAt(i);
+            }
+            for (var i = 0; i < e.getLength(); i += 1) {
+              num2[i] ^= QRMath.gexp(QRMath.glog(e.getAt(i)) + ratio);
+            }
+            return qrPolynomial(num2, 0).mod(e);
+          };
+          return _this;
+        }
+        ;
+        var QRRSBlock = (function() {
+          var RS_BLOCK_TABLE = [
+            // L
+            // M
+            // Q
+            // H
+            // 1
+            [1, 26, 19],
+            [1, 26, 16],
+            [1, 26, 13],
+            [1, 26, 9],
+            // 2
+            [1, 44, 34],
+            [1, 44, 28],
+            [1, 44, 22],
+            [1, 44, 16],
+            // 3
+            [1, 70, 55],
+            [1, 70, 44],
+            [2, 35, 17],
+            [2, 35, 13],
+            // 4
+            [1, 100, 80],
+            [2, 50, 32],
+            [2, 50, 24],
+            [4, 25, 9],
+            // 5
+            [1, 134, 108],
+            [2, 67, 43],
+            [2, 33, 15, 2, 34, 16],
+            [2, 33, 11, 2, 34, 12],
+            // 6
+            [2, 86, 68],
+            [4, 43, 27],
+            [4, 43, 19],
+            [4, 43, 15],
+            // 7
+            [2, 98, 78],
+            [4, 49, 31],
+            [2, 32, 14, 4, 33, 15],
+            [4, 39, 13, 1, 40, 14],
+            // 8
+            [2, 121, 97],
+            [2, 60, 38, 2, 61, 39],
+            [4, 40, 18, 2, 41, 19],
+            [4, 40, 14, 2, 41, 15],
+            // 9
+            [2, 146, 116],
+            [3, 58, 36, 2, 59, 37],
+            [4, 36, 16, 4, 37, 17],
+            [4, 36, 12, 4, 37, 13],
+            // 10
+            [2, 86, 68, 2, 87, 69],
+            [4, 69, 43, 1, 70, 44],
+            [6, 43, 19, 2, 44, 20],
+            [6, 43, 15, 2, 44, 16],
+            // 11
+            [4, 101, 81],
+            [1, 80, 50, 4, 81, 51],
+            [4, 50, 22, 4, 51, 23],
+            [3, 36, 12, 8, 37, 13],
+            // 12
+            [2, 116, 92, 2, 117, 93],
+            [6, 58, 36, 2, 59, 37],
+            [4, 46, 20, 6, 47, 21],
+            [7, 42, 14, 4, 43, 15],
+            // 13
+            [4, 133, 107],
+            [8, 59, 37, 1, 60, 38],
+            [8, 44, 20, 4, 45, 21],
+            [12, 33, 11, 4, 34, 12],
+            // 14
+            [3, 145, 115, 1, 146, 116],
+            [4, 64, 40, 5, 65, 41],
+            [11, 36, 16, 5, 37, 17],
+            [11, 36, 12, 5, 37, 13],
+            // 15
+            [5, 109, 87, 1, 110, 88],
+            [5, 65, 41, 5, 66, 42],
+            [5, 54, 24, 7, 55, 25],
+            [11, 36, 12, 7, 37, 13],
+            // 16
+            [5, 122, 98, 1, 123, 99],
+            [7, 73, 45, 3, 74, 46],
+            [15, 43, 19, 2, 44, 20],
+            [3, 45, 15, 13, 46, 16],
+            // 17
+            [1, 135, 107, 5, 136, 108],
+            [10, 74, 46, 1, 75, 47],
+            [1, 50, 22, 15, 51, 23],
+            [2, 42, 14, 17, 43, 15],
+            // 18
+            [5, 150, 120, 1, 151, 121],
+            [9, 69, 43, 4, 70, 44],
+            [17, 50, 22, 1, 51, 23],
+            [2, 42, 14, 19, 43, 15],
+            // 19
+            [3, 141, 113, 4, 142, 114],
+            [3, 70, 44, 11, 71, 45],
+            [17, 47, 21, 4, 48, 22],
+            [9, 39, 13, 16, 40, 14],
+            // 20
+            [3, 135, 107, 5, 136, 108],
+            [3, 67, 41, 13, 68, 42],
+            [15, 54, 24, 5, 55, 25],
+            [15, 43, 15, 10, 44, 16],
+            // 21
+            [4, 144, 116, 4, 145, 117],
+            [17, 68, 42],
+            [17, 50, 22, 6, 51, 23],
+            [19, 46, 16, 6, 47, 17],
+            // 22
+            [2, 139, 111, 7, 140, 112],
+            [17, 74, 46],
+            [7, 54, 24, 16, 55, 25],
+            [34, 37, 13],
+            // 23
+            [4, 151, 121, 5, 152, 122],
+            [4, 75, 47, 14, 76, 48],
+            [11, 54, 24, 14, 55, 25],
+            [16, 45, 15, 14, 46, 16],
+            // 24
+            [6, 147, 117, 4, 148, 118],
+            [6, 73, 45, 14, 74, 46],
+            [11, 54, 24, 16, 55, 25],
+            [30, 46, 16, 2, 47, 17],
+            // 25
+            [8, 132, 106, 4, 133, 107],
+            [8, 75, 47, 13, 76, 48],
+            [7, 54, 24, 22, 55, 25],
+            [22, 45, 15, 13, 46, 16],
+            // 26
+            [10, 142, 114, 2, 143, 115],
+            [19, 74, 46, 4, 75, 47],
+            [28, 50, 22, 6, 51, 23],
+            [33, 46, 16, 4, 47, 17],
+            // 27
+            [8, 152, 122, 4, 153, 123],
+            [22, 73, 45, 3, 74, 46],
+            [8, 53, 23, 26, 54, 24],
+            [12, 45, 15, 28, 46, 16],
+            // 28
+            [3, 147, 117, 10, 148, 118],
+            [3, 73, 45, 23, 74, 46],
+            [4, 54, 24, 31, 55, 25],
+            [11, 45, 15, 31, 46, 16],
+            // 29
+            [7, 146, 116, 7, 147, 117],
+            [21, 73, 45, 7, 74, 46],
+            [1, 53, 23, 37, 54, 24],
+            [19, 45, 15, 26, 46, 16],
+            // 30
+            [5, 145, 115, 10, 146, 116],
+            [19, 75, 47, 10, 76, 48],
+            [15, 54, 24, 25, 55, 25],
+            [23, 45, 15, 25, 46, 16],
+            // 31
+            [13, 145, 115, 3, 146, 116],
+            [2, 74, 46, 29, 75, 47],
+            [42, 54, 24, 1, 55, 25],
+            [23, 45, 15, 28, 46, 16],
+            // 32
+            [17, 145, 115],
+            [10, 74, 46, 23, 75, 47],
+            [10, 54, 24, 35, 55, 25],
+            [19, 45, 15, 35, 46, 16],
+            // 33
+            [17, 145, 115, 1, 146, 116],
+            [14, 74, 46, 21, 75, 47],
+            [29, 54, 24, 19, 55, 25],
+            [11, 45, 15, 46, 46, 16],
+            // 34
+            [13, 145, 115, 6, 146, 116],
+            [14, 74, 46, 23, 75, 47],
+            [44, 54, 24, 7, 55, 25],
+            [59, 46, 16, 1, 47, 17],
+            // 35
+            [12, 151, 121, 7, 152, 122],
+            [12, 75, 47, 26, 76, 48],
+            [39, 54, 24, 14, 55, 25],
+            [22, 45, 15, 41, 46, 16],
+            // 36
+            [6, 151, 121, 14, 152, 122],
+            [6, 75, 47, 34, 76, 48],
+            [46, 54, 24, 10, 55, 25],
+            [2, 45, 15, 64, 46, 16],
+            // 37
+            [17, 152, 122, 4, 153, 123],
+            [29, 74, 46, 14, 75, 47],
+            [49, 54, 24, 10, 55, 25],
+            [24, 45, 15, 46, 46, 16],
+            // 38
+            [4, 152, 122, 18, 153, 123],
+            [13, 74, 46, 32, 75, 47],
+            [48, 54, 24, 14, 55, 25],
+            [42, 45, 15, 32, 46, 16],
+            // 39
+            [20, 147, 117, 4, 148, 118],
+            [40, 75, 47, 7, 76, 48],
+            [43, 54, 24, 22, 55, 25],
+            [10, 45, 15, 67, 46, 16],
+            // 40
+            [19, 148, 118, 6, 149, 119],
+            [18, 75, 47, 31, 76, 48],
+            [34, 54, 24, 34, 55, 25],
+            [20, 45, 15, 61, 46, 16]
+          ];
+          var qrRSBlock = function(totalCount, dataCount) {
+            var _this2 = {};
+            _this2.totalCount = totalCount;
+            _this2.dataCount = dataCount;
+            return _this2;
+          };
+          var _this = {};
+          var getRsBlockTable = function(typeNumber, errorCorrectionLevel) {
+            switch (errorCorrectionLevel) {
+              case QRErrorCorrectionLevel.L:
+                return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 0];
+              case QRErrorCorrectionLevel.M:
+                return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 1];
+              case QRErrorCorrectionLevel.Q:
+                return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 2];
+              case QRErrorCorrectionLevel.H:
+                return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 3];
+              default:
+                return void 0;
+            }
+          };
+          _this.getRSBlocks = function(typeNumber, errorCorrectionLevel) {
+            var rsBlock = getRsBlockTable(typeNumber, errorCorrectionLevel);
+            if (typeof rsBlock == "undefined") {
+              throw "bad rs block @ typeNumber:" + typeNumber + "/errorCorrectionLevel:" + errorCorrectionLevel;
+            }
+            var length = rsBlock.length / 3;
+            var list = [];
+            for (var i = 0; i < length; i += 1) {
+              var count = rsBlock[i * 3 + 0];
+              var totalCount = rsBlock[i * 3 + 1];
+              var dataCount = rsBlock[i * 3 + 2];
+              for (var j = 0; j < count; j += 1) {
+                list.push(qrRSBlock(totalCount, dataCount));
+              }
+            }
+            return list;
+          };
+          return _this;
+        })();
+        var qrBitBuffer = function() {
+          var _buffer = [];
+          var _length = 0;
+          var _this = {};
+          _this.getBuffer = function() {
+            return _buffer;
+          };
+          _this.getAt = function(index) {
+            var bufIndex = Math.floor(index / 8);
+            return (_buffer[bufIndex] >>> 7 - index % 8 & 1) == 1;
+          };
+          _this.put = function(num, length) {
+            for (var i = 0; i < length; i += 1) {
+              _this.putBit((num >>> length - i - 1 & 1) == 1);
+            }
+          };
+          _this.getLengthInBits = function() {
+            return _length;
+          };
+          _this.putBit = function(bit) {
+            var bufIndex = Math.floor(_length / 8);
+            if (_buffer.length <= bufIndex) {
+              _buffer.push(0);
+            }
+            if (bit) {
+              _buffer[bufIndex] |= 128 >>> _length % 8;
+            }
+            _length += 1;
+          };
+          return _this;
+        };
+        var qrNumber = function(data) {
+          var _mode = QRMode.MODE_NUMBER;
+          var _data = data;
+          var _this = {};
+          _this.getMode = function() {
+            return _mode;
+          };
+          _this.getLength = function(buffer) {
+            return _data.length;
+          };
+          _this.write = function(buffer) {
+            var data2 = _data;
+            var i = 0;
+            while (i + 2 < data2.length) {
+              buffer.put(strToNum(data2.substring(i, i + 3)), 10);
+              i += 3;
+            }
+            if (i < data2.length) {
+              if (data2.length - i == 1) {
+                buffer.put(strToNum(data2.substring(i, i + 1)), 4);
+              } else if (data2.length - i == 2) {
+                buffer.put(strToNum(data2.substring(i, i + 2)), 7);
+              }
+            }
+          };
+          var strToNum = function(s) {
+            var num = 0;
+            for (var i = 0; i < s.length; i += 1) {
+              num = num * 10 + chatToNum(s.charAt(i));
+            }
+            return num;
+          };
+          var chatToNum = function(c) {
+            if ("0" <= c && c <= "9") {
+              return c.charCodeAt(0) - "0".charCodeAt(0);
+            }
+            throw "illegal char :" + c;
+          };
+          return _this;
+        };
+        var qrAlphaNum = function(data) {
+          var _mode = QRMode.MODE_ALPHA_NUM;
+          var _data = data;
+          var _this = {};
+          _this.getMode = function() {
+            return _mode;
+          };
+          _this.getLength = function(buffer) {
+            return _data.length;
+          };
+          _this.write = function(buffer) {
+            var s = _data;
+            var i = 0;
+            while (i + 1 < s.length) {
+              buffer.put(
+                getCode(s.charAt(i)) * 45 + getCode(s.charAt(i + 1)),
+                11
+              );
+              i += 2;
+            }
+            if (i < s.length) {
+              buffer.put(getCode(s.charAt(i)), 6);
+            }
+          };
+          var getCode = function(c) {
+            if ("0" <= c && c <= "9") {
+              return c.charCodeAt(0) - "0".charCodeAt(0);
+            } else if ("A" <= c && c <= "Z") {
+              return c.charCodeAt(0) - "A".charCodeAt(0) + 10;
+            } else {
+              switch (c) {
+                case " ":
+                  return 36;
+                case "$":
+                  return 37;
+                case "%":
+                  return 38;
+                case "*":
+                  return 39;
+                case "+":
+                  return 40;
+                case "-":
+                  return 41;
+                case ".":
+                  return 42;
+                case "/":
+                  return 43;
+                case ":":
+                  return 44;
+                default:
+                  throw "illegal char :" + c;
+              }
+            }
+          };
+          return _this;
+        };
+        var qr8BitByte = function(data) {
+          var _mode = QRMode.MODE_8BIT_BYTE;
+          var _data = data;
+          var _bytes = qrcode3.stringToBytes(data);
+          var _this = {};
+          _this.getMode = function() {
+            return _mode;
+          };
+          _this.getLength = function(buffer) {
+            return _bytes.length;
+          };
+          _this.write = function(buffer) {
+            for (var i = 0; i < _bytes.length; i += 1) {
+              buffer.put(_bytes[i], 8);
+            }
+          };
+          return _this;
+        };
+        var qrKanji = function(data) {
+          var _mode = QRMode.MODE_KANJI;
+          var _data = data;
+          var stringToBytes = qrcode3.stringToBytesFuncs["SJIS"];
+          if (!stringToBytes) {
+            throw "sjis not supported.";
+          }
+          !(function(c, code) {
+            var test = stringToBytes(c);
+            if (test.length != 2 || (test[0] << 8 | test[1]) != code) {
+              throw "sjis not supported.";
+            }
+          })("\u53CB", 38726);
+          var _bytes = stringToBytes(data);
+          var _this = {};
+          _this.getMode = function() {
+            return _mode;
+          };
+          _this.getLength = function(buffer) {
+            return ~~(_bytes.length / 2);
+          };
+          _this.write = function(buffer) {
+            var data2 = _bytes;
+            var i = 0;
+            while (i + 1 < data2.length) {
+              var c = (255 & data2[i]) << 8 | 255 & data2[i + 1];
+              if (33088 <= c && c <= 40956) {
+                c -= 33088;
+              } else if (57408 <= c && c <= 60351) {
+                c -= 49472;
+              } else {
+                throw "illegal char at " + (i + 1) + "/" + c;
+              }
+              c = (c >>> 8 & 255) * 192 + (c & 255);
+              buffer.put(c, 13);
+              i += 2;
+            }
+            if (i < data2.length) {
+              throw "illegal char at " + (i + 1);
+            }
+          };
+          return _this;
+        };
+        var byteArrayOutputStream = function() {
+          var _bytes = [];
+          var _this = {};
+          _this.writeByte = function(b) {
+            _bytes.push(b & 255);
+          };
+          _this.writeShort = function(i) {
+            _this.writeByte(i);
+            _this.writeByte(i >>> 8);
+          };
+          _this.writeBytes = function(b, off, len) {
+            off = off || 0;
+            len = len || b.length;
+            for (var i = 0; i < len; i += 1) {
+              _this.writeByte(b[i + off]);
+            }
+          };
+          _this.writeString = function(s) {
+            for (var i = 0; i < s.length; i += 1) {
+              _this.writeByte(s.charCodeAt(i));
+            }
+          };
+          _this.toByteArray = function() {
+            return _bytes;
+          };
+          _this.toString = function() {
+            var s = "";
+            s += "[";
+            for (var i = 0; i < _bytes.length; i += 1) {
+              if (i > 0) {
+                s += ",";
+              }
+              s += _bytes[i];
+            }
+            s += "]";
+            return s;
+          };
+          return _this;
+        };
+        var base64EncodeOutputStream = function() {
+          var _buffer = 0;
+          var _buflen = 0;
+          var _length = 0;
+          var _base64 = "";
+          var _this = {};
+          var writeEncoded = function(b) {
+            _base64 += String.fromCharCode(encode(b & 63));
+          };
+          var encode = function(n) {
+            if (n < 0) {
+            } else if (n < 26) {
+              return 65 + n;
+            } else if (n < 52) {
+              return 97 + (n - 26);
+            } else if (n < 62) {
+              return 48 + (n - 52);
+            } else if (n == 62) {
+              return 43;
+            } else if (n == 63) {
+              return 47;
+            }
+            throw "n:" + n;
+          };
+          _this.writeByte = function(n) {
+            _buffer = _buffer << 8 | n & 255;
+            _buflen += 8;
+            _length += 1;
+            while (_buflen >= 6) {
+              writeEncoded(_buffer >>> _buflen - 6);
+              _buflen -= 6;
+            }
+          };
+          _this.flush = function() {
+            if (_buflen > 0) {
+              writeEncoded(_buffer << 6 - _buflen);
+              _buffer = 0;
+              _buflen = 0;
+            }
+            if (_length % 3 != 0) {
+              var padlen = 3 - _length % 3;
+              for (var i = 0; i < padlen; i += 1) {
+                _base64 += "=";
+              }
+            }
+          };
+          _this.toString = function() {
+            return _base64;
+          };
+          return _this;
+        };
+        var base64DecodeInputStream = function(str) {
+          var _str = str;
+          var _pos = 0;
+          var _buffer = 0;
+          var _buflen = 0;
+          var _this = {};
+          _this.read = function() {
+            while (_buflen < 8) {
+              if (_pos >= _str.length) {
+                if (_buflen == 0) {
+                  return -1;
+                }
+                throw "unexpected end of file./" + _buflen;
+              }
+              var c = _str.charAt(_pos);
+              _pos += 1;
+              if (c == "=") {
+                _buflen = 0;
+                return -1;
+              } else if (c.match(/^\s$/)) {
+                continue;
+              }
+              _buffer = _buffer << 6 | decode(c.charCodeAt(0));
+              _buflen += 6;
+            }
+            var n = _buffer >>> _buflen - 8 & 255;
+            _buflen -= 8;
+            return n;
+          };
+          var decode = function(c) {
+            if (65 <= c && c <= 90) {
+              return c - 65;
+            } else if (97 <= c && c <= 122) {
+              return c - 97 + 26;
+            } else if (48 <= c && c <= 57) {
+              return c - 48 + 52;
+            } else if (c == 43) {
+              return 62;
+            } else if (c == 47) {
+              return 63;
+            } else {
+              throw "c:" + c;
+            }
+          };
+          return _this;
+        };
+        var gifImage = function(width, height) {
+          var _width = width;
+          var _height = height;
+          var _data = new Array(width * height);
+          var _this = {};
+          _this.setPixel = function(x, y, pixel) {
+            _data[y * _width + x] = pixel;
+          };
+          _this.write = function(out) {
+            out.writeString("GIF87a");
+            out.writeShort(_width);
+            out.writeShort(_height);
+            out.writeByte(128);
+            out.writeByte(0);
+            out.writeByte(0);
+            out.writeByte(0);
+            out.writeByte(0);
+            out.writeByte(0);
+            out.writeByte(255);
+            out.writeByte(255);
+            out.writeByte(255);
+            out.writeString(",");
+            out.writeShort(0);
+            out.writeShort(0);
+            out.writeShort(_width);
+            out.writeShort(_height);
+            out.writeByte(0);
+            var lzwMinCodeSize = 2;
+            var raster = getLZWRaster(lzwMinCodeSize);
+            out.writeByte(lzwMinCodeSize);
+            var offset = 0;
+            while (raster.length - offset > 255) {
+              out.writeByte(255);
+              out.writeBytes(raster, offset, 255);
+              offset += 255;
+            }
+            out.writeByte(raster.length - offset);
+            out.writeBytes(raster, offset, raster.length - offset);
+            out.writeByte(0);
+            out.writeString(";");
+          };
+          var bitOutputStream = function(out) {
+            var _out = out;
+            var _bitLength = 0;
+            var _bitBuffer = 0;
+            var _this2 = {};
+            _this2.write = function(data, length) {
+              if (data >>> length != 0) {
+                throw "length over";
+              }
+              while (_bitLength + length >= 8) {
+                _out.writeByte(255 & (data << _bitLength | _bitBuffer));
+                length -= 8 - _bitLength;
+                data >>>= 8 - _bitLength;
+                _bitBuffer = 0;
+                _bitLength = 0;
+              }
+              _bitBuffer = data << _bitLength | _bitBuffer;
+              _bitLength = _bitLength + length;
+            };
+            _this2.flush = function() {
+              if (_bitLength > 0) {
+                _out.writeByte(_bitBuffer);
+              }
+            };
+            return _this2;
+          };
+          var getLZWRaster = function(lzwMinCodeSize) {
+            var clearCode = 1 << lzwMinCodeSize;
+            var endCode = (1 << lzwMinCodeSize) + 1;
+            var bitLength = lzwMinCodeSize + 1;
+            var table = lzwTable();
+            for (var i = 0; i < clearCode; i += 1) {
+              table.add(String.fromCharCode(i));
+            }
+            table.add(String.fromCharCode(clearCode));
+            table.add(String.fromCharCode(endCode));
+            var byteOut = byteArrayOutputStream();
+            var bitOut = bitOutputStream(byteOut);
+            bitOut.write(clearCode, bitLength);
+            var dataIndex = 0;
+            var s = String.fromCharCode(_data[dataIndex]);
+            dataIndex += 1;
+            while (dataIndex < _data.length) {
+              var c = String.fromCharCode(_data[dataIndex]);
+              dataIndex += 1;
+              if (table.contains(s + c)) {
+                s = s + c;
+              } else {
+                bitOut.write(table.indexOf(s), bitLength);
+                if (table.size() < 4095) {
+                  if (table.size() == 1 << bitLength) {
+                    bitLength += 1;
+                  }
+                  table.add(s + c);
+                }
+                s = c;
+              }
+            }
+            bitOut.write(table.indexOf(s), bitLength);
+            bitOut.write(endCode, bitLength);
+            bitOut.flush();
+            return byteOut.toByteArray();
+          };
+          var lzwTable = function() {
+            var _map = {};
+            var _size = 0;
+            var _this2 = {};
+            _this2.add = function(key) {
+              if (_this2.contains(key)) {
+                throw "dup key:" + key;
+              }
+              _map[key] = _size;
+              _size += 1;
+            };
+            _this2.size = function() {
+              return _size;
+            };
+            _this2.indexOf = function(key) {
+              return _map[key];
+            };
+            _this2.contains = function(key) {
+              return typeof _map[key] != "undefined";
+            };
+            return _this2;
+          };
+          return _this;
+        };
+        var createDataURL = function(width, height, getPixel) {
+          var gif = gifImage(width, height);
+          for (var y = 0; y < height; y += 1) {
+            for (var x = 0; x < width; x += 1) {
+              gif.setPixel(x, y, getPixel(x, y));
+            }
+          }
+          var b = byteArrayOutputStream();
+          gif.write(b);
+          var base64 = base64EncodeOutputStream();
+          var bytes = b.toByteArray();
+          for (var i = 0; i < bytes.length; i += 1) {
+            base64.writeByte(bytes[i]);
+          }
+          base64.flush();
+          return "data:image/gif;base64," + base64;
+        };
+        return qrcode3;
+      })();
+      !(function() {
+        qrcode2.stringToBytesFuncs["UTF-8"] = function(s) {
+          function toUTF8Array(str) {
+            var utf8 = [];
+            for (var i = 0; i < str.length; i++) {
+              var charcode = str.charCodeAt(i);
+              if (charcode < 128) utf8.push(charcode);
+              else if (charcode < 2048) {
+                utf8.push(
+                  192 | charcode >> 6,
+                  128 | charcode & 63
+                );
+              } else if (charcode < 55296 || charcode >= 57344) {
+                utf8.push(
+                  224 | charcode >> 12,
+                  128 | charcode >> 6 & 63,
+                  128 | charcode & 63
+                );
+              } else {
+                i++;
+                charcode = 65536 + ((charcode & 1023) << 10 | str.charCodeAt(i) & 1023);
+                utf8.push(
+                  240 | charcode >> 18,
+                  128 | charcode >> 12 & 63,
+                  128 | charcode >> 6 & 63,
+                  128 | charcode & 63
+                );
+              }
+            }
+            return utf8;
+          }
+          return toUTF8Array(s);
+        };
+      })();
+      (function(factory) {
+        if (typeof define === "function" && define.amd) {
+          define([], factory);
+        } else if (typeof exports === "object") {
+          module.exports = factory();
+        }
+      })(function() {
+        return qrcode2;
+      });
+    }
   });
 
   // src/runtime/logger.js
@@ -101,9 +1817,9 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.4",
+    version: "0.1.6",
     private: true,
-    description: "Lampa playback scrobbling and optional new-show Watching for Simkl AUTH V2",
+    description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
     scripts: {
       build: "node scripts/build.mjs",
@@ -113,6 +1829,9 @@
     },
     devDependencies: {
       esbuild: "^0.28.2"
+    },
+    dependencies: {
+      "qrcode-generator": "^1.5.2"
     }
   };
 
@@ -733,6 +2452,11 @@
     }
     return provider;
   }
+  function supportsStatus(provider, collection, status) {
+    var _a;
+    const allowed = ((_a = provider.capabilities.statuses) == null ? void 0 : _a[collection]) || [];
+    return allowed.includes(status);
+  }
 
   // src/providers/simkl/adapter.js
   function createSimklProviderAdapter({ http, auth, governor }) {
@@ -833,517 +2557,183 @@
     });
   }
 
-  // src/providers/simkl/identity.js
-  function simklEntryIdentity(entry, collection) {
-    var _a, _b;
-    const media = collection === "movies" ? entry == null ? void 0 : entry.movie : (entry == null ? void 0 : entry.show) || (entry == null ? void 0 : entry.anime) || (entry == null ? void 0 : entry.movie);
-    const ids = (media == null ? void 0 : media.ids) || (entry == null ? void 0 : entry.ids) || {};
-    const simklId = (_b = (_a = ids.simkl) != null ? _a : ids.simkl_id) != null ? _b : null;
-    return {
-      provider: { id: simklId === null ? null : String(simklId), collection },
-      externalIds: Object.fromEntries(
-        Object.entries(ids).filter(([key, value]) => key !== "simkl" && key !== "simkl_id" && value !== null && typeof value !== "undefined").map(([key, value]) => [key.toLowerCase(), String(value)])
-      ),
-      title: (media == null ? void 0 : media.title) || (media == null ? void 0 : media.name) || "",
-      year: Number.parseInt(media == null ? void 0 : media.year, 10) || null,
-      runtime: Number.parseFloat((media == null ? void 0 : media.runtime) || (media == null ? void 0 : media.duration) || "") || null,
-      mediaFormat: collection === "movies" || collection === "anime" && String((entry == null ? void 0 : entry.anime_type) || "").toLowerCase() === "movie" ? "movie" : "tv",
-      animeType: collection === "anime" ? (entry == null ? void 0 : entry.anime_type) || (media == null ? void 0 : media.anime_type) || null : null,
-      status: (entry == null ? void 0 : entry.status) || null
-    };
-  }
-
-  // src/shared/media-identity-resolver.js
-  function canonicalId(item) {
-    var _a;
-    const value = (_a = item == null ? void 0 : item.provider) == null ? void 0 : _a.id;
-    return value === null || typeof value === "undefined" || value === "" ? null : String(value);
-  }
-  function collectionOf(item) {
-    var _a;
-    return String(((_a = item == null ? void 0 : item.provider) == null ? void 0 : _a.collection) || (item == null ? void 0 : item.collection) || "");
-  }
-  function normalizedTitle(value) {
-    return String(value || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  }
-  function titleSet(item) {
-    return [
-      item == null ? void 0 : item.title,
-      item == null ? void 0 : item.name,
-      item == null ? void 0 : item.originalTitle,
-      item == null ? void 0 : item.original_title,
-      item == null ? void 0 : item.originalName,
-      item == null ? void 0 : item.original_name
-    ].map(normalizedTitle).filter(Boolean);
-  }
-  function yearOf(item) {
-    var _a, _b, _c, _d, _e, _f, _g;
-    const value = (_g = (_d = (_a = item == null ? void 0 : item.year) != null ? _a : item == null ? void 0 : item.releaseYear) != null ? _d : (_c = (_b = item == null ? void 0 : item.release_date) == null ? void 0 : _b.slice) == null ? void 0 : _c.call(_b, 0, 4)) != null ? _g : (_f = (_e = item == null ? void 0 : item.first_air_date) == null ? void 0 : _e.slice) == null ? void 0 : _f.call(_e, 0, 4);
-    const year = Number.parseInt(value, 10);
-    return Number.isInteger(year) && year > 1800 ? year : null;
-  }
-  function animeTypeOf(item) {
-    var _a, _b;
-    const value = (_b = (_a = item == null ? void 0 : item.animeType) != null ? _a : item == null ? void 0 : item.anime_type) != null ? _b : null;
-    return value === null || typeof value === "undefined" ? "" : String(value).toLowerCase();
-  }
-  function runtimeOf(item) {
-    var _a, _b, _c;
-    const format = String((item == null ? void 0 : item.mediaFormat) || (item == null ? void 0 : item.media_format) || (collectionOf(item) === "movies" ? "movie" : "")).toLowerCase();
-    if (format !== "movie" && format !== "film") return null;
-    const value = (_c = (_b = (_a = item == null ? void 0 : item.runtime) != null ? _a : item == null ? void 0 : item.duration) != null ? _b : item == null ? void 0 : item.runtime_minutes) != null ? _c : null;
-    const runtime = Number.parseFloat(value);
-    return Number.isFinite(runtime) && runtime > 0 ? runtime : null;
-  }
-  function externalIdMatches(left, right) {
-    const leftIds = (left == null ? void 0 : left.externalIds) || (left == null ? void 0 : left.ids) || {};
-    const rightIds = (right == null ? void 0 : right.externalIds) || (right == null ? void 0 : right.ids) || {};
-    return Object.entries(leftIds).some(([namespace, value]) => {
-      if (namespace === "simkl" || namespace === "simkl_id" || value === null || typeof value === "undefined" || value === "") return false;
-      const candidate = rightIds[String(namespace).toLowerCase()];
-      return candidate !== null && typeof candidate !== "undefined" && candidate !== "" && String(value).toLowerCase() === String(candidate).toLowerCase();
-    });
-  }
-  function metadataCompatibility(target, candidate) {
-    if (collectionOf(target) === "anime" && animeTypeOf(target)) {
-      if (animeTypeOf(candidate) !== animeTypeOf(target)) {
-        return { compatible: false, reason: "anime-type-mismatch" };
+  // src/lampa/favorites-adapter.js
+  function createFavoritesAdapter(Lampa) {
+    const favorite = Lampa == null ? void 0 : Lampa.Favorite;
+    function requireMethod(name) {
+      if (!favorite || typeof favorite[name] !== "function") {
+        throw new Error("Lampa Favorite." + name + " is unavailable");
       }
-    }
-    const targetTitles = titleSet(target);
-    const candidateTitles = titleSet(candidate);
-    if (targetTitles.length && candidateTitles.length && !targetTitles.some((title) => candidateTitles.includes(title))) {
-      return { compatible: false, reason: "title-mismatch" };
-    }
-    const targetYear = yearOf(target);
-    const candidateYear = yearOf(candidate);
-    if (targetYear && candidateYear && Math.abs(targetYear - candidateYear) > 1) {
-      return { compatible: false, reason: "year-mismatch" };
-    }
-    const targetRuntime = runtimeOf(target);
-    const candidateRuntime = runtimeOf(candidate);
-    if (targetRuntime && candidateRuntime) {
-      const tolerance = Math.max(3, Math.min(5, targetRuntime * 0.05));
-      if (Math.abs(targetRuntime - candidateRuntime) > tolerance) {
-        return { compatible: false, reason: "runtime-mismatch", runtimeKnown: true };
-      }
-    }
-    return { compatible: true, runtimeKnown: Boolean(targetRuntime && candidateRuntime) };
-  }
-  function resolveCompatibleCandidates(target, candidates, method) {
-    const compatible = candidates.map((candidate) => ({
-      candidate,
-      evidence: metadataCompatibility(target, candidate)
-    })).filter((item) => item.evidence.compatible);
-    const targetAnimeType = animeTypeOf(target) || (String((target == null ? void 0 : target.mediaFormat) || (target == null ? void 0 : target.media_format) || "").toLowerCase() === "tv" ? "tv" : String((target == null ? void 0 : target.mediaFormat) || (target == null ? void 0 : target.media_format) || "").toLowerCase() === "movie" ? "movie" : "");
-    if (collectionOf(target) === "anime" && targetAnimeType && yearOf(target)) {
-      const exactAnimeMatches = candidates.filter(
-        (candidate) => animeTypeOf(candidate) === targetAnimeType && yearOf(candidate) === yearOf(target)
-      );
-      if (exactAnimeMatches.length) {
-        return uniqueResult(
-          [.../* @__PURE__ */ new Set([...compatible.map((item) => item.candidate), ...exactAnimeMatches])],
-          method + "-anime-type-year"
-        );
-      }
-    }
-    if (runtimeOf(target) && candidates.length > 1 && compatible.some((item) => !item.evidence.runtimeKnown)) {
-      return {
-        state: "ambiguous",
-        candidates: compatible.map((item) => item.candidate),
-        method: method + "-runtime-incomplete"
-      };
-    }
-    return uniqueResult(compatible.map((item) => item.candidate), method);
-  }
-  function uniqueResult(candidates, method) {
-    if (candidates.length === 1) return { state: "resolved", candidate: candidates[0], method };
-    if (candidates.length > 1) return { state: "ambiguous", candidates, method };
-    return { state: "not-found", method };
-  }
-  function resolveMediaIdentity(target, candidates) {
-    if (!target || !Array.isArray(candidates)) throw new TypeError("target and candidates are required");
-    const collection = collectionOf(target);
-    const scoped = candidates.filter((candidate) => !collection || !collectionOf(candidate) || collectionOf(candidate) === collection);
-    const targetId = canonicalId(target);
-    if (targetId) {
-      const exact = scoped.filter((candidate) => canonicalId(candidate) === targetId);
-      if (exact.length) return uniqueResult(exact, "canonical-provider-id");
-      if (scoped.some((candidate) => canonicalId(candidate))) {
-        return { state: "not-found", method: "canonical-provider-id-mismatch" };
-      }
-    }
-    const externalMatches = scoped.filter((candidate) => externalIdMatches(target, candidate));
-    if (externalMatches.length) {
-      return resolveCompatibleCandidates(target, externalMatches, "external-id-metadata");
-    }
-    if (!yearOf(target) || !titleSet(target).length) return { state: "not-found", method: "insufficient-metadata" };
-    const titleYearMatches = scoped.filter((candidate) => yearOf(candidate) && titleSet(target).some((title) => titleSet(candidate).includes(title)));
-    return resolveCompatibleCandidates(target, titleYearMatches, "title-year-metadata");
-  }
-
-  // src/providers/simkl/library-repository.js
-  var COLLECTIONS = ["shows", "movies", "anime"];
-  var STATUS_BUCKETS = ["watching", "plantowatch", "hold", "completed", "dropped"];
-  function isObject2(value) {
-    return value !== null && typeof value === "object" && !Array.isArray(value);
-  }
-  function snapshotBlock(collection) {
-    return collection === "shows" ? "tv_shows" : collection;
-  }
-  function simklEntryCollection(entry) {
-    if (!isObject2(entry)) return "";
-    if (entry.movie) return "movies";
-    if (entry.show && entry.anime_type) return "anime";
-    if (entry.show) return "shows";
-    if (entry.anime) return "anime";
-    return "";
-  }
-  function mergeBySimklId(previous, delta, collectionHint = "") {
-    const rows = /* @__PURE__ */ new Map();
-    for (const entry of Array.isArray(previous) ? previous : []) {
-      const collection = collectionHint || simklEntryCollection(entry);
-      const id = simklEntryIdentity(entry, collection).provider.id;
-      if (id) rows.set(id, entry);
-    }
-    for (const entry of Array.isArray(delta) ? delta : []) {
-      const collection = collectionHint || simklEntryCollection(entry);
-      const id = simklEntryIdentity(entry, collection).provider.id;
-      if (id) rows.set(id, entry);
-    }
-    return [...rows.values()];
-  }
-  function activityChanged(current, previous, keys) {
-    return keys.some((key) => ((current == null ? void 0 : current[key]) || null) !== ((previous == null ? void 0 : previous[key]) || null));
-  }
-  function normalizeRows(response, collection) {
-    const value = response === null ? null : response == null ? void 0 : response[collection];
-    if (value === null || typeof value === "undefined") return [];
-    if (!Array.isArray(value)) throw new Error("Simkl returned an invalid " + collection + " library response");
-    return value;
-  }
-  function normalizeSnapshot(activities, collection) {
-    const value = activities == null ? void 0 : activities[snapshotBlock(collection)];
-    return isObject2(value) ? value : {};
-  }
-  function createSimklLibraryRepository({
-    provider,
-    storage,
-    now = () => Date.now(),
-    activitiesTtlMs = 2e4
-  } = {}) {
-    if (!provider || typeof provider.request !== "function" || typeof provider.getAccountId !== "function") {
-      throw new TypeError("Simkl provider adapter is required");
-    }
-    if (!storage || typeof storage.get !== "function" || typeof storage.set !== "function") {
-      throw new TypeError("Storage adapter is required");
-    }
-    const cacheKey = "lampa_sync_watchlist_cache_v1";
-    const inFlight = /* @__PURE__ */ new Map();
-    const activitiesByAccount = /* @__PURE__ */ new Map();
-    const activitiesInFlight = /* @__PURE__ */ new Map();
-    function accountId() {
-      const value = String(provider.getAccountId() || "");
-      if (!value) throw new Error("Simkl account is not available");
-      return value;
-    }
-    function assertAccount(expected) {
-      if (accountId() !== expected) {
-        const error = new Error("Simkl account changed while a library request was in flight");
-        error.code = "ACCOUNT_CONTEXT_CHANGED";
-        throw error;
-      }
-    }
-    async function enrichIdentityCandidates(collection, entries, targetIdentity) {
-      if (!COLLECTIONS.includes(collection) || !Array.isArray(entries) || !targetIdentity) return entries;
-      if (collection === "anime") {
-        const targetYear = Number.parseInt(targetIdentity.year, 10) || null;
-        const targetIds = targetIdentity.externalIds || targetIdentity.ids || {};
-        if (!targetYear) return entries;
-        const candidates = entries.map((entry) => ({
-          entry,
-          identity: simklEntryIdentity(entry, collection)
-        })).filter(({ identity }) => {
-          if (identity.animeType || !identity.provider.id || identity.year !== targetYear) return false;
-          const ids = identity.externalIds || {};
-          return Object.entries(targetIds).some(([namespace, value]) => {
-            const key = String(namespace).toLowerCase();
-            if (key === "simkl" || key === "simkl_id" || value === null || typeof value === "undefined" || value === "") return false;
-            const candidateValue = ids[key];
-            return candidateValue !== null && typeof candidateValue !== "undefined" && candidateValue !== "" && String(value).toLowerCase() === String(candidateValue).toLowerCase();
-          });
-        });
-        if (!candidates.length) return entries;
-        const expectedAccountId2 = accountId();
-        const animeTypeByEntry = /* @__PURE__ */ new Map();
-        for (const { entry, identity } of candidates) {
-          const simklId = identity.provider.id;
-          try {
-            const detail = await provider.request("GET", "/anime/" + encodeURIComponent(simklId), null, {
-              cacheKey: "media-detail:anime:" + simklId,
-              cacheTtlMs: 30 * 24 * 60 * 60 * 1e3,
-              retryReadOnce: true
-            });
-            assertAccount(expectedAccountId2);
-            const media = (detail == null ? void 0 : detail.anime) || (detail == null ? void 0 : detail.show) || (detail == null ? void 0 : detail.movie) || detail;
-            const animeType = String((media == null ? void 0 : media.anime_type) || (detail == null ? void 0 : detail.anime_type) || "").trim().toLowerCase();
-            if (animeType) animeTypeByEntry.set(entry, animeType);
-          } catch (error) {
-            if ((error == null ? void 0 : error.code) === "ACCOUNT_CONTEXT_CHANGED") throw error;
-            if (Number(error == null ? void 0 : error.status) === 429 || (error == null ? void 0 : error.apiCode) === "user_limit_exceeded" || (error == null ? void 0 : error.apiCode) === "RATE_LIMIT" || (error == null ? void 0 : error.code) === "RATE_LIMITED") {
-              throw error;
-            }
-            if (Number(error == null ? void 0 : error.status) !== 404) throw error;
-          }
-        }
-        if (!animeTypeByEntry.size) return entries;
-        return entries.map((entry) => {
-          const animeType = animeTypeByEntry.get(entry);
-          return animeType ? { ...entry, anime_type: animeType } : entry;
-        });
-      }
-      const format = String(targetIdentity.mediaFormat || (collection === "movies" ? "movie" : "")).toLowerCase();
-      if (format !== "movie" && format !== "film") return entries;
-      const pairs = entries.map((entry) => {
-        const identity = simklEntryIdentity(entry, collection);
-        return { entry, identity, comparable: { ...identity, provider: { id: null, collection } } };
-      }).filter((pair) => pair.identity.provider.id);
-      const externalTarget = { ...targetIdentity, provider: { id: null, collection } };
-      const match = resolveMediaIdentity(externalTarget, pairs.map((pair) => pair.comparable));
-      if (match.state !== "ambiguous") return entries;
-      const ambiguous = new Set(match.candidates);
-      const expectedAccountId = accountId();
-      const details = await Promise.all(pairs.map(async ({ entry, identity, comparable }) => {
-        if (!ambiguous.has(comparable) || identity.runtime) return null;
-        const simklId = identity.provider.id;
-        const endpoint = collection === "movies" ? "movies" : collection === "shows" ? "tv" : "anime";
-        try {
-          const detail = await provider.request("GET", "/" + endpoint + "/" + encodeURIComponent(simklId), null, {
-            cacheKey: "media-detail:" + collection + ":" + simklId,
-            cacheTtlMs: 30 * 24 * 60 * 60 * 1e3,
-            retryReadOnce: true
-          });
-          assertAccount(expectedAccountId);
-          const media = (detail == null ? void 0 : detail.movie) || (detail == null ? void 0 : detail.show) || (detail == null ? void 0 : detail.anime) || detail;
-          const runtime = Number.parseFloat((media == null ? void 0 : media.runtime) || (media == null ? void 0 : media.duration) || "");
-          if (!Number.isFinite(runtime) || runtime <= 0) return null;
-          return { entry, runtime };
-        } catch (error) {
-          if ((error == null ? void 0 : error.code) === "ACCOUNT_CONTEXT_CHANGED") throw error;
-          return null;
-        }
-      }));
-      const runtimeByEntry = new Map(details.filter(Boolean).map((item) => [item.entry, item.runtime]));
-      if (!runtimeByEntry.size) return entries;
-      return entries.map((entry) => {
-        const runtime = runtimeByEntry.get(entry);
-        if (!runtime) return entry;
-        const key = entry.movie ? "movie" : entry.show ? "show" : entry.anime ? "anime" : "";
-        if (!key) return entry;
-        return { ...entry, [key]: { ...entry[key], runtime } };
-      });
-    }
-    function readCache() {
-      const id = accountId();
-      const raw = storage.get(cacheKey, {});
-      if (isObject2(raw) && String(raw.account_id || "") === id) {
-        for (const collection of COLLECTIONS) {
-          if (!Array.isArray(raw[collection])) raw[collection] = [];
-        }
-        return raw;
-      }
-      return { account_id: id, movies: [], shows: [], anime: [], activity_all: null };
-    }
-    function writeCache(cache) {
-      assertAccount(String(cache.account_id));
-      storage.set(cacheKey, cache);
-    }
-    async function getActivities(force = false) {
-      const id = accountId();
-      const cached = activitiesByAccount.get(id);
-      if (!force && cached && now() - cached.readAt < activitiesTtlMs) return cached.value;
-      if (activitiesInFlight.has(id)) return activitiesInFlight.get(id);
-      const task = provider.request("GET", "/sync/activities", null, {
-        cacheKey: "activities",
-        cacheTtlMs: force ? 0 : activitiesTtlMs,
-        retryReadOnce: true
-      }).then((value) => {
-        if (!isObject2(value)) throw new Error("Simkl returned an invalid activities response");
-        assertAccount(id);
-        activitiesByAccount.set(id, { value, readAt: now() });
-        return value;
-      }).finally(() => {
-        if (activitiesInFlight.get(id) === task) activitiesInFlight.delete(id);
-      });
-      activitiesInFlight.set(id, task);
-      return task;
-    }
-    function applySnapshot(cache, activities, collection) {
-      cache[snapshotKey(collection)] = normalizeSnapshot(activities, collection);
-      cache.activity_all = (activities == null ? void 0 : activities.all) || cache.activity_all || null;
-    }
-    function snapshotKey(collection) {
-      return collection === "shows" ? "activity_tv_shows" : "activity_" + collection;
-    }
-    async function loadFullCollection(collection, cache, activities, expectedAccountId = accountId()) {
-      const response = await provider.getAllItems(collection);
-      assertAccount(expectedAccountId);
-      cache[collection] = normalizeRows(response, collection);
-      applySnapshot(cache, activities, collection);
-      writeCache(cache);
-      return cache[collection];
-    }
-    async function loadFullCollections(collections, cache, activities, expectedAccountId) {
-      const response = await provider.request("GET", "/sync/all-items", null, {
-        cacheKey: null,
-        retryReadOnce: true
-      });
-      assertAccount(expectedAccountId);
-      for (const collection of collections) {
-        cache[collection] = normalizeRows(response, collection);
-        applySnapshot(cache, activities, collection);
-      }
-      cache.activity_all = (activities == null ? void 0 : activities.all) || cache.activity_all || null;
-      writeCache(cache);
-      return Object.fromEntries(collections.map((collection) => [collection, cache[collection]]));
-    }
-    function oldestKnownActivity(cache, collections) {
-      const timestamps = collections.map((collection) => {
-        var _a;
-        return (_a = cache[snapshotKey(collection)]) == null ? void 0 : _a.all;
-      }).filter((value) => typeof value === "string" && value.length > 0);
-      if (!timestamps.length) return null;
-      return timestamps.sort((left, right) => {
-        const a = Date.parse(left);
-        const b = Date.parse(right);
-        if (Number.isFinite(a) && Number.isFinite(b)) return a - b;
-        return left.localeCompare(right);
-      })[0];
-    }
-    async function loadDeltaCollections(collections, cache, activities, expectedAccountId) {
-      let statusChanged = false;
-      let removedChanged = false;
-      for (const collection of collections) {
-        const current = normalizeSnapshot(activities, collection);
-        const previous = cache[snapshotKey(collection)];
-        if (!isObject2(previous)) {
-          return loadFullCollections(collections, cache, activities, expectedAccountId);
-        }
-        if (activityChanged(current, previous, STATUS_BUCKETS)) statusChanged = true;
-        if ((current.removed_from_list || null) !== (previous.removed_from_list || null)) removedChanged = true;
-      }
-      if (statusChanged) {
-        const previousAll = cache.activity_all || oldestKnownActivity(cache, collections);
-        const basePath = collections.length === 1 ? "/sync/all-items/" + collections[0] : "/sync/all-items";
-        const path = basePath + (previousAll ? "?date_from=" + encodeURIComponent(previousAll) : "");
-        const response = await provider.request("GET", path, null, {
-          cacheKey: null,
-          retryReadOnce: true
-        });
-        assertAccount(expectedAccountId);
-        for (const collection of collections) {
-          cache[collection] = mergeBySimklId(cache[collection], normalizeRows(response, collection), collection);
-        }
-      }
-      if (removedChanged) {
-        const basePath = collections.length === 1 ? "/sync/all-items/" + collections[0] : "/sync/all-items";
-        const response = await provider.request("GET", basePath + "?extended=simkl_ids_only", null, {
-          cacheKey: null,
-          retryReadOnce: true
-        });
-        assertAccount(expectedAccountId);
-        for (const collection of collections) {
-          const ids = new Set(normalizeRows(response, collection).map((entry) => simklEntryIdentity(entry, collection).provider.id).filter(Boolean));
-          cache[collection] = cache[collection].filter((entry) => ids.has(simklEntryIdentity(entry, collection).provider.id));
-        }
-      }
-      for (const collection of collections) applySnapshot(cache, activities, collection);
-      cache.activity_all = (activities == null ? void 0 : activities.all) || cache.activity_all || null;
-      writeCache(cache);
-      return Object.fromEntries(collections.map((collection) => [collection, cache[collection]]));
-    }
-    async function getCollection(collection, { forceFull = false, refreshActivities = false, activitiesSnapshot = null } = {}) {
-      if (!COLLECTIONS.includes(collection)) throw new TypeError("Unknown Simkl collection");
-      const id = accountId();
-      const key = id + ":" + collection;
-      if (inFlight.has(key)) return inFlight.get(key);
-      const task = (async () => {
-        const cache = readCache();
-        const activities = activitiesSnapshot || await getActivities(forceFull || refreshActivities);
-        assertAccount(id);
-        if (forceFull || !isObject2(cache[snapshotKey(collection)])) {
-          return loadFullCollection(collection, cache, activities, id);
-        }
-        const result = await loadDeltaCollections([collection], cache, activities, id);
-        return result[collection];
-      })();
-      inFlight.set(key, task);
-      try {
-        return await task;
-      } finally {
-        if (inFlight.get(key) === task) inFlight.delete(key);
-      }
-    }
-    async function getCollections(collections = COLLECTIONS, options = {}) {
-      const unique = [...new Set(collections)];
-      if (!unique.length) return {};
-      if (unique.some((collection) => !COLLECTIONS.includes(collection))) throw new TypeError("Unknown Simkl collection");
-      if (unique.length === 1) {
-        return { [unique[0]]: await getCollection(unique[0], options) };
-      }
-      const id = accountId();
-      const key = id + ":bulk:" + unique.slice().sort().join(",");
-      if (inFlight.has(key)) return inFlight.get(key);
-      const task = (async () => {
-        const cache = readCache();
-        const activities = options.activitiesSnapshot || await getActivities(Boolean(options.forceFull || options.refreshActivities));
-        assertAccount(id);
-        const needsFull = Boolean(options.forceFull) || unique.some((collection) => !isObject2(cache[snapshotKey(collection)]) || !Array.isArray(cache[collection]));
-        if (needsFull) {
-          return loadFullCollections(unique, cache, activities, id);
-        }
-        return loadDeltaCollections(unique, cache, activities, id);
-      })();
-      inFlight.set(key, task);
-      try {
-        return await task;
-      } finally {
-        if (inFlight.get(key) === task) inFlight.delete(key);
-      }
-    }
-    function getCachedCollections() {
-      const cache = readCache();
-      return { movies: cache.movies, shows: cache.shows, anime: cache.anime };
-    }
-    function invalidate(collection = null) {
-      var _a, _b;
-      if (collection && !COLLECTIONS.includes(collection)) throw new TypeError("Unknown Simkl collection");
-      const id = accountId();
-      activitiesByAccount.delete(id);
-      (_a = provider.invalidateCache) == null ? void 0 : _a.call(provider, collection ? "all-items:" + collection : null);
-      (_b = provider.invalidateCache) == null ? void 0 : _b.call(provider, "activities");
-      const cache = readCache();
-      cache.activity_all = null;
-      if (collection) {
-        cache[collection] = [];
-        delete cache[snapshotKey(collection)];
-      } else {
-        for (const type of COLLECTIONS) {
-          cache[type] = [];
-          delete cache[snapshotKey(type)];
-        }
-      }
-      writeCache(cache);
+      return favorite[name].bind(favorite);
     }
     return Object.freeze({
-      collections: Object.freeze(COLLECTIONS.slice()),
-      getCollection,
-      getCollections,
-      getActivities,
-      getCachedCollections,
-      enrichIdentityCandidates,
-      invalidate,
-      getAccountId: accountId
+      get(type = "wath") {
+        const result = requireMethod("get")({ type });
+        return Array.isArray(result) ? result : [];
+      },
+      add(card, type = "wath") {
+        return requireMethod("add")(type, card);
+      },
+      remove(card, type = "wath") {
+        return requireMethod("remove")(type, card);
+      },
+      find(predicate, type = "wath") {
+        return this.get(type).filter(predicate);
+      },
+      on(type, listener) {
+        const source = favorite == null ? void 0 : favorite.listener;
+        if (!(source == null ? void 0 : source.follow) || typeof listener !== "function") return () => {
+        };
+        const events = String(type).split(",").map((value) => value.trim()).filter(Boolean);
+        events.forEach((eventName) => source.follow(eventName, listener));
+        return () => events.forEach((eventName) => {
+          var _a;
+          return (_a = source.remove) == null ? void 0 : _a.call(source, eventName, listener);
+        });
+      }
+    });
+  }
+
+  // src/lampa/favorite-removal-interceptor.js
+  function createFavoriteRemovalInterceptor({
+    Lampa,
+    favorites,
+    isEnabled = () => true,
+    isInternalMutation = () => false,
+    onRemove
+  } = {}) {
+    const api = Lampa == null ? void 0 : Lampa.Favorite;
+    let originals = null;
+    let wrappers = null;
+    function isInLater(card) {
+      var _a;
+      if (!card || card.id === null || typeof card.id === "undefined") return false;
+      try {
+        const state = (_a = api.check) == null ? void 0 : _a.call(api, card);
+        if (state && typeof state.wath !== "undefined") return Boolean(state.wath);
+      } catch {
+      }
+      try {
+        return favorites.get("wath").some((item) => item && String(item.id) === String(card.id));
+      } catch {
+        return false;
+      }
+    }
+    function intercept(where, card) {
+      if (where !== "wath" || !isEnabled() || isInternalMutation() || !isInLater(card)) return false;
+      try {
+        onRemove(card);
+      } catch {
+      }
+      return true;
+    }
+    function start() {
+      if (wrappers) return false;
+      if (!api || typeof onRemove !== "function" || typeof api.toggle !== "function" || typeof api.remove !== "function" || typeof api.clear !== "function") {
+        return false;
+      }
+      originals = {
+        toggle: api.toggle,
+        remove: api.remove,
+        clear: api.clear
+      };
+      wrappers = {
+        toggle: function(where, card) {
+          if (intercept(where, card)) return false;
+          return originals.toggle.apply(this, arguments);
+        },
+        remove: function(where, card) {
+          if (intercept(where, card)) return false;
+          return originals.remove.apply(this, arguments);
+        },
+        clear: function(where, card) {
+          if (where !== "wath" || !isEnabled() || isInternalMutation()) {
+            return originals.clear.apply(this, arguments);
+          }
+          if (card) {
+            if (intercept(where, card)) return false;
+            return originals.clear.apply(this, arguments);
+          }
+          let cards = [];
+          try {
+            cards = favorites.get("wath").slice();
+          } catch {
+          }
+          cards.forEach((item) => intercept("wath", item));
+          return false;
+        }
+      };
+      api.toggle = wrappers.toggle;
+      api.remove = wrappers.remove;
+      api.clear = wrappers.clear;
+      return true;
+    }
+    function stop() {
+      if (!wrappers) return false;
+      if (api.toggle === wrappers.toggle) api.toggle = originals.toggle;
+      if (api.remove === wrappers.remove) api.remove = originals.remove;
+      if (api.clear === wrappers.clear) api.clear = originals.clear;
+      wrappers = null;
+      originals = null;
+      return true;
+    }
+    return Object.freeze({ start, stop, isInLater });
+  }
+
+  // src/lampa/activity-adapter.js
+  function createLampaActivityAdapter({ Lampa, intervalMs = 1e3 } = {}) {
+    function isWatchLaterActive() {
+      var _a;
+      try {
+        if (typeof ((_a = Lampa == null ? void 0 : Lampa.Activity) == null ? void 0 : _a.active) !== "function") return false;
+        const active = Lampa.Activity.active();
+        return Boolean(active && active.component === "favorite" && active.type === "wath");
+      } catch {
+        return false;
+      }
+    }
+    function onChange(listener) {
+      if (typeof listener !== "function") throw new TypeError("Activity listener must be a function");
+      const timer = Lampa.Timer;
+      let previous = isWatchLaterActive();
+      let active = true;
+      if (previous) listener({ watchLaterActive: true, initial: true });
+      if (typeof (timer == null ? void 0 : timer.add) !== "function" || typeof (timer == null ? void 0 : timer.remove) !== "function") {
+        return () => {
+          active = false;
+        };
+      }
+      const check = () => {
+        if (!active) return;
+        const current = isWatchLaterActive();
+        if (current === previous) return;
+        previous = current;
+        listener({ watchLaterActive: current });
+      };
+      timer.add(intervalMs, check);
+      return () => {
+        if (!active) return;
+        active = false;
+        try {
+          timer.remove(check);
+        } catch {
+        }
+      };
+    }
+    function refreshWatchLater() {
+      var _a;
+      if (!isWatchLaterActive()) return false;
+      if (typeof ((_a = Lampa.Listener) == null ? void 0 : _a.send) !== "function") return false;
+      Lampa.Listener.send("state:changed", {
+        target: "favorite",
+        reason: "read"
+      });
+      return true;
+    }
+    return Object.freeze({
+      isWatchLaterActive,
+      onChange,
+      refreshWatchLater
     });
   }
 
@@ -1496,7 +2886,7 @@
   }
 
   // src/playback/normalizer.js
-  function isObject3(value) {
+  function isObject2(value) {
     return value !== null && typeof value === "object" && !Array.isArray(value);
   }
   function toInteger(value) {
@@ -1505,15 +2895,15 @@
     return Number.isSafeInteger(number) ? number : null;
   }
   function readPlaybackFields(session) {
-    const activity = isObject3(session == null ? void 0 : session.activity) ? session.activity : {};
-    const playdata = isObject3(session == null ? void 0 : session.playdata) ? session.playdata : {};
+    const activity = isObject2(session == null ? void 0 : session.activity) ? session.activity : {};
+    const playdata = isObject2(session == null ? void 0 : session.playdata) ? session.playdata : {};
     return Object.assign(
       {},
-      isObject3(activity.fields) ? activity.fields : {},
-      isObject3(activity.timeline) ? activity.timeline : {},
+      isObject2(activity.fields) ? activity.fields : {},
+      isObject2(activity.timeline) ? activity.timeline : {},
       playdata,
-      isObject3(playdata.timeline) ? playdata.timeline : {},
-      isObject3(playdata.fields) ? playdata.fields : {}
+      isObject2(playdata.timeline) ? playdata.timeline : {},
+      isObject2(playdata.fields) ? playdata.fields : {}
     );
   }
   function parseOnlineModEpisodeCoordinates(label) {
@@ -1560,7 +2950,7 @@
       while (timelineData.size > 1e3) timelineData.delete(timelineData.keys().next().value);
     }
     function decorate(entry) {
-      if (!isObject3(entry)) return entry;
+      if (!isObject2(entry)) return entry;
       const coordinates = timelineData.get(entry.timeline);
       if (!coordinates) return entry;
       return {
@@ -1593,7 +2983,7 @@
         if (template && typeof template.get === "function") {
           patch(template, "get", (original) => function(name, data, ...args) {
             const item = original.call(this, name, data, ...args);
-            if (!isObject3(data) || !isObject3(item) || typeof item.on !== "function") return item;
+            if (!isObject2(data) || !isObject2(item) || typeof item.on !== "function") return item;
             if (toInteger(data.season) === null || toInteger(data.episode) === null) return item;
             itemData.set(item, data);
             const originalOn = item.on;
@@ -1609,7 +2999,7 @@
         const player = Lampa == null ? void 0 : Lampa.Player;
         patch(player, "play", (original) => function(data, ...args) {
           const enriched = decorate(data);
-          if (isObject3(enriched) && Array.isArray(enriched.playlist)) {
+          if (isObject2(enriched) && Array.isArray(enriched.playlist)) {
             enriched.playlist = enriched.playlist.map(decorate);
           }
           return original.call(this, enriched, ...args);
@@ -1632,7 +3022,7 @@
       resolve(session) {
         var _a;
         const marker = (_a = session == null ? void 0 : session.playdata) == null ? void 0 : _a.lampa_sync_playback;
-        if (!isObject3(marker) || marker.adapter !== "template-selection-coordinates") return null;
+        if (!isObject2(marker) || marker.adapter !== "template-selection-coordinates") return null;
         return {
           source: "balancer:template-selection-coordinates",
           priority: 200,
@@ -1699,7 +3089,7 @@
     function resolve(session, { card = null, fields = null } = {}) {
       const mergedFields = fields || readPlaybackFields(session);
       const episodeField = mergedFields.episode;
-      const nestedEpisode = isObject3(episodeField) ? episodeField : null;
+      const nestedEpisode = isObject2(episodeField) ? episodeField : null;
       const candidates = [];
       const direct = {
         source: "lampa-event",
@@ -1764,6 +3154,362 @@
     });
   }
 
+  // src/shared/media-identity-resolver.js
+  function canonicalId(item) {
+    var _a;
+    const value = (_a = item == null ? void 0 : item.provider) == null ? void 0 : _a.id;
+    return value === null || typeof value === "undefined" || value === "" ? null : String(value);
+  }
+  function collectionOf(item) {
+    var _a;
+    return String(((_a = item == null ? void 0 : item.provider) == null ? void 0 : _a.collection) || (item == null ? void 0 : item.collection) || "");
+  }
+  function normalizedTitle2(value) {
+    return String(value || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  }
+  function titleSet(item) {
+    return [
+      item == null ? void 0 : item.title,
+      item == null ? void 0 : item.name,
+      item == null ? void 0 : item.originalTitle,
+      item == null ? void 0 : item.original_title,
+      item == null ? void 0 : item.originalName,
+      item == null ? void 0 : item.original_name
+    ].map(normalizedTitle2).filter(Boolean);
+  }
+  function yearOf(item) {
+    var _a, _b, _c, _d, _e, _f, _g;
+    const value = (_g = (_d = (_a = item == null ? void 0 : item.year) != null ? _a : item == null ? void 0 : item.releaseYear) != null ? _d : (_c = (_b = item == null ? void 0 : item.release_date) == null ? void 0 : _b.slice) == null ? void 0 : _c.call(_b, 0, 4)) != null ? _g : (_f = (_e = item == null ? void 0 : item.first_air_date) == null ? void 0 : _e.slice) == null ? void 0 : _f.call(_e, 0, 4);
+    const year = Number.parseInt(value, 10);
+    return Number.isInteger(year) && year > 1800 ? year : null;
+  }
+  function animeTypeOf(item) {
+    var _a, _b;
+    const value = (_b = (_a = item == null ? void 0 : item.animeType) != null ? _a : item == null ? void 0 : item.anime_type) != null ? _b : null;
+    return value === null || typeof value === "undefined" ? "" : String(value).toLowerCase();
+  }
+  function runtimeOf(item) {
+    var _a, _b, _c;
+    const format = String((item == null ? void 0 : item.mediaFormat) || (item == null ? void 0 : item.media_format) || (collectionOf(item) === "movies" ? "movie" : "")).toLowerCase();
+    if (format !== "movie" && format !== "film") return null;
+    const value = (_c = (_b = (_a = item == null ? void 0 : item.runtime) != null ? _a : item == null ? void 0 : item.duration) != null ? _b : item == null ? void 0 : item.runtime_minutes) != null ? _c : null;
+    const runtime = Number.parseFloat(value);
+    return Number.isFinite(runtime) && runtime > 0 ? runtime : null;
+  }
+  function externalIdMatches(left, right) {
+    const leftIds = (left == null ? void 0 : left.externalIds) || (left == null ? void 0 : left.ids) || {};
+    const rightIds = (right == null ? void 0 : right.externalIds) || (right == null ? void 0 : right.ids) || {};
+    return Object.entries(leftIds).some(([namespace, value]) => {
+      if (namespace === "simkl" || namespace === "simkl_id" || value === null || typeof value === "undefined" || value === "") return false;
+      const candidate = rightIds[String(namespace).toLowerCase()];
+      return candidate !== null && typeof candidate !== "undefined" && candidate !== "" && String(value).toLowerCase() === String(candidate).toLowerCase();
+    });
+  }
+  function metadataCompatibility(target, candidate) {
+    if (collectionOf(target) === "anime" && animeTypeOf(target)) {
+      if (animeTypeOf(candidate) !== animeTypeOf(target)) {
+        return { compatible: false, reason: "anime-type-mismatch" };
+      }
+    }
+    const targetTitles = titleSet(target);
+    const candidateTitles = titleSet(candidate);
+    if (targetTitles.length && candidateTitles.length && !targetTitles.some((title) => candidateTitles.includes(title))) {
+      return { compatible: false, reason: "title-mismatch" };
+    }
+    const targetYear = yearOf(target);
+    const candidateYear = yearOf(candidate);
+    if (targetYear && candidateYear && Math.abs(targetYear - candidateYear) > 1) {
+      return { compatible: false, reason: "year-mismatch" };
+    }
+    const targetRuntime = runtimeOf(target);
+    const candidateRuntime = runtimeOf(candidate);
+    if (targetRuntime && candidateRuntime) {
+      const tolerance = Math.max(3, Math.min(5, targetRuntime * 0.05));
+      if (Math.abs(targetRuntime - candidateRuntime) > tolerance) {
+        return { compatible: false, reason: "runtime-mismatch", runtimeKnown: true };
+      }
+    }
+    return { compatible: true, runtimeKnown: Boolean(targetRuntime && candidateRuntime) };
+  }
+  function resolveCompatibleCandidates(target, candidates, method) {
+    const compatible = candidates.map((candidate) => ({
+      candidate,
+      evidence: metadataCompatibility(target, candidate)
+    })).filter((item) => item.evidence.compatible);
+    const targetAnimeType = animeTypeOf(target) || (String((target == null ? void 0 : target.mediaFormat) || (target == null ? void 0 : target.media_format) || "").toLowerCase() === "tv" ? "tv" : String((target == null ? void 0 : target.mediaFormat) || (target == null ? void 0 : target.media_format) || "").toLowerCase() === "movie" ? "movie" : "");
+    if (collectionOf(target) === "anime" && targetAnimeType && yearOf(target)) {
+      const exactAnimeMatches = candidates.filter(
+        (candidate) => animeTypeOf(candidate) === targetAnimeType && yearOf(candidate) === yearOf(target)
+      );
+      if (exactAnimeMatches.length) {
+        return uniqueResult(
+          [.../* @__PURE__ */ new Set([...compatible.map((item) => item.candidate), ...exactAnimeMatches])],
+          method + "-anime-type-year"
+        );
+      }
+    }
+    if (runtimeOf(target) && candidates.length > 1 && compatible.some((item) => !item.evidence.runtimeKnown)) {
+      return {
+        state: "ambiguous",
+        candidates: compatible.map((item) => item.candidate),
+        method: method + "-runtime-incomplete"
+      };
+    }
+    return uniqueResult(compatible.map((item) => item.candidate), method);
+  }
+  function uniqueResult(candidates, method) {
+    if (candidates.length === 1) return { state: "resolved", candidate: candidates[0], method };
+    if (candidates.length > 1) return { state: "ambiguous", candidates, method };
+    return { state: "not-found", method };
+  }
+  function resolveMediaIdentity(target, candidates) {
+    if (!target || !Array.isArray(candidates)) throw new TypeError("target and candidates are required");
+    const collection = collectionOf(target);
+    const scoped = candidates.filter((candidate) => !collection || !collectionOf(candidate) || collectionOf(candidate) === collection);
+    const targetId = canonicalId(target);
+    if (targetId) {
+      const exact = scoped.filter((candidate) => canonicalId(candidate) === targetId);
+      if (exact.length) return uniqueResult(exact, "canonical-provider-id");
+      if (scoped.some((candidate) => canonicalId(candidate))) {
+        return { state: "not-found", method: "canonical-provider-id-mismatch" };
+      }
+    }
+    const externalMatches = scoped.filter((candidate) => externalIdMatches(target, candidate));
+    if (externalMatches.length) {
+      return resolveCompatibleCandidates(target, externalMatches, "external-id-metadata");
+    }
+    if (!yearOf(target) || !titleSet(target).length) return { state: "not-found", method: "insufficient-metadata" };
+    const titleYearMatches = scoped.filter((candidate) => yearOf(candidate) && titleSet(target).some((title) => titleSet(candidate).includes(title)));
+    return resolveCompatibleCandidates(target, titleYearMatches, "title-year-metadata");
+  }
+
+  // src/lampa/media-resolver.js
+  function isObject3(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  }
+  function yearOf2(value) {
+    var _a, _b, _c, _d;
+    const year = Number.parseInt((value == null ? void 0 : value.year) || ((_b = (_a = value == null ? void 0 : value.release_date) == null ? void 0 : _a.slice) == null ? void 0 : _b.call(_a, 0, 4)) || ((_d = (_c = value == null ? void 0 : value.first_air_date) == null ? void 0 : _c.slice) == null ? void 0 : _d.call(_c, 0, 4)), 10);
+    return Number.isInteger(year) && year > 1800 ? year : null;
+  }
+  function runtimeOf2(value) {
+    const runtime = Number.parseFloat((value == null ? void 0 : value.runtime) || (value == null ? void 0 : value.duration) || "");
+    return Number.isFinite(runtime) && runtime > 0 ? runtime : null;
+  }
+  function simklMedia(entry) {
+    return (entry == null ? void 0 : entry.movie) || (entry == null ? void 0 : entry.show) || (entry == null ? void 0 : entry.anime) || null;
+  }
+  function simklIdentity(media, collection, format) {
+    const ids = (media == null ? void 0 : media.ids) || {};
+    return {
+      provider: { id: null, collection },
+      externalIds: Object.fromEntries(Object.entries(ids).filter(([namespace, value]) => namespace !== "simkl" && namespace !== "simkl_id" && value !== null && typeof value !== "undefined" && value !== "").map(([namespace, value]) => [namespace.toLowerCase(), String(value)])),
+      title: (media == null ? void 0 : media.title) || (media == null ? void 0 : media.name) || "",
+      originalTitle: (media == null ? void 0 : media.original_title) || (media == null ? void 0 : media.original_name) || "",
+      year: yearOf2(media),
+      runtime: runtimeOf2(media),
+      mediaFormat: format || (collection === "movies" ? "movie" : "tv")
+    };
+  }
+  function tmdbIdentity(card, collection, format) {
+    var _a, _b, _c, _d;
+    return {
+      provider: { id: null, collection },
+      externalIds: {
+        tmdb: (card == null ? void 0 : card.id) === null || typeof (card == null ? void 0 : card.id) === "undefined" ? null : String(card.id),
+        imdb: (card == null ? void 0 : card.imdb_id) || ((_a = card == null ? void 0 : card.external_ids) == null ? void 0 : _a.imdb_id) || ((_b = card == null ? void 0 : card.ids) == null ? void 0 : _b.imdb) || null,
+        tvdb: (card == null ? void 0 : card.tvdb_id) || ((_c = card == null ? void 0 : card.external_ids) == null ? void 0 : _c.tvdb_id) || ((_d = card == null ? void 0 : card.ids) == null ? void 0 : _d.tvdb) || null
+      },
+      title: (card == null ? void 0 : card.title) || (card == null ? void 0 : card.name) || "",
+      originalTitle: (card == null ? void 0 : card.original_title) || (card == null ? void 0 : card.original_name) || "",
+      year: yearOf2(card),
+      runtime: runtimeOf2(card),
+      mediaFormat: format || (collection === "movies" ? "movie" : "tv")
+    };
+  }
+  function createLampaMediaResolver({ Lampa, cardContext, logger = null, enrichIdentityCandidates = null } = {}) {
+    var _a, _b;
+    if (!(cardContext == null ? void 0 : cardContext.remember)) throw new TypeError("Lampa card context adapter is required");
+    const tmdb = ((_b = (_a = Lampa == null ? void 0 : Lampa.Api) == null ? void 0 : _a.sources) == null ? void 0 : _b.tmdb) || null;
+    function request(method) {
+      if (!tmdb || typeof tmdb.get !== "function") {
+        return Promise.reject(new Error("Lampa TMDB source is unavailable"));
+      }
+      return new Promise((resolve2, reject) => {
+        try {
+          tmdb.get(method, {}, (data) => {
+            if (isObject3(data)) resolve2(data);
+            else reject(new Error("TMDB returned an incomplete response"));
+          }, () => reject(new Error("TMDB request failed")), { life: 10080 });
+        } catch (error) {
+          reject(error);
+        }
+      });
+    }
+    function mediaFormat(collection, entry) {
+      if (collection === "movies") return "movie";
+      if (collection === "shows") return "tv";
+      const animeType = String((entry == null ? void 0 : entry.anime_type) || "").toLowerCase();
+      return animeType === "movie" ? "movie" : "tv";
+    }
+    function withSimklIdentity(card, media, collection, format) {
+      const resolved = {
+        ...card,
+        title: card.title || card.name || media.title || media.name || "",
+        year: yearOf2(card) || yearOf2(media) || void 0,
+        runtime: runtimeOf2(card) || runtimeOf2(media) || void 0,
+        media_type: format,
+        lampa_sync_catalog: collection,
+        ids: { ...card.ids || {}, ...media.ids || {}, tmdb: card.id }
+      };
+      cardContext.remember(resolved, {
+        catalog: collection,
+        source: "tmdb",
+        mediaFormat: format
+      });
+      return resolved;
+    }
+    async function enrichCardIdentity(card, collection) {
+      var _a2, _b2, _c;
+      if (!isObject3(card) || !["movies", "shows", "anime"].includes(collection)) return card;
+      const cardContextFormat = ((_b2 = (_a2 = cardContext.resolve) == null ? void 0 : _a2.call(cardContext, card)) == null ? void 0 : _b2.mediaFormat) || "";
+      const format = collection === "movies" || collection === "anime" && String(card.media_type || card.type || cardContextFormat).toLowerCase() === "movie" ? "movie" : "tv";
+      if (format !== "movie" || runtimeOf2(card)) return card;
+      const tmdbId = ((_c = card.ids) == null ? void 0 : _c.tmdb) || (String(card.source || card._source || "").toLowerCase() === "tmdb" ? card.id : null);
+      if (tmdbId === null || typeof tmdbId === "undefined" || tmdbId === "") return card;
+      const detail = await request("movie/" + encodeURIComponent(String(tmdbId)));
+      const targetIdentity = {
+        provider: { id: null, collection },
+        externalIds: {
+          ...card.ids || {},
+          tmdb: String(tmdbId)
+        },
+        title: card.title || card.name || "",
+        year: yearOf2(card),
+        mediaFormat: format
+      };
+      const match = resolveMediaIdentity(targetIdentity, [tmdbIdentity(detail, collection, format)]);
+      const runtime = runtimeOf2(detail);
+      if (match.state !== "resolved" || !runtime) return card;
+      const enriched = { ...card, runtime };
+      cardContext.remember(enriched, {
+        catalog: collection,
+        source: card.source || card._source || "tmdb",
+        mediaFormat: format
+      });
+      return enriched;
+    }
+    function candidateResult(card, method, media, collection, format) {
+      if (!(card == null ? void 0 : card.id)) return { state: "mismatch", method, reason: "missing-tmdb-id" };
+      const identity = tmdbIdentity(card, collection, format);
+      const match = resolveMediaIdentity(simklIdentity(media, collection, format), [identity]);
+      if (match.state !== "resolved") {
+        return { state: "mismatch", method, reason: match.method, card, identity };
+      }
+      return {
+        state: "resolved",
+        method,
+        card: withSimklIdentity(card, media, collection, format),
+        identity,
+        matchMethod: match.method
+      };
+    }
+    function selectCandidates(results, media, collection, format) {
+      const valid = results.filter((result) => (result == null ? void 0 : result.state) === "resolved");
+      const identities = valid.map((result) => result.identity);
+      const match = resolveMediaIdentity(simklIdentity(media, collection, format), identities);
+      if (match.state === "resolved") {
+        const selected = valid.find((result) => result.identity === match.candidate);
+        return selected.card;
+      }
+      const error = new Error(match.state === "ambiguous" ? "TMDB returned multiple cards for the same external identity" : "TMDB could not confirm the Simkl identity");
+      error.code = match.state === "ambiguous" ? "AMBIGUOUS_TMDB_MATCH" : "TMDB_IDENTITY_NOT_FOUND";
+      error.details = { method: match.method, candidateCount: identities.length, collection, format };
+      throw error;
+    }
+    async function loadCandidate(id, method, media, collection, format) {
+      const card = await request(method + "/" + encodeURIComponent(String(id)));
+      return candidateResult(card, method, media, collection, format);
+    }
+    async function resolve(entry, collection, { candidates = [] } = {}) {
+      var _a2, _b2, _c, _d;
+      if (!isObject3(entry) || !["movies", "shows", "anime"].includes(collection)) {
+        throw new TypeError("A Simkl entry and collection are required");
+      }
+      let resolvedEntry = entry;
+      let media = simklMedia(resolvedEntry);
+      if (!isObject3(media)) throw new Error("Simkl media data is missing");
+      const format = mediaFormat(collection, resolvedEntry);
+      let identity = simklIdentity(media, collection, format);
+      if (Array.isArray(candidates) && candidates.length > 1) {
+        let peerIdentities = candidates.map((candidate) => simklMedia(candidate)).filter(Boolean).map((peer) => simklIdentity(peer, collection, format));
+        let peerMatch = resolveMediaIdentity(identity, peerIdentities);
+        if (peerMatch.state === "ambiguous" && typeof enrichIdentityCandidates === "function") {
+          const enriched = await enrichIdentityCandidates(collection, candidates, identity);
+          const simklId = String((_d = (_c = (_a2 = media.ids) == null ? void 0 : _a2.simkl) != null ? _c : (_b2 = media.ids) == null ? void 0 : _b2.simkl_id) != null ? _d : "");
+          candidates = enriched;
+          resolvedEntry = candidates.find((candidate) => {
+            var _a3, _b3, _c2, _d2;
+            const peer = simklMedia(candidate);
+            return String((_d2 = (_c2 = (_a3 = peer == null ? void 0 : peer.ids) == null ? void 0 : _a3.simkl) != null ? _c2 : (_b3 = peer == null ? void 0 : peer.ids) == null ? void 0 : _b3.simkl_id) != null ? _d2 : "") === simklId;
+          }) || entry;
+          media = simklMedia(resolvedEntry);
+          identity = simklIdentity(media, collection, format);
+          peerIdentities = candidates.map((candidate) => simklMedia(candidate)).filter(Boolean).map((peer) => simklIdentity(peer, collection, format));
+          peerMatch = resolveMediaIdentity(identity, peerIdentities);
+        }
+        if (peerMatch.state === "ambiguous") {
+          const error = new Error("Multiple Simkl records share this external identity and cannot be distinguished safely");
+          error.code = "AMBIGUOUS_SIMKL_IDENTITY";
+          error.details = { collection, method: peerMatch.method, candidates: peerMatch.candidates.length };
+          throw error;
+        }
+      }
+      const ids = media.ids || {};
+      const methods = [format];
+      const tmdbId = ids.tmdb || ids.tmdb_id;
+      const externalId = ids.imdb || ids.imdb_id || ids.tvdb || ids.tvdb_id;
+      const externalSource = ids.imdb || ids.imdb_id ? "imdb_id" : "tvdb_id";
+      if (tmdbId) {
+        const results = await Promise.all(methods.map((method) => loadCandidate(tmdbId, method, media, collection, format).catch((error) => ({ state: "error", error, method }))));
+        try {
+          return selectCandidates(results, media, collection, format);
+        } catch (error) {
+          if (!externalId || error.code === "AMBIGUOUS_TMDB_MATCH") throw error;
+          log("warn", "tmdb_id_identity_mismatch", {
+            collection,
+            simklId: ids.simkl || ids.simkl_id || null,
+            tmdbId: String(tmdbId),
+            reason: error.code || "TMDB_IDENTITY_NOT_FOUND"
+          });
+        }
+      }
+      if (externalId) {
+        const found = await request("find/" + encodeURIComponent(String(externalId)) + "?external_source=" + externalSource);
+        const candidates2 = [];
+        for (const method of methods) {
+          const rows = found == null ? void 0 : found[method + "_results"];
+          for (const item of Array.isArray(rows) ? rows : []) {
+            if (item == null ? void 0 : item.id) candidates2.push({ id: item.id, method });
+          }
+        }
+        if (!candidates2.length) {
+          const error = new Error("TMDB external-ID search returned no matching candidates");
+          error.code = "TMDB_IDENTITY_NOT_FOUND";
+          throw error;
+        }
+        const results = await Promise.all(candidates2.map(({ id, method }) => loadCandidate(id, method, media, collection, format).catch((error) => ({ state: "error", error, method }))));
+        return selectCandidates(results, media, collection, format);
+      }
+      throw new Error("Simkl item has no usable TMDB, IMDb or TVDB identifier");
+    }
+    function log(level, event, details) {
+      var _a2;
+      (_a2 = logger == null ? void 0 : logger[level]) == null ? void 0 : _a2.call(logger, "media_resolver." + event, details);
+    }
+    return Object.freeze({ resolve, enrichCardIdentity });
+  }
+
   // src/lampa/card-context.js
   var ALLOWED_CATALOGS = /* @__PURE__ */ new Set(["anime", "movies", "shows", "unknown"]);
   function normalizeCatalog(value) {
@@ -1771,6 +3517,16 @@
     if (normalized === "movie") return "movies";
     if (normalized === "tv" || normalized === "show") return "shows";
     return ALLOWED_CATALOGS.has(normalized) ? normalized : "unknown";
+  }
+  function normalizeMediaFormat(card, context) {
+    const canonical = (value) => {
+      const format = String(value || "").toLowerCase().replace(/[\s_-]+/g, "");
+      if (["movie", "movies", "film", "films"].includes(format)) return "movie";
+      if (["tv", "show", "shows", "series", "tvshow", "tvshows"].includes(format)) return "tv";
+      if (format === "anime") return "anime";
+      return "";
+    };
+    return canonical(card.media_type) || canonical(context.mediaFormat) || canonical(card.type) || (card.first_air_date && !card.release_date ? "tv" : card.release_date && !card.first_air_date ? "movie" : "unknown");
   }
   function normalizeIds(ids = {}) {
     const result = {};
@@ -1788,6 +3544,34 @@
       keys.push("lampa-id:" + String(card.id) + ":" + mediaFormat);
     }
     return keys;
+  }
+  function normalizeLampaCard(card, context = {}) {
+    if (!card || typeof card !== "object") throw new TypeError("Lampa card must be an object");
+    const mediaFormat = normalizeMediaFormat(card, context);
+    const catalog = normalizeCatalog(context.catalog || card.lampa_sync_catalog || card.catalog || card.category || (String(card.type || "").toLowerCase() === "anime" ? "anime" : ""));
+    const source = String(context.source || card.source || card._source || "unknown");
+    const ids = normalizeIds(card.ids || {});
+    const sourceName = source.toLowerCase();
+    if (!ids.tmdb && ["tmdb", "cub"].includes(sourceName) && card.id !== null && typeof card.id !== "undefined" && card.id !== "") {
+      ids.tmdb = String(card.id);
+    }
+    if (!ids.imdb && sourceName === "imdb" && card.id !== null && typeof card.id !== "undefined" && card.id !== "") {
+      ids.imdb = String(card.id);
+    }
+    if (!ids.tvdb && sourceName === "tvdb" && card.id !== null && typeof card.id !== "undefined" && card.id !== "") {
+      ids.tvdb = String(card.id);
+    }
+    return Object.freeze({
+      title: String(card.title || card.name || "").trim(),
+      year: Number.parseInt(card.year || (card.release_date || card.first_air_date || "").slice(0, 4), 10) || null,
+      runtime: Number.parseFloat(card.runtime || card.duration || "") || null,
+      source,
+      catalog,
+      mediaFormat,
+      ids,
+      lampaId: card.id === null || typeof card.id === "undefined" ? null : String(card.id),
+      raw: card
+    });
   }
   function createCardContextAdapter() {
     const byObject = /* @__PURE__ */ new WeakMap();
@@ -1845,6 +3629,30 @@
     return Object.freeze({ remember, resolve });
   }
 
+  // src/features/watchlist/status-service.js
+  function createStatusService(provider) {
+    return Object.freeze({
+      listAvailable(identity) {
+        var _a, _b;
+        const collection = (_a = identity == null ? void 0 : identity.provider) == null ? void 0 : _a.collection;
+        return [...((_b = provider.capabilities.statuses) == null ? void 0 : _b[collection]) || []];
+      },
+      assertAllowed(identity, status) {
+        var _a;
+        const collection = (_a = identity == null ? void 0 : identity.provider) == null ? void 0 : _a.collection;
+        if (!collection) throw new Error("Provider collection is unresolved");
+        if (!supportsStatus(provider, collection, status)) {
+          const error = new Error("Status is not supported by the active provider collection");
+          error.code = "UNSUPPORTED_STATUS";
+          error.collection = collection;
+          error.status = status;
+          throw error;
+        }
+        return true;
+      }
+    });
+  }
+
   // src/features/scrobbling/scrobbling.js
   var SCROBBLE_MIN_INTERVAL_MS = 21e3;
   var START_SETTLE_MS = 3e3;
@@ -1866,16 +3674,6 @@
   function parseInteger(value) {
     const number = Number.parseInt(value, 10);
     return Number.isFinite(number) ? number : null;
-  }
-  function hasExternalIds(ids) {
-    return isObject4(ids) && Object.values(ids).some(
-      (value) => value !== null && typeof value !== "undefined" && value !== ""
-    );
-  }
-  function showIdsMatch(left, right) {
-    if (!isObject4(left) || !isObject4(right)) return false;
-    const keys = ["simkl", "imdb", "tmdb", "tvdb", "mal", "anidb", "anilist", "kitsu"];
-    return keys.some((key) => left[key] !== null && typeof left[key] !== "undefined" && left[key] !== "" && right[key] !== null && typeof right[key] !== "undefined" && right[key] !== "" && String(left[key]).toLowerCase() === String(right[key]).toLowerCase());
   }
   function cardIds(card) {
     const result = {};
@@ -2035,6 +3833,16 @@
     const progress = state.currentTime / state.videoDuration * 100;
     return Math.max(0, Math.min(100, Math.round(progress * 100) / 100));
   }
+  function hasExternalIds(ids) {
+    return isObject4(ids) && Object.values(ids).some(
+      (value) => value !== null && typeof value !== "undefined" && value !== ""
+    );
+  }
+  function showIdsMatch(left, right) {
+    if (!isObject4(left) || !isObject4(right)) return false;
+    const keys = ["simkl", "imdb", "tmdb", "tvdb", "mal", "anidb", "anilist", "kitsu"];
+    return keys.some((key) => left[key] !== null && typeof left[key] !== "undefined" && left[key] !== "" && right[key] !== null && typeof right[key] !== "undefined" && right[key] !== "" && String(left[key]).toLowerCase() === String(right[key]).toLowerCase());
+  }
   function createScrobblingFeature({
     Lampa,
     provider,
@@ -2043,6 +3851,7 @@
     cardContext,
     playback = null,
     logger = null,
+    onScrobbleStop = null,
     playbackNormalizer = null,
     now = () => Date.now(),
     setTimer = setTimeout,
@@ -2184,6 +3993,8 @@
         path,
         body: debugSnapshot(body)
       });
+      let stopConfirmed = false;
+      let stopResponse = null;
       try {
         const response = await provider.request("POST", path, body, {
           deduplicate: false,
@@ -2192,6 +4003,10 @@
           }
         });
         item.session.lastAction = item.action;
+        if (item.action === "stop") {
+          stopConfirmed = true;
+          stopResponse = response;
+        }
         log("info", item.action, {
           sessionId: item.session.id,
           progress: body.progress,
@@ -2206,6 +4021,7 @@
       } catch (error) {
         if (item.action === "stop" && Number(error.status) === 409) {
           item.session.lastAction = "stop";
+          stopConfirmed = true;
           log("info", "already_finalized", { sessionId: item.session.id, progress: body.progress });
         } else {
           const rateLimited = Number(error.status) === 400 && /rate.?limit/i.test(String(error.apiCode || error.message || ""));
@@ -2230,6 +4046,17 @@
         if (item.followUp) upsertPending(item.followUp, false);
         inFlight = null;
         scheduleDrain();
+      }
+      if (stopConfirmed && typeof onScrobbleStop === "function") {
+        try {
+          await onScrobbleStop({ progress: body.progress, response: stopResponse });
+        } catch (error) {
+          log("warn", "watchlist_refresh_after_stop_failed", {
+            status: Number(error == null ? void 0 : error.status) || 0,
+            code: String((error == null ? void 0 : error.apiCode) || (error == null ? void 0 : error.code) || ""),
+            message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180)
+          });
+        }
       }
     }
     function enqueue(session, action, progress) {
@@ -2264,17 +4091,22 @@
       });
       scheduleDrain();
     }
-    async function ensureShowWatching(session, show) {
-      var _a, _b;
-      if (!show || !hasExternalIds(show.ids) || !library || typeof library.getCollections !== "function") return false;
+    async function ensureShowWatching(session, showOverride = null) {
+      var _a, _b, _c;
+      const show = showOverride || (session == null ? void 0 : session.showIdentity) || ((_a = session == null ? void 0 : session.simklItem) == null ? void 0 : _a.show);
+      if (!show || !hasExternalIds(show.ids)) return false;
       try {
-        const collections = await library.getCollections(["shows", "anime"]);
-        if (!isObject4(collections) || !Array.isArray(collections.shows) || !Array.isArray(collections.anime)) {
-          throw new Error("Simkl returned an invalid shows/anime library response");
+        let items;
+        if (library && typeof library.getCollections === "function") {
+          const collections = await library.getCollections(["shows", "anime"]);
+          items = [...collections.shows || [], ...collections.anime || []];
+        } else {
+          const data = await provider.getAllItems("shows", { cacheTtlMs: 2e4 });
+          items = data === null ? [] : data == null ? void 0 : data.shows;
         }
-        const items = [...collections.shows, ...collections.anime];
+        if (!Array.isArray(items)) throw new Error("Simkl returned an invalid shows/anime library response");
         const exists = items.some((entry) => {
-          const media = (entry == null ? void 0 : entry.show) || (entry == null ? void 0 : entry.anime);
+          const media = (entry == null ? void 0 : entry.show) || (entry == null ? void 0 : entry.anime) || (entry == null ? void 0 : entry.movie);
           return isObject4(media) && showIdsMatch(show.ids, media.ids || entry.ids);
         });
         if (exists) {
@@ -2284,37 +4116,27 @@
         const result = await provider.request("POST", "/sync/add-to-list", {
           shows: [{ ids: show.ids, to: "watching" }]
         }, { deduplicate: false });
-        (_a = library.invalidate) == null ? void 0 : _a.call(library);
-        log("info", "auto_add_show_added", {
-          sessionId: session.id,
-          added: Boolean((_b = result == null ? void 0 : result.added) == null ? void 0 : _b.shows)
-        });
+        (_b = library == null ? void 0 : library.invalidate) == null ? void 0 : _b.call(library);
+        log("info", "auto_add_show_added", { sessionId: session.id, added: Boolean((_c = result == null ? void 0 : result.added) == null ? void 0 : _c.shows) });
         return true;
       } catch (error) {
         log("warn", "auto_add_show_failed", {
           sessionId: session.id,
-          status: Number(error == null ? void 0 : error.status) || 0,
-          code: String((error == null ? void 0 : error.apiCode) || (error == null ? void 0 : error.code) || ""),
-          message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180)
+          status: Number(error.status) || 0,
+          code: String(error.apiCode || error.code || ""),
+          message: String(error.message || "unknown").slice(0, 180)
         });
         return false;
       }
     }
     function maybeAddShowToWatching(session) {
-      if (!session || !autoAddEnabled() || session.showWatchingCheckStarted || !library || typeof library.getCollections !== "function") return;
-      try {
-        const metadata = buildPlaybackMetadata(session, cardContext, normalizer);
-        const show = metadata == null ? void 0 : metadata.show;
-        if (!show || !hasExternalIds(show.ids)) return;
-        session.showIdentity = show;
-        session.showWatchingCheckStarted = true;
-        void ensureShowWatching(session, show);
-      } catch (error) {
-        log("warn", "auto_add_show_metadata_failed", {
-          sessionId: session.id,
-          message: String((error == null ? void 0 : error.message) || error).slice(0, 180)
-        });
-      }
+      if (!session || !autoAddEnabled() || session.showWatchingCheckStarted) return;
+      const metadata = buildPlaybackMetadata(session, cardContext, normalizer);
+      const show = metadata == null ? void 0 : metadata.show;
+      if (!show || !hasExternalIds(show.ids)) return;
+      session.showIdentity = show;
+      session.showWatchingCheckStarted = true;
+      void ensureShowWatching(session, show);
     }
     function finalize(session, state, reason) {
       if (!session || session.scrobbleFinalized) return;
@@ -2519,6 +4341,2577 @@
     });
   }
 
+  // src/providers/simkl/identity.js
+  function simklEntryIdentity(entry, collection) {
+    var _a, _b;
+    const media = collection === "movies" ? entry == null ? void 0 : entry.movie : (entry == null ? void 0 : entry.show) || (entry == null ? void 0 : entry.anime) || (entry == null ? void 0 : entry.movie);
+    const ids = (media == null ? void 0 : media.ids) || (entry == null ? void 0 : entry.ids) || {};
+    const simklId = (_b = (_a = ids.simkl) != null ? _a : ids.simkl_id) != null ? _b : null;
+    return {
+      provider: { id: simklId === null ? null : String(simklId), collection },
+      externalIds: Object.fromEntries(
+        Object.entries(ids).filter(([key, value]) => key !== "simkl" && key !== "simkl_id" && value !== null && typeof value !== "undefined").map(([key, value]) => [key.toLowerCase(), String(value)])
+      ),
+      title: (media == null ? void 0 : media.title) || (media == null ? void 0 : media.name) || "",
+      year: Number.parseInt(media == null ? void 0 : media.year, 10) || null,
+      runtime: Number.parseFloat((media == null ? void 0 : media.runtime) || (media == null ? void 0 : media.duration) || "") || null,
+      mediaFormat: collection === "movies" || collection === "anime" && String((entry == null ? void 0 : entry.anime_type) || "").toLowerCase() === "movie" ? "movie" : "tv",
+      animeType: collection === "anime" ? (entry == null ? void 0 : entry.anime_type) || (media == null ? void 0 : media.anime_type) || null : null,
+      status: (entry == null ? void 0 : entry.status) || null
+    };
+  }
+
+  // src/providers/simkl/library-repository.js
+  var COLLECTIONS = ["shows", "movies", "anime"];
+  var STATUS_BUCKETS = ["watching", "plantowatch", "hold", "completed", "dropped"];
+  function isObject5(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  }
+  function snapshotBlock(collection) {
+    return collection === "shows" ? "tv_shows" : collection;
+  }
+  function simklEntryCollection(entry) {
+    if (!isObject5(entry)) return "";
+    if (entry.movie) return "movies";
+    if (entry.show && entry.anime_type) return "anime";
+    if (entry.show) return "shows";
+    if (entry.anime) return "anime";
+    return "";
+  }
+  function mergeBySimklId(previous, delta, collectionHint = "") {
+    const rows = /* @__PURE__ */ new Map();
+    for (const entry of Array.isArray(previous) ? previous : []) {
+      const collection = collectionHint || simklEntryCollection(entry);
+      const id = simklEntryIdentity(entry, collection).provider.id;
+      if (id) rows.set(id, entry);
+    }
+    for (const entry of Array.isArray(delta) ? delta : []) {
+      const collection = collectionHint || simklEntryCollection(entry);
+      const id = simklEntryIdentity(entry, collection).provider.id;
+      if (id) rows.set(id, entry);
+    }
+    return [...rows.values()];
+  }
+  function activityChanged(current, previous, keys) {
+    return keys.some((key) => ((current == null ? void 0 : current[key]) || null) !== ((previous == null ? void 0 : previous[key]) || null));
+  }
+  function normalizeRows(response, collection) {
+    const value = response === null ? null : response == null ? void 0 : response[collection];
+    if (value === null || typeof value === "undefined") return [];
+    if (!Array.isArray(value)) throw new Error("Simkl returned an invalid " + collection + " library response");
+    return value;
+  }
+  function normalizeSnapshot(activities, collection) {
+    const value = activities == null ? void 0 : activities[snapshotBlock(collection)];
+    return isObject5(value) ? value : {};
+  }
+  function createSimklLibraryRepository({
+    provider,
+    storage,
+    now = () => Date.now(),
+    activitiesTtlMs = 2e4
+  } = {}) {
+    if (!provider || typeof provider.request !== "function" || typeof provider.getAccountId !== "function") {
+      throw new TypeError("Simkl provider adapter is required");
+    }
+    if (!storage || typeof storage.get !== "function" || typeof storage.set !== "function") {
+      throw new TypeError("Storage adapter is required");
+    }
+    const cacheKey = "lampa_sync_watchlist_cache_v1";
+    const inFlight = /* @__PURE__ */ new Map();
+    const activitiesByAccount = /* @__PURE__ */ new Map();
+    const activitiesInFlight = /* @__PURE__ */ new Map();
+    function accountId() {
+      const value = String(provider.getAccountId() || "");
+      if (!value) throw new Error("Simkl account is not available");
+      return value;
+    }
+    function assertAccount(expected) {
+      if (accountId() !== expected) {
+        const error = new Error("Simkl account changed while a library request was in flight");
+        error.code = "ACCOUNT_CONTEXT_CHANGED";
+        throw error;
+      }
+    }
+    async function enrichIdentityCandidates(collection, entries, targetIdentity) {
+      if (!COLLECTIONS.includes(collection) || !Array.isArray(entries) || !targetIdentity) return entries;
+      if (collection === "anime") {
+        const targetYear = Number.parseInt(targetIdentity.year, 10) || null;
+        const targetIds = targetIdentity.externalIds || targetIdentity.ids || {};
+        if (!targetYear) return entries;
+        const candidates = entries.map((entry) => ({
+          entry,
+          identity: simklEntryIdentity(entry, collection)
+        })).filter(({ identity }) => {
+          if (identity.animeType || !identity.provider.id || identity.year !== targetYear) return false;
+          const ids = identity.externalIds || {};
+          return Object.entries(targetIds).some(([namespace, value]) => {
+            const key = String(namespace).toLowerCase();
+            if (key === "simkl" || key === "simkl_id" || value === null || typeof value === "undefined" || value === "") return false;
+            const candidateValue = ids[key];
+            return candidateValue !== null && typeof candidateValue !== "undefined" && candidateValue !== "" && String(value).toLowerCase() === String(candidateValue).toLowerCase();
+          });
+        });
+        if (!candidates.length) return entries;
+        const expectedAccountId2 = accountId();
+        const animeTypeByEntry = /* @__PURE__ */ new Map();
+        for (const { entry, identity } of candidates) {
+          const simklId = identity.provider.id;
+          try {
+            const detail = await provider.request("GET", "/anime/" + encodeURIComponent(simklId), null, {
+              cacheKey: "media-detail:anime:" + simklId,
+              cacheTtlMs: 30 * 24 * 60 * 60 * 1e3,
+              retryReadOnce: true
+            });
+            assertAccount(expectedAccountId2);
+            const media = (detail == null ? void 0 : detail.anime) || (detail == null ? void 0 : detail.show) || (detail == null ? void 0 : detail.movie) || detail;
+            const animeType = String((media == null ? void 0 : media.anime_type) || (detail == null ? void 0 : detail.anime_type) || "").trim().toLowerCase();
+            if (animeType) animeTypeByEntry.set(entry, animeType);
+          } catch (error) {
+            if ((error == null ? void 0 : error.code) === "ACCOUNT_CONTEXT_CHANGED") throw error;
+            if (Number(error == null ? void 0 : error.status) === 429 || (error == null ? void 0 : error.apiCode) === "user_limit_exceeded" || (error == null ? void 0 : error.apiCode) === "RATE_LIMIT" || (error == null ? void 0 : error.code) === "RATE_LIMITED") {
+              throw error;
+            }
+            if (Number(error == null ? void 0 : error.status) !== 404) throw error;
+          }
+        }
+        if (!animeTypeByEntry.size) return entries;
+        return entries.map((entry) => {
+          const animeType = animeTypeByEntry.get(entry);
+          return animeType ? { ...entry, anime_type: animeType } : entry;
+        });
+      }
+      const format = String(targetIdentity.mediaFormat || (collection === "movies" ? "movie" : "")).toLowerCase();
+      if (format !== "movie" && format !== "film") return entries;
+      const pairs = entries.map((entry) => {
+        const identity = simklEntryIdentity(entry, collection);
+        return { entry, identity, comparable: { ...identity, provider: { id: null, collection } } };
+      }).filter((pair) => pair.identity.provider.id);
+      const externalTarget = { ...targetIdentity, provider: { id: null, collection } };
+      const match = resolveMediaIdentity(externalTarget, pairs.map((pair) => pair.comparable));
+      if (match.state !== "ambiguous") return entries;
+      const ambiguous = new Set(match.candidates);
+      const expectedAccountId = accountId();
+      const details = await Promise.all(pairs.map(async ({ entry, identity, comparable }) => {
+        if (!ambiguous.has(comparable) || identity.runtime) return null;
+        const simklId = identity.provider.id;
+        const endpoint = collection === "movies" ? "movies" : collection === "shows" ? "tv" : "anime";
+        try {
+          const detail = await provider.request("GET", "/" + endpoint + "/" + encodeURIComponent(simklId), null, {
+            cacheKey: "media-detail:" + collection + ":" + simklId,
+            cacheTtlMs: 30 * 24 * 60 * 60 * 1e3,
+            retryReadOnce: true
+          });
+          assertAccount(expectedAccountId);
+          const media = (detail == null ? void 0 : detail.movie) || (detail == null ? void 0 : detail.show) || (detail == null ? void 0 : detail.anime) || detail;
+          const runtime = Number.parseFloat((media == null ? void 0 : media.runtime) || (media == null ? void 0 : media.duration) || "");
+          if (!Number.isFinite(runtime) || runtime <= 0) return null;
+          return { entry, runtime };
+        } catch (error) {
+          if ((error == null ? void 0 : error.code) === "ACCOUNT_CONTEXT_CHANGED") throw error;
+          return null;
+        }
+      }));
+      const runtimeByEntry = new Map(details.filter(Boolean).map((item) => [item.entry, item.runtime]));
+      if (!runtimeByEntry.size) return entries;
+      return entries.map((entry) => {
+        const runtime = runtimeByEntry.get(entry);
+        if (!runtime) return entry;
+        const key = entry.movie ? "movie" : entry.show ? "show" : entry.anime ? "anime" : "";
+        if (!key) return entry;
+        return { ...entry, [key]: { ...entry[key], runtime } };
+      });
+    }
+    function readCache() {
+      const id = accountId();
+      const raw = storage.get(cacheKey, {});
+      if (isObject5(raw) && String(raw.account_id || "") === id) {
+        for (const collection of COLLECTIONS) {
+          if (!Array.isArray(raw[collection])) raw[collection] = [];
+        }
+        return raw;
+      }
+      return { account_id: id, movies: [], shows: [], anime: [], activity_all: null };
+    }
+    function writeCache(cache) {
+      assertAccount(String(cache.account_id));
+      storage.set(cacheKey, cache);
+    }
+    async function getActivities(force = false) {
+      const id = accountId();
+      const cached = activitiesByAccount.get(id);
+      if (!force && cached && now() - cached.readAt < activitiesTtlMs) return cached.value;
+      if (activitiesInFlight.has(id)) return activitiesInFlight.get(id);
+      const task = provider.request("GET", "/sync/activities", null, {
+        cacheKey: "activities",
+        cacheTtlMs: force ? 0 : activitiesTtlMs,
+        retryReadOnce: true
+      }).then((value) => {
+        if (!isObject5(value)) throw new Error("Simkl returned an invalid activities response");
+        assertAccount(id);
+        activitiesByAccount.set(id, { value, readAt: now() });
+        return value;
+      }).finally(() => {
+        if (activitiesInFlight.get(id) === task) activitiesInFlight.delete(id);
+      });
+      activitiesInFlight.set(id, task);
+      return task;
+    }
+    function applySnapshot(cache, activities, collection) {
+      cache[snapshotKey(collection)] = normalizeSnapshot(activities, collection);
+      cache.activity_all = (activities == null ? void 0 : activities.all) || cache.activity_all || null;
+    }
+    function snapshotKey(collection) {
+      return collection === "shows" ? "activity_tv_shows" : "activity_" + collection;
+    }
+    async function loadFullCollection(collection, cache, activities, expectedAccountId = accountId()) {
+      const response = await provider.getAllItems(collection);
+      assertAccount(expectedAccountId);
+      cache[collection] = normalizeRows(response, collection);
+      applySnapshot(cache, activities, collection);
+      writeCache(cache);
+      return cache[collection];
+    }
+    async function loadFullCollections(collections, cache, activities, expectedAccountId) {
+      const response = await provider.request("GET", "/sync/all-items", null, {
+        cacheKey: null,
+        retryReadOnce: true
+      });
+      assertAccount(expectedAccountId);
+      for (const collection of collections) {
+        cache[collection] = normalizeRows(response, collection);
+        applySnapshot(cache, activities, collection);
+      }
+      cache.activity_all = (activities == null ? void 0 : activities.all) || cache.activity_all || null;
+      writeCache(cache);
+      return Object.fromEntries(collections.map((collection) => [collection, cache[collection]]));
+    }
+    function oldestKnownActivity(cache, collections) {
+      const timestamps = collections.map((collection) => {
+        var _a;
+        return (_a = cache[snapshotKey(collection)]) == null ? void 0 : _a.all;
+      }).filter((value) => typeof value === "string" && value.length > 0);
+      if (!timestamps.length) return null;
+      return timestamps.sort((left, right) => {
+        const a = Date.parse(left);
+        const b = Date.parse(right);
+        if (Number.isFinite(a) && Number.isFinite(b)) return a - b;
+        return left.localeCompare(right);
+      })[0];
+    }
+    async function loadDeltaCollections(collections, cache, activities, expectedAccountId) {
+      let statusChanged = false;
+      let removedChanged = false;
+      for (const collection of collections) {
+        const current = normalizeSnapshot(activities, collection);
+        const previous = cache[snapshotKey(collection)];
+        if (!isObject5(previous)) {
+          return loadFullCollections(collections, cache, activities, expectedAccountId);
+        }
+        if (activityChanged(current, previous, STATUS_BUCKETS)) statusChanged = true;
+        if ((current.removed_from_list || null) !== (previous.removed_from_list || null)) removedChanged = true;
+      }
+      if (statusChanged) {
+        const previousAll = cache.activity_all || oldestKnownActivity(cache, collections);
+        const basePath = collections.length === 1 ? "/sync/all-items/" + collections[0] : "/sync/all-items";
+        const path = basePath + (previousAll ? "?date_from=" + encodeURIComponent(previousAll) : "");
+        const response = await provider.request("GET", path, null, {
+          cacheKey: null,
+          retryReadOnce: true
+        });
+        assertAccount(expectedAccountId);
+        for (const collection of collections) {
+          cache[collection] = mergeBySimklId(cache[collection], normalizeRows(response, collection), collection);
+        }
+      }
+      if (removedChanged) {
+        const basePath = collections.length === 1 ? "/sync/all-items/" + collections[0] : "/sync/all-items";
+        const response = await provider.request("GET", basePath + "?extended=simkl_ids_only", null, {
+          cacheKey: null,
+          retryReadOnce: true
+        });
+        assertAccount(expectedAccountId);
+        for (const collection of collections) {
+          const ids = new Set(normalizeRows(response, collection).map((entry) => simklEntryIdentity(entry, collection).provider.id).filter(Boolean));
+          cache[collection] = cache[collection].filter((entry) => ids.has(simklEntryIdentity(entry, collection).provider.id));
+        }
+      }
+      for (const collection of collections) applySnapshot(cache, activities, collection);
+      cache.activity_all = (activities == null ? void 0 : activities.all) || cache.activity_all || null;
+      writeCache(cache);
+      return Object.fromEntries(collections.map((collection) => [collection, cache[collection]]));
+    }
+    async function getCollection(collection, { forceFull = false, refreshActivities = false, activitiesSnapshot = null } = {}) {
+      if (!COLLECTIONS.includes(collection)) throw new TypeError("Unknown Simkl collection");
+      const id = accountId();
+      const key = id + ":" + collection;
+      if (inFlight.has(key)) return inFlight.get(key);
+      const task = (async () => {
+        const cache = readCache();
+        const activities = activitiesSnapshot || await getActivities(forceFull || refreshActivities);
+        assertAccount(id);
+        if (forceFull || !isObject5(cache[snapshotKey(collection)])) {
+          return loadFullCollection(collection, cache, activities, id);
+        }
+        const result = await loadDeltaCollections([collection], cache, activities, id);
+        return result[collection];
+      })();
+      inFlight.set(key, task);
+      try {
+        return await task;
+      } finally {
+        if (inFlight.get(key) === task) inFlight.delete(key);
+      }
+    }
+    async function getCollections(collections = COLLECTIONS, options = {}) {
+      const unique = [...new Set(collections)];
+      if (!unique.length) return {};
+      if (unique.some((collection) => !COLLECTIONS.includes(collection))) throw new TypeError("Unknown Simkl collection");
+      if (unique.length === 1) {
+        return { [unique[0]]: await getCollection(unique[0], options) };
+      }
+      const id = accountId();
+      const key = id + ":bulk:" + unique.slice().sort().join(",");
+      if (inFlight.has(key)) return inFlight.get(key);
+      const task = (async () => {
+        const cache = readCache();
+        const activities = options.activitiesSnapshot || await getActivities(Boolean(options.forceFull || options.refreshActivities));
+        assertAccount(id);
+        const needsFull = Boolean(options.forceFull) || unique.some((collection) => !isObject5(cache[snapshotKey(collection)]) || !Array.isArray(cache[collection]));
+        if (needsFull) {
+          return loadFullCollections(unique, cache, activities, id);
+        }
+        return loadDeltaCollections(unique, cache, activities, id);
+      })();
+      inFlight.set(key, task);
+      try {
+        return await task;
+      } finally {
+        if (inFlight.get(key) === task) inFlight.delete(key);
+      }
+    }
+    function getCachedCollections() {
+      const cache = readCache();
+      return { movies: cache.movies, shows: cache.shows, anime: cache.anime };
+    }
+    function invalidate(collection = null) {
+      var _a, _b;
+      if (collection && !COLLECTIONS.includes(collection)) throw new TypeError("Unknown Simkl collection");
+      const id = accountId();
+      activitiesByAccount.delete(id);
+      (_a = provider.invalidateCache) == null ? void 0 : _a.call(provider, collection ? "all-items:" + collection : null);
+      (_b = provider.invalidateCache) == null ? void 0 : _b.call(provider, "activities");
+      const cache = readCache();
+      cache.activity_all = null;
+      if (collection) {
+        cache[collection] = [];
+        delete cache[snapshotKey(collection)];
+      } else {
+        for (const type of COLLECTIONS) {
+          cache[type] = [];
+          delete cache[snapshotKey(type)];
+        }
+      }
+      writeCache(cache);
+    }
+    return Object.freeze({
+      collections: Object.freeze(COLLECTIONS.slice()),
+      getCollection,
+      getCollections,
+      getActivities,
+      getCachedCollections,
+      enrichIdentityCandidates,
+      invalidate,
+      getAccountId: accountId
+    });
+  }
+
+  // src/features/watchlist/watchlist-service.js
+  var COLLECTION_BY_CATALOG = Object.freeze({ anime: "anime", movies: "movies", shows: "shows" });
+  var COLLECTIONS2 = ["movies", "shows", "anime"];
+  function isObject6(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  }
+  function canonicalSimklId(ids) {
+    var _a, _b;
+    const value = (_b = (_a = ids == null ? void 0 : ids.simkl) != null ? _a : ids == null ? void 0 : ids.simkl_id) != null ? _b : null;
+    return value === null || typeof value === "undefined" || value === "" ? "" : String(value);
+  }
+  function mediaFromEntry(entry) {
+    return (entry == null ? void 0 : entry.movie) || (entry == null ? void 0 : entry.show) || (entry == null ? void 0 : entry.anime) || null;
+  }
+  function externalKey(ids) {
+    return Object.keys(ids || {}).sort().filter((key) => ids[key] !== null && typeof ids[key] !== "undefined" && ids[key] !== "").map((key) => key + ":" + String(ids[key])).join("|");
+  }
+  function collectionFromMediaFormat(value) {
+    const format = String(value || "").toLowerCase().replace(/[\s_-]+/g, "");
+    if (["movie", "movies", "film", "films"].includes(format)) return "movies";
+    if (["tv", "show", "shows", "series", "tvshow", "tvshows"].includes(format)) return "shows";
+    return null;
+  }
+  function collectionsForStatusRead(mediaFormat, catalogHint) {
+    const formatCollection = collectionFromMediaFormat(mediaFormat);
+    if (formatCollection === "shows") return ["shows", "anime"];
+    if (formatCollection === "movies") return ["movies", "anime"];
+    const hintedCollection = COLLECTION_BY_CATALOG[catalogHint] || null;
+    return hintedCollection ? [hintedCollection] : COLLECTIONS2;
+  }
+  function lampaFavoriteCollection(card) {
+    return collectionFromMediaFormat(card.mediaFormat) || "unknown";
+  }
+  function candidateIdentity(entry, collection) {
+    const media = mediaFromEntry(entry);
+    if (!media) return null;
+    return {
+      provider: { id: canonicalSimklId(media.ids || {}) || null, collection },
+      externalIds: Object.fromEntries(Object.entries(media.ids || {}).filter(([key, value]) => key !== "simkl" && key !== "simkl_id" && value !== null && typeof value !== "undefined" && value !== "").map(([key, value]) => [key.toLowerCase(), String(value)])),
+      title: media.title || media.name || "",
+      year: Number.parseInt(media.year, 10) || null,
+      runtime: Number.parseFloat(media.runtime || media.duration || "") || null,
+      mediaFormat: collection === "movies" || collection === "anime" && String((entry == null ? void 0 : entry.anime_type) || "").toLowerCase() === "movie" ? "movie" : "tv",
+      animeType: collection === "anime" ? (entry == null ? void 0 : entry.anime_type) || (media == null ? void 0 : media.anime_type) || null : null,
+      status: entry.status || null
+    };
+  }
+  function normalizedTarget(normalized, collection) {
+    var _a;
+    return {
+      provider: { id: canonicalSimklId(normalized.ids) || null, collection },
+      externalIds: Object.fromEntries(Object.entries(normalized.ids || {}).filter(([key, value]) => key !== "simkl" && key !== "simkl_id" && value !== null && typeof value !== "undefined" && value !== "").map(([key, value]) => [key.toLowerCase(), String(value)])),
+      title: normalized.title,
+      year: normalized.year || null,
+      runtime: normalized.runtime || null,
+      mediaFormat: normalized.mediaFormat || "unknown",
+      animeType: collection === "anime" ? normalized.animeType || ((_a = normalized.raw) == null ? void 0 : _a.anime_type) || null : null
+    };
+  }
+  function createWatchlistService({
+    provider,
+    library,
+    storage,
+    favorites,
+    cardContext,
+    statusService,
+    enrichCardIdentity = null,
+    logger = null
+  } = {}) {
+    if (!provider || typeof provider.request !== "function") throw new TypeError("Provider adapter is required");
+    if (!library || typeof library.getCollections !== "function") throw new TypeError("Simkl library repository is required");
+    if (!storage || typeof storage.get !== "function" || typeof storage.set !== "function") throw new TypeError("Storage adapter is required");
+    if (!favorites || typeof favorites.get !== "function") throw new TypeError("Lampa Favorites adapter is required");
+    if (!cardContext || typeof cardContext.resolve !== "function") throw new TypeError("Card context adapter is required");
+    if (!statusService) throw new TypeError("Status service is required");
+    const stateKey = "lampa_sync_watchlater_sync_v1";
+    let mutationDepth = 0;
+    const expectedLocalMutations = /* @__PURE__ */ new Map();
+    const statusListeners = /* @__PURE__ */ new Set();
+    let unsubscribeAdd = null;
+    let unsubscribeRemove = null;
+    function localMutationKey(method, card) {
+      var _a;
+      return method + ":" + String((_a = card == null ? void 0 : card.id) != null ? _a : "") + ":" + String(lampaFavoriteCollection({ mediaFormat: (card == null ? void 0 : card.media_type) || (card == null ? void 0 : card.type) }));
+    }
+    function markLocalMutation(method, card) {
+      const now = Date.now();
+      for (const [key, expiresAt] of expectedLocalMutations) if (expiresAt <= now) expectedLocalMutations.delete(key);
+      expectedLocalMutations.set(localMutationKey(method, card), now + 2500);
+    }
+    function consumeLocalMutation(method, card) {
+      const key = localMutationKey(method, card);
+      const expiresAt = expectedLocalMutations.get(key) || 0;
+      expectedLocalMutations.delete(key);
+      return expiresAt > Date.now();
+    }
+    function log(level, event, details = {}) {
+      var _a;
+      (_a = logger == null ? void 0 : logger[level]) == null ? void 0 : _a.call(logger, "watchlist." + event, details);
+    }
+    function emitStatusChange(card, status, target) {
+      const change = Object.freeze({
+        card,
+        status: status || null,
+        collection: (target == null ? void 0 : target.collection) || null,
+        target: target || null
+      });
+      for (const listener of statusListeners) {
+        try {
+          listener(change);
+        } catch (error) {
+          log("warn", "status_listener_failed", {
+            message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 160)
+          });
+        }
+      }
+    }
+    function onStatusChange(listener) {
+      if (typeof listener !== "function") throw new TypeError("Status change listener must be a function");
+      statusListeners.add(listener);
+      return () => statusListeners.delete(listener);
+    }
+    function getState() {
+      const accountId = library.getAccountId();
+      const value = storage.get(stateKey, null);
+      if (isObject6(value) && String(value.account_id || "") === accountId) {
+        if (!isObject6(value.links)) value.links = {};
+        let legacyStateCleaned = false;
+        if (Object.prototype.hasOwnProperty.call(value, "suppressed")) {
+          delete value.suppressed;
+          legacyStateCleaned = true;
+        }
+        Object.values(value.links).forEach((link) => {
+          if (link && typeof link === "object" && Object.prototype.hasOwnProperty.call(link, "imported")) {
+            delete link.imported;
+            legacyStateCleaned = true;
+          }
+        });
+        if (typeof value.initial_sync_completed_at !== "string") value.initial_sync_completed_at = "";
+        if (legacyStateCleaned) {
+          try {
+            saveState(value);
+          } catch (error) {
+            log("warn", "legacy_local_exceptions_cleanup_failed", {
+              message: String(error.message || "unknown").slice(0, 160)
+            });
+          }
+        }
+        return value;
+      }
+      return { account_id: accountId, links: {}, initial_sync_completed_at: "" };
+    }
+    function saveState(state) {
+      state.account_id = library.getAccountId();
+      storage.set(stateKey, state);
+      const verify = storage.get(stateKey, null);
+      if (!isObject6(verify) || String(verify.account_id || "") !== state.account_id) {
+        throw new Error("Watch Later state verification failed");
+      }
+      return state;
+    }
+    function normalizeCard(card) {
+      if (!isObject6(card)) throw new TypeError("Lampa card is missing");
+      const context = cardContext.resolve(card);
+      let normalized = normalizeLampaCard(card, context.state === "resolved" ? context : {});
+      const localCollection = lampaFavoriteCollection(normalized);
+      let linked = null;
+      try {
+        if (provider.getAccountId() && card.id !== null && typeof card.id !== "undefined") {
+          const matchingLinks = Object.values(getState().links).filter((link) => link && String(link.lampa_id) === String(card.id) && (!link.lampa_collection || localCollection === "unknown" || link.lampa_collection === localCollection));
+          linked = matchingLinks.length === 1 ? matchingLinks[0] : null;
+        }
+      } catch {
+      }
+      let catalog = context.state === "resolved" ? context.catalog : normalized.catalog;
+      let collection = COLLECTION_BY_CATALOG[catalog] || null;
+      if (linked) {
+        catalog = linked.catalog || catalog;
+        collection = linked.collection || collection;
+        normalized = {
+          ...normalized,
+          catalog,
+          ids: { ...normalized.ids || {}, ...linked.ids || {} },
+          year: normalized.year || linked.year || null,
+          title: normalized.title || linked.title || "",
+          runtime: normalized.runtime || linked.runtime || null
+        };
+      } else if (!collection) {
+        const ids = normalized.ids || {};
+        if (ids.mal || ids.anidb || ids.anilist || ids.kitsu || ids.animeplanet || ids.anisearch || normalized.catalog === "anime") {
+          collection = "anime";
+          normalized = { ...normalized, catalog: "anime" };
+        }
+      }
+      return { normalized, context, collection, linked };
+    }
+    function resolveCandidate(target, collection, rows) {
+      const candidates = [];
+      for (const entry of Array.isArray(rows) ? rows : []) {
+        const identity = candidateIdentity(entry, collection);
+        if (identity) candidates.push({ identity, entry });
+      }
+      const result = resolveMediaIdentity(target, candidates.map((item) => item.identity));
+      if (result.state === "resolved") {
+        const found = candidates.find((item) => item.identity === result.candidate);
+        return { state: "resolved", collection, identity: found.identity, entry: found.entry };
+      }
+      return result;
+    }
+    async function resolveCard(card, { load = true } = {}) {
+      let { normalized, context, collection: hint } = normalizeCard(card);
+      const collections = collectionsForStatusRead(normalized.mediaFormat, hint);
+      const itemsByCollection = load ? await library.getCollections(collections) : library.getCachedCollections();
+      const matches = [];
+      const ambiguous = [];
+      const identityConflicts = [];
+      for (const collection of collections) {
+        let target = normalizedTarget(normalized, collection);
+        let rows = itemsByCollection[collection];
+        let result = resolveCandidate(target, collection, rows);
+        if (result.state === "ambiguous" && !normalized.runtime && typeof enrichCardIdentity === "function") {
+          try {
+            const enrichedCard = await enrichCardIdentity(card, collection);
+            const enrichedNormalized = normalizeLampaCard(enrichedCard, context);
+            if (enrichedNormalized.runtime) {
+              normalized = enrichedNormalized;
+              target = normalizedTarget(normalized, collection);
+              result = resolveCandidate(target, collection, rows);
+            }
+          } catch (error) {
+            log("warn", "card_identity_enrichment_failed", {
+              collection,
+              message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 160)
+            });
+          }
+        }
+        const missingAnimeType = collection === "anime" && result.state === "not-found" && result.method === "external-id-metadata";
+        if ((result.state === "ambiguous" || missingAnimeType) && typeof library.enrichIdentityCandidates === "function") {
+          rows = await library.enrichIdentityCandidates(collection, rows, target);
+          result = resolveCandidate(target, collection, rows);
+        }
+        if (result.state === "resolved") matches.push(result);
+        else if (result.state === "ambiguous") ambiguous.push({ collection, candidates: result.candidates || [] });
+        else if (result.state === "not-found" && result.method === "external-id-metadata") {
+          identityConflicts.push({ collection, method: result.method });
+        }
+      }
+      if (matches.length === 1 && ambiguous.length === 0 && identityConflicts.length === 0) {
+        const match = matches[0];
+        const media = mediaFromEntry(match.entry);
+        const resolvedTarget = {
+          state: "resolved",
+          collection: match.collection,
+          status: match.entry.status || null,
+          entry: match.entry,
+          identity: match.identity,
+          item: {
+            ids: media.ids || {},
+            title: media.title || media.name || normalized.title,
+            year: Number.parseInt(media.year, 10) || normalized.year || void 0,
+            runtime: Number.parseFloat(media.runtime || media.duration || "") || normalized.runtime || void 0
+          },
+          card,
+          normalized: { ...normalized, catalog: match.collection },
+          context: { ...context, state: "resolved", catalog: match.collection }
+        };
+        if (card && typeof card === "object") {
+          cardContext.remember(card, {
+            catalog: match.collection,
+            source: normalized.source || card.source || "lampa",
+            mediaFormat: normalized.mediaFormat || card.media_type || card.type || "unknown"
+          });
+        }
+        return resolvedTarget;
+      }
+      if (matches.length > 1 || ambiguous.length > 0 || identityConflicts.length > 0) {
+        return {
+          state: "ambiguous",
+          reason: identityConflicts.length ? "external_identity_conflict" : "multiple_provider_records",
+          candidates: matches.concat(ambiguous, identityConflicts),
+          normalized,
+          context
+        };
+      }
+      if (!hint) {
+        if (externalKey(normalized.ids)) {
+          const fallbackCollection = collectionFromMediaFormat(normalized.mediaFormat);
+          const fallbackNormalized = fallbackCollection ? { ...normalized, catalog: fallbackCollection } : normalized;
+          return {
+            state: "not-found",
+            collection: fallbackCollection,
+            status: null,
+            identity: normalizedTarget(fallbackNormalized, fallbackCollection),
+            item: { ids: normalized.ids, title: normalized.title, year: normalized.year || void 0 },
+            card,
+            normalized: fallbackNormalized,
+            context
+          };
+        }
+        return { state: "unresolved", reason: "lampa_catalog_context_missing", normalized, context };
+      }
+      return {
+        state: "not-found",
+        collection: hint,
+        status: null,
+        identity: normalizedTarget(normalized, hint),
+        item: { ids: normalized.ids, title: normalized.title, year: normalized.year || void 0 },
+        card,
+        normalized,
+        context
+      };
+    }
+    function linkKey(target) {
+      var _a, _b;
+      const ids = ((_a = target.item) == null ? void 0 : _a.ids) || ((_b = target.identity) == null ? void 0 : _b.externalIds) || {};
+      const key = canonicalSimklId(ids) || externalKey(ids);
+      return key ? target.collection + ":" + key : "";
+    }
+    function localCardIdentity(card, collection) {
+      const normalized = normalizeLampaCard(card, cardContext.resolve(card));
+      const resolvedCollection = collection && collection !== "unknown" ? collection : lampaFavoriteCollection(normalized);
+      return {
+        provider: { id: null, collection: resolvedCollection === "unknown" ? "" : resolvedCollection },
+        externalIds: Object.fromEntries(Object.entries(normalized.ids || {}).filter(([namespace, value]) => namespace !== "simkl" && namespace !== "simkl_id" && value !== null && typeof value !== "undefined" && value !== "").map(([namespace, value]) => [namespace.toLowerCase(), String(value)])),
+        title: normalized.title,
+        year: normalized.year,
+        runtime: normalized.runtime,
+        mediaFormat: normalized.mediaFormat
+      };
+    }
+    function findLocalLaterCard(card) {
+      var _a;
+      const cards = favorites.get("wath");
+      const byReference = cards.find((item) => item === card);
+      if (byReference) return byReference;
+      if ((card == null ? void 0 : card.id) === null || typeof (card == null ? void 0 : card.id) === "undefined") return null;
+      const requestedFormat = String(card.media_type || card.type || ((_a = cardContext.resolve(card)) == null ? void 0 : _a.mediaFormat) || "").toLowerCase();
+      const matches = cards.filter((item) => {
+        var _a2;
+        if (!item || String(item.id) !== String(card.id)) return false;
+        const itemFormat = String(item.media_type || item.type || ((_a2 = cardContext.resolve(item)) == null ? void 0 : _a2.mediaFormat) || "").toLowerCase();
+        return !requestedFormat || !itemFormat || requestedFormat === itemFormat;
+      });
+      return matches.length === 1 ? matches[0] : null;
+    }
+    async function waitForLocalCardRemoval(card, timeoutMs = 5e3) {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() <= deadline) {
+        if (!favorites.get("wath").includes(card)) return;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw new Error("Lampa did not confirm Watch Later removal");
+    }
+    function findLaterCard(target) {
+      var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l;
+      const cards = favorites.get("wath");
+      const expectedCollection = lampaFavoriteCollection(target.normalized || {});
+      const targetIdentity = {
+        provider: { id: null, collection: expectedCollection === "unknown" ? "" : expectedCollection },
+        externalIds: Object.fromEntries(Object.entries(((_a = target.item) == null ? void 0 : _a.ids) || {}).filter(([namespace, value]) => namespace !== "simkl" && namespace !== "simkl_id" && value !== null && typeof value !== "undefined" && value !== "").map(([namespace, value]) => [namespace.toLowerCase(), String(value)])),
+        // Match the user's local card using Lampa's own title first. Simkl may
+        // store the same Anime under a romanized/original title (e.g. Meitantei
+        // Conan), while an exact shared TMDB ID links it to the Lampa title.
+        // The title here disambiguates local Favorites entries; it is not the
+        // cross-provider identity key.
+        title: ((_b = target.normalized) == null ? void 0 : _b.title) || ((_c = target.card) == null ? void 0 : _c.title) || ((_d = target.card) == null ? void 0 : _d.name) || ((_e = target.item) == null ? void 0 : _e.title) || "",
+        year: ((_f = target.normalized) == null ? void 0 : _f.year) || ((_g = target.card) == null ? void 0 : _g.year) || ((_h = target.item) == null ? void 0 : _h.year) || null,
+        runtime: ((_i = target.item) == null ? void 0 : _i.runtime) || ((_j = target.normalized) == null ? void 0 : _j.runtime) || null,
+        mediaFormat: ((_k = target.normalized) == null ? void 0 : _k.mediaFormat) || "unknown"
+      };
+      const candidates = cards.filter((item) => {
+        const actual = lampaFavoriteCollection(normalizeLampaCard(item, cardContext.resolve(item)));
+        return !expectedCollection || expectedCollection === "unknown" || !actual || actual === "unknown" || actual === expectedCollection;
+      }).map((card) => ({ card, identity: localCardIdentity(card, expectedCollection) }));
+      const result = resolveMediaIdentity(targetIdentity, candidates.map((item) => item.identity));
+      if (result.state !== "resolved") return null;
+      return ((_l = candidates.find((item) => item.identity === result.candidate)) == null ? void 0 : _l.card) || null;
+    }
+    function saveLink(target) {
+      var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j;
+      const key = linkKey(target);
+      if (!key || ((_a = target.card) == null ? void 0 : _a.id) === null || typeof ((_b = target.card) == null ? void 0 : _b.id) === "undefined") return false;
+      const state = getState();
+      const ids = { ...((_c = target.item) == null ? void 0 : _c.ids) || {} };
+      state.links[key] = {
+        collection: target.collection,
+        ids,
+        title: ((_d = target.item) == null ? void 0 : _d.title) || ((_e = target.normalized) == null ? void 0 : _e.title) || "",
+        year: ((_f = target.item) == null ? void 0 : _f.year) || ((_g = target.normalized) == null ? void 0 : _g.year) || null,
+        runtime: ((_h = target.item) == null ? void 0 : _h.runtime) || ((_i = target.normalized) == null ? void 0 : _i.runtime) || null,
+        lampa_collection: lampaFavoriteCollection(target.normalized || {}),
+        catalog: ((_j = target.normalized) == null ? void 0 : _j.catalog) || "unknown",
+        lampa_id: target.card.id
+      };
+      saveState(state);
+      return true;
+    }
+    function linkedCardForStatusChange(link) {
+      const card = {
+        id: link == null ? void 0 : link.lampa_id,
+        title: (link == null ? void 0 : link.title) || "",
+        year: (link == null ? void 0 : link.year) || null,
+        ids: { ...(link == null ? void 0 : link.ids) || {} }
+      };
+      const mediaFormat = (link == null ? void 0 : link.lampa_collection) === "shows" ? "tv" : (link == null ? void 0 : link.lampa_collection) === "movies" ? "movie" : "";
+      if (mediaFormat) card.media_type = mediaFormat;
+      const catalog = (link == null ? void 0 : link.catalog) || ((link == null ? void 0 : link.collection) === "anime" ? "anime" : (link == null ? void 0 : link.collection) || "unknown");
+      cardContext.remember(card, { catalog, mediaFormat: mediaFormat || "unknown" });
+      return card;
+    }
+    function removeLink(target, card = null) {
+      const state = getState();
+      const key = linkKey(target);
+      if (key) delete state.links[key];
+      Object.keys(state.links).forEach((entryKey) => {
+        var _a;
+        const link = state.links[entryKey];
+        if (!link || link.collection !== target.collection) return;
+        const targetSimklId = canonicalSimklId(((_a = target.item) == null ? void 0 : _a.ids) || {});
+        const linkSimklId = canonicalSimklId(link.ids || {});
+        const sameSimklId = targetSimklId && linkSimklId && linkSimklId === targetSimklId;
+        const sameCard = !targetSimklId && card && String(link.lampa_id) === String(card.id);
+        if (sameCard || sameSimklId) delete state.links[entryKey];
+      });
+      saveState(state);
+    }
+    async function updateLater(target, status) {
+      if (!target.card) return { changed: false, reason: "no-local-card" };
+      const existing = findLaterCard(target);
+      if (status === "plantowatch") {
+        if (!existing) {
+          markLocalMutation("add", target.card);
+          mutationDepth += 1;
+          try {
+            favorites.add(target.card, "wath");
+          } catch (error) {
+            consumeLocalMutation("add", target.card);
+            throw error;
+          } finally {
+            mutationDepth -= 1;
+          }
+        }
+        const confirmed = findLaterCard(target);
+        if (!confirmed) throw new Error("Lampa did not confirm Watch Later insertion");
+        saveLink(target);
+        return { changed: !existing, card: confirmed };
+      }
+      if (existing) {
+        markLocalMutation("remove", existing);
+        mutationDepth += 1;
+        try {
+          favorites.remove(existing, "wath");
+        } catch (error) {
+          consumeLocalMutation("remove", existing);
+          throw error;
+        } finally {
+          mutationDepth -= 1;
+        }
+        const remains = findLaterCard(target);
+        if (remains) throw new Error("Lampa did not confirm Watch Later removal");
+      }
+      removeLink(target, existing);
+      return { changed: Boolean(existing) };
+    }
+    function targetFromProviderEntry(entry, collection, card = null) {
+      const media = mediaFromEntry(entry);
+      if (!media) throw new Error("Simkl entry media is missing");
+      const animeType = String((entry == null ? void 0 : entry.anime_type) || (media == null ? void 0 : media.anime_type) || "").toLowerCase();
+      const mediaFormat = collection === "movies" || collection === "anime" && animeType === "movie" ? "movie" : "tv";
+      const catalog = collection === "anime" ? "anime" : collection;
+      const normalized = card ? normalizeLampaCard(card, cardContext.resolve(card)) : { title: media.title || media.name || "", year: Number.parseInt(media.year, 10) || null, ids: media.ids || {}, mediaFormat, catalog, source: "simkl" };
+      normalized.catalog = catalog;
+      normalized.mediaFormat = normalized.mediaFormat || mediaFormat;
+      return {
+        collection,
+        item: { ids: media.ids || {}, title: media.title || media.name || "", year: Number.parseInt(media.year, 10) || void 0, runtime: Number.parseFloat(media.runtime || media.duration || "") || void 0 },
+        identity: candidateIdentity(entry, collection),
+        normalized,
+        card,
+        entry
+      };
+    }
+    function findLinkForProviderEntry(entry, collection) {
+      const media = mediaFromEntry(entry);
+      if (!media) return null;
+      const targetIdentity = candidateIdentity(entry, collection);
+      const state = getState();
+      const keyedLinks = Object.entries(state.links).filter(([, link]) => (link == null ? void 0 : link.collection) === collection);
+      const candidates = keyedLinks.map(([key, link]) => ({
+        key,
+        link,
+        identity: {
+          provider: { id: canonicalSimklId(link.ids || {}) || null, collection },
+          externalIds: Object.fromEntries(Object.entries(link.ids || {}).filter(([namespace, value]) => namespace !== "simkl" && namespace !== "simkl_id" && value !== null && typeof value !== "undefined" && value !== "").map(([namespace, value]) => [namespace.toLowerCase(), String(value)])),
+          title: link.title || "",
+          year: link.year || null,
+          runtime: link.runtime || null,
+          mediaFormat: link.lampa_collection === "shows" ? "tv" : "movie"
+        }
+      }));
+      const targetSimklId = targetIdentity.provider.id;
+      let eligible = candidates;
+      let identityTarget = targetIdentity;
+      if (targetSimklId) {
+        const exact = candidates.filter((item) => item.identity.provider.id === targetSimklId);
+        if (exact.length === 1) return { key: exact[0].key, link: exact[0].link };
+        if (exact.length > 1) return null;
+        eligible = candidates.filter((item) => !item.identity.provider.id);
+        identityTarget = { ...targetIdentity, provider: { id: null, collection } };
+      }
+      const result = resolveMediaIdentity(identityTarget, eligible.map((item) => item.identity));
+      if (result.state !== "resolved") return null;
+      const found = eligible.find((item) => item.identity === result.candidate);
+      return found ? { key: found.key, link: found.link } : null;
+    }
+    function cardIdCollision(card) {
+      if (!card || card.id === null || typeof card.id === "undefined") return null;
+      const expectedCollection = lampaFavoriteCollection(normalizeLampaCard(card, cardContext.resolve(card)));
+      return favorites.get("wath").find((existing) => {
+        if (!existing || String(existing.id) !== String(card.id)) return false;
+        const existingCollection = lampaFavoriteCollection(normalizeLampaCard(existing, cardContext.resolve(existing)));
+        if (expectedCollection !== "unknown" && existingCollection !== "unknown" && expectedCollection !== existingCollection) return true;
+        const targetIdentity = localCardIdentity(card, expectedCollection);
+        const existingIdentity = localCardIdentity(existing, existingCollection);
+        return resolveMediaIdentity(targetIdentity, [existingIdentity]).state !== "resolved";
+      }) || null;
+    }
+    async function waitForLaterCard(target, shouldExist, timeoutMs = 5e3) {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() <= deadline) {
+        const card = findLaterCard(target);
+        if (shouldExist && card) return card;
+        if (!shouldExist && !card) return null;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw new Error(shouldExist ? "Lampa did not confirm Watch Later insertion" : "Lampa did not confirm Watch Later removal");
+    }
+    async function importFromProvider(entry, collection, cardOrResolver) {
+      const linked = findLinkForProviderEntry(entry, collection);
+      const target = targetFromProviderEntry(entry, collection);
+      if (linked) {
+        const linkedTarget = {
+          ...target,
+          card: { id: linked.link.lampa_id, media_type: linked.link.lampa_collection === "shows" ? "tv" : "movie" },
+          normalized: { ...target.normalized, mediaFormat: linked.link.lampa_collection === "shows" ? "tv" : "movie", catalog: linked.link.catalog || target.normalized.catalog }
+        };
+        const linkedCard = findLaterCard(linkedTarget);
+        if (linkedCard) return { state: "already-linked", card: linkedCard, link: linked.link };
+      }
+      const existing = findLaterCard(target);
+      if (existing) {
+        saveLink({ ...target, card: existing });
+        return { state: "already-present", card: existing };
+      }
+      const card = typeof cardOrResolver === "function" ? await cardOrResolver() : cardOrResolver;
+      if (!card || !isObject6(card)) return { state: "unresolved" };
+      const resolvedTarget = targetFromProviderEntry(entry, collection, card);
+      const collision = cardIdCollision(card);
+      if (collision) return { state: "collision", existing: collision, incoming: card };
+      markLocalMutation("add", card);
+      mutationDepth += 1;
+      try {
+        favorites.add(card, "wath");
+      } catch (error) {
+        consumeLocalMutation("add", card);
+        throw error;
+      } finally {
+        mutationDepth -= 1;
+      }
+      const confirmed = await waitForLaterCard(resolvedTarget, true);
+      saveLink({ ...resolvedTarget, card: confirmed });
+      return { state: "imported", card: confirmed };
+    }
+    async function removeFromLater(card) {
+      const { normalized, collection } = normalizeCard(card);
+      const target = {
+        collection,
+        item: { ids: normalized.ids || {}, title: normalized.title, year: normalized.year },
+        normalized,
+        card
+      };
+      const existing = findLaterCard(target) || findLocalLaterCard(card);
+      if (!existing) return { state: "already-absent" };
+      markLocalMutation("remove", existing);
+      mutationDepth += 1;
+      try {
+        favorites.remove(existing, "wath");
+      } catch (error) {
+        consumeLocalMutation("remove", existing);
+        throw error;
+      } finally {
+        mutationDepth -= 1;
+      }
+      await waitForLocalCardRemoval(existing);
+      removeLink(target, existing);
+      return { state: "removed", card: existing };
+    }
+    async function removeFromProvider(entry, collection) {
+      const linked = findLinkForProviderEntry(entry, collection);
+      if (!linked) return { state: "unlinked" };
+      const target = targetFromProviderEntry(entry, collection);
+      target.item = { ids: linked.link.ids || target.item.ids, title: linked.link.title || target.item.title, year: linked.link.year || target.item.year };
+      target.card = { id: linked.link.lampa_id, media_type: linked.link.lampa_collection === "shows" ? "tv" : "movie" };
+      target.normalized.mediaFormat = linked.link.lampa_collection === "shows" ? "tv" : "movie";
+      target.normalized.catalog = linked.link.catalog || (collection === "anime" ? "anime" : collection);
+      const card = findLaterCard(target);
+      if (!card) {
+        const collision = favorites.get("wath").some((item) => item && String(item.id) === String(linked.link.lampa_id));
+        if (collision) return { state: "collision" };
+        const state2 = getState();
+        delete state2.links[linked.key];
+        saveState(state2);
+        const changeCard = linkedCardForStatusChange(linked.link);
+        emitStatusChange(changeCard, entry.status || null, { ...target, card: changeCard });
+        return { state: "already-absent", card: changeCard };
+      }
+      markLocalMutation("remove", card);
+      mutationDepth += 1;
+      try {
+        favorites.remove(card, "wath");
+      } catch (error) {
+        consumeLocalMutation("remove", card);
+        throw error;
+      } finally {
+        mutationDepth -= 1;
+      }
+      await waitForLaterCard(target, false);
+      const state = getState();
+      delete state.links[linked.key];
+      saveState(state);
+      emitStatusChange(card, entry.status || null, target);
+      return { state: "removed", card };
+    }
+    async function removeMissingLink(linkKeyValue) {
+      const state = getState();
+      const link = state.links[linkKeyValue];
+      if (!link) return { state: "already-unlinked" };
+      const changeCard = linkedCardForStatusChange(link);
+      const target = {
+        collection: link.collection,
+        item: { ids: link.ids || {}, title: link.title || "", year: link.year || null, runtime: link.runtime || null },
+        normalized: {
+          ids: link.ids || {},
+          title: link.title || "",
+          year: link.year || null,
+          mediaFormat: link.lampa_collection === "shows" ? "tv" : "movie",
+          catalog: link.catalog || (link.collection === "anime" ? "anime" : link.collection)
+        },
+        card: changeCard
+      };
+      const card = findLaterCard(target);
+      if (!card) {
+        const collision = favorites.get("wath").some((item) => item && String(item.id) === String(link.lampa_id));
+        if (collision) return { state: "collision" };
+        delete state.links[linkKeyValue];
+        saveState(state);
+        emitStatusChange(changeCard, null, target);
+        return { state: "already-absent", card: changeCard };
+      }
+      markLocalMutation("remove", card);
+      mutationDepth += 1;
+      try {
+        favorites.remove(card, "wath");
+      } catch (error) {
+        consumeLocalMutation("remove", card);
+        throw error;
+      } finally {
+        mutationDepth -= 1;
+      }
+      await waitForLaterCard(target, false);
+      const updated = getState();
+      delete updated.links[linkKeyValue];
+      saveState(updated);
+      emitStatusChange(card || changeCard, null, { ...target, card: card || changeCard });
+      return { state: "removed", card };
+    }
+    async function getStatus(card) {
+      const target = await resolveCard(card);
+      if (target.state === "ambiguous" || target.state === "unresolved") return target;
+      if (target.state === "resolved" && target.card) saveLink(target);
+      return target;
+    }
+    async function setStatus(card, status) {
+      var _a, _b;
+      const target = await resolveCard(card);
+      if (target.state === "ambiguous") {
+        const error = new Error("The Lampa card matches multiple Simkl records; status change was not applied");
+        error.code = "AMBIGUOUS_IDENTITY";
+        throw error;
+      }
+      if (target.state === "unresolved") {
+        const error = new Error("The Lampa catalog is unknown; select Anime, Movies, or TV context first");
+        error.code = "UNKNOWN_COLLECTION";
+        throw error;
+      }
+      statusService.assertAllowed({ provider: { collection: target.collection } }, status);
+      if (target.state === "resolved" && target.status === status) {
+        let local2;
+        try {
+          local2 = await updateLater(target, status);
+        } catch (error) {
+          local2 = { changed: false, error: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180) };
+          log("warn", "status_local_reconciliation_failed", {
+            collection: target.collection,
+            status,
+            simklId: canonicalSimklId((_a = target.item) == null ? void 0 : _a.ids) || null,
+            code: (error == null ? void 0 : error.code) || "",
+            message: local2.error
+          });
+        }
+        emitStatusChange(card, status, target);
+        log("info", "status_unchanged_reconciled", {
+          collection: target.collection,
+          status,
+          simklId: canonicalSimklId((_b = target.item) == null ? void 0 : _b.ids) || null,
+          laterChanged: local2.changed,
+          laterSyncFailed: Boolean(local2.error)
+        });
+        return { ...target, local: local2, unchanged: true };
+      }
+      const response = await provider.request("POST", "/sync/add-to-list", {
+        [target.collection]: [{ ...target.item, to: status }]
+      }, { deduplicate: false });
+      library.invalidate(target.collection);
+      await library.getCollections([target.collection], { forceFull: true });
+      const refreshed = await resolveCard(card);
+      if (refreshed.state !== "resolved" || refreshed.status !== status) {
+        const error = new Error("Simkl did not confirm the requested status after the write");
+        error.code = "PROVIDER_STATUS_NOT_CONFIRMED";
+        throw error;
+      }
+      emitStatusChange(card, status, refreshed);
+      let local;
+      try {
+        local = await updateLater(refreshed, status);
+      } catch (error) {
+        local = { changed: false, error: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180) };
+        log("warn", "status_local_reconciliation_failed", {
+          collection: target.collection,
+          status,
+          simklId: canonicalSimklId(refreshed.item.ids) || null,
+          code: (error == null ? void 0 : error.code) || "",
+          message: local.error
+        });
+      }
+      log("info", "status_changed", {
+        collection: target.collection,
+        status,
+        simklId: canonicalSimklId(refreshed.item.ids) || null,
+        laterChanged: local.changed,
+        laterSyncFailed: Boolean(local.error)
+      });
+      return { ...refreshed, response, local };
+    }
+    async function setStatuses(cards, status = "plantowatch", { force = false } = {}) {
+      var _a, _b, _c, _d;
+      if (!Array.isArray(cards)) throw new TypeError("cards must be an array");
+      const report = { uploaded: 0, unchanged: 0, conflicts: [], unresolved: [], failed: [] };
+      const groups = { movies: [], shows: [], anime: [] };
+      for (const card of cards) {
+        try {
+          const target = await resolveCard(card);
+          if (target.state === "ambiguous" || target.state === "unresolved") {
+            report.unresolved.push({ card, state: target.state, reason: target.reason || "identity-unresolved" });
+            continue;
+          }
+          if (target.state === "resolved") {
+            if (target.status === status) {
+              report.unchanged += 1;
+              continue;
+            }
+            if (!force) {
+              report.conflicts.push({ card, target });
+              continue;
+            }
+          }
+          if (!groups[target.collection]) {
+            report.unresolved.push({ card, state: "unresolved", reason: "unsupported-collection" });
+            continue;
+          }
+          statusService.assertAllowed({ provider: { collection: target.collection } }, status);
+          if (!Object.keys(((_a = target.item) == null ? void 0 : _a.ids) || {}).some((key) => target.item.ids[key] !== null && typeof target.item.ids[key] !== "undefined" && target.item.ids[key] !== "")) {
+            report.unresolved.push({ card, state: "unresolved", reason: "provider-identifiers-missing" });
+            continue;
+          }
+          groups[target.collection].push(target);
+        } catch (error) {
+          report.failed.push({ card, message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180) });
+        }
+      }
+      const submitted = [];
+      for (const collection of COLLECTIONS2) {
+        const targets = groups[collection];
+        if (!targets.length) continue;
+        try {
+          const payload = {
+            [collection]: targets.map((target) => ({ ...target.item, to: status }))
+          };
+          const response = await provider.request("POST", "/sync/add-to-list", payload, { deduplicate: false });
+          library.invalidate(collection);
+          submitted.push({ collection, targets, response });
+          log("info", "status_batch_submitted", {
+            collection,
+            status,
+            count: targets.length,
+            added: (_c = (_b = response == null ? void 0 : response.added) == null ? void 0 : _b[collection]) != null ? _c : null,
+            notFound: Array.isArray((_d = response == null ? void 0 : response.not_found) == null ? void 0 : _d[collection]) ? response.not_found[collection].length : 0
+          });
+        } catch (error) {
+          for (const target of targets) {
+            report.failed.push({ card: target.card, collection, message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180) });
+          }
+        }
+      }
+      if (submitted.length) {
+        try {
+          await library.getCollections(submitted.map((group) => group.collection), { forceFull: true });
+        } catch (error) {
+          for (const group of submitted) {
+            for (const target of group.targets) {
+              report.failed.push({ card: target.card, collection: group.collection, message: String((error == null ? void 0 : error.message) || "library verification failed").slice(0, 180) });
+            }
+          }
+          return report;
+        }
+        for (const group of submitted) {
+          for (const target of group.targets) {
+            try {
+              const refreshed = await resolveCard(target.card);
+              if (refreshed.state !== "resolved" || refreshed.status !== status) {
+                report.unresolved.push({
+                  card: target.card,
+                  state: refreshed.state,
+                  reason: refreshed.state === "resolved" ? "provider-status-mismatch" : "provider-did-not-confirm-write"
+                });
+                continue;
+              }
+              const local = await updateLater(refreshed, status);
+              report.uploaded += 1;
+              log("info", "status_changed_batch", {
+                collection: group.collection,
+                status,
+                simklId: canonicalSimklId(refreshed.item.ids) || null,
+                laterChanged: local.changed
+              });
+              emitStatusChange(target.card, status, refreshed);
+            } catch (error) {
+              report.failed.push({ card: target.card, message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180) });
+            }
+          }
+        }
+      }
+      return report;
+    }
+    async function removeFromSimkl(card) {
+      var _a;
+      const target = await resolveCard(card);
+      if (target.state !== "resolved") {
+        const error = new Error(target.state === "ambiguous" ? "The Lampa card matches multiple Simkl records" : "No Simkl library entry was resolved");
+        error.code = target.state === "ambiguous" ? "AMBIGUOUS_IDENTITY" : "NOT_IN_LIBRARY";
+        throw error;
+      }
+      const response = await provider.request("POST", "/sync/history/remove", {
+        [target.collection]: [target.item]
+      }, { deduplicate: false });
+      library.invalidate(target.collection);
+      await library.getCollections([target.collection], { forceFull: true });
+      const refreshed = await resolveCard(card);
+      if (refreshed.state === "resolved") {
+        const error = new Error("Simkl still returns the item after the remove request");
+        error.code = "PROVIDER_REMOVE_NOT_CONFIRMED";
+        throw error;
+      }
+      emitStatusChange(card, null, target);
+      let local;
+      try {
+        local = await updateLater(target, null);
+      } catch (error) {
+        local = { changed: false, error: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180) };
+        log("warn", "remove_local_reconciliation_failed", {
+          collection: target.collection,
+          simklId: canonicalSimklId((_a = target.item) == null ? void 0 : _a.ids) || null,
+          code: (error == null ? void 0 : error.code) || "",
+          message: local.error
+        });
+      }
+      return { state: "not-found", status: null, response, local };
+    }
+    async function onFavoriteAdded(event) {
+      var _a;
+      if (!event || event.where !== "wath") return;
+      const card = event.card || event.data || null;
+      const ownMutation = consumeLocalMutation("add", card);
+      if (ownMutation || mutationDepth) return;
+      if (!card || !provider.getAccountId()) return;
+      try {
+        const result = await setStatus(card, "plantowatch");
+        if ((_a = result == null ? void 0 : result.local) == null ? void 0 : _a.error) {
+          log("warn", "favorite_added_local_reconciliation_failed", {
+            code: result.local.code || "",
+            message: String(result.local.error).slice(0, 180)
+          });
+        }
+      } catch (error) {
+        log("warn", "favorite_added_to_simkl_failed", {
+          code: error.code || "",
+          message: String(error.message || "unknown").slice(0, 180)
+        });
+      }
+    }
+    function onFavoriteRemoved(event) {
+      if (!event || event.where !== "wath") return;
+      const card = event.card || event.data || null;
+      const ownMutation = consumeLocalMutation("remove", card);
+      if (ownMutation || mutationDepth || event.method !== "id") return;
+      if (!card || !provider.getAccountId()) return;
+      try {
+        const state = getState();
+        const removedLinks = Object.keys(state.links).filter(
+          (key) => {
+            var _a;
+            return String((_a = state.links[key]) == null ? void 0 : _a.lampa_id) === String(card.id);
+          }
+        );
+        removedLinks.forEach((key) => {
+          delete state.links[key];
+        });
+        if (removedLinks.length) saveState(state);
+      } catch (error) {
+        log("warn", "favorite_remove_link_cleanup_failed", {
+          message: String(error.message || "unknown").slice(0, 160)
+        });
+      }
+    }
+    function start() {
+      unsubscribeAdd = favorites.on("add", onFavoriteAdded);
+      unsubscribeRemove = favorites.on("remove", onFavoriteRemoved);
+    }
+    function stop() {
+      unsubscribeAdd == null ? void 0 : unsubscribeAdd();
+      unsubscribeRemove == null ? void 0 : unsubscribeRemove();
+      unsubscribeAdd = null;
+      unsubscribeRemove = null;
+    }
+    return Object.freeze({
+      id: "watchlist-sync",
+      start,
+      stop,
+      resolveCard,
+      getStatus,
+      setStatus,
+      setStatuses,
+      onStatusChange,
+      removeFromSimkl,
+      isMutating: () => mutationDepth > 0,
+      getLocalState: getState,
+      saveLocalState: saveState,
+      findLinkForProviderEntry,
+      findLaterCard,
+      importFromProvider,
+      removeFromProvider,
+      removeMissingLink,
+      removeFromLater
+    });
+  }
+
+  // src/features/watchlist/watchlist-sync.js
+  var COLLECTIONS3 = ["shows", "movies", "anime"];
+  var FOCUS_REFRESH_MS = 15 * 60 * 1e3;
+  var RETRY_DELAYS_MS = [15e3, 3e4, 6e4, 12e4, 24e4];
+  var INITIAL_SYNC_REVISION = 6;
+  function canonicalSimklId2(ids) {
+    var _a, _b;
+    const value = (_b = (_a = ids == null ? void 0 : ids.simkl) != null ? _a : ids == null ? void 0 : ids.simkl_id) != null ? _b : null;
+    return value === null || typeof value === "undefined" || value === "" ? "" : String(value);
+  }
+  function mediaFromEntry2(entry) {
+    return (entry == null ? void 0 : entry.movie) || (entry == null ? void 0 : entry.show) || (entry == null ? void 0 : entry.anime) || null;
+  }
+  function linkIdentity(link, collection) {
+    const ids = (link == null ? void 0 : link.ids) || {};
+    return {
+      provider: { id: canonicalSimklId2(ids) || null, collection },
+      externalIds: Object.fromEntries(Object.entries(ids).filter(([namespace, value]) => namespace !== "simkl" && namespace !== "simkl_id" && value !== null && typeof value !== "undefined" && value !== "").map(([namespace, value]) => [namespace.toLowerCase(), String(value)])),
+      title: (link == null ? void 0 : link.title) || "",
+      year: Number.parseInt(link == null ? void 0 : link.year, 10) || null,
+      runtime: Number.parseFloat((link == null ? void 0 : link.runtime) || "") || null,
+      mediaFormat: (link == null ? void 0 : link.lampa_collection) === "shows" ? "tv" : "movie"
+    };
+  }
+  function linkMatchesEntry(link, entry, collection) {
+    if (!link || link.collection !== collection) return false;
+    const result = resolveMediaIdentity(linkIdentity(link, collection), [simklEntryIdentity(entry, collection)]);
+    return result.state === "resolved";
+  }
+  function createWatchlistSyncFeature({
+    library,
+    watchlist,
+    favorites,
+    mediaResolver,
+    activity = null,
+    playback,
+    storage,
+    logger = null,
+    root = typeof window !== "undefined" ? window : null,
+    now = () => Date.now(),
+    setTimer = setTimeout,
+    clearTimer = clearTimeout,
+    focusIntervalMs = FOCUS_REFRESH_MS
+  } = {}) {
+    if (!library || typeof library.getCollections !== "function") throw new TypeError("Simkl library repository is required");
+    if (!watchlist || typeof watchlist.importFromProvider !== "function") throw new TypeError("Watchlist service is required");
+    if (!favorites || typeof favorites.get !== "function") throw new TypeError("Lampa Favorites adapter is required");
+    if (!mediaResolver || typeof mediaResolver.resolve !== "function") throw new TypeError("Lampa media resolver is required");
+    if (activity && typeof activity.onChange !== "function") throw new TypeError("Lampa activity adapter is invalid");
+    if (!playback || typeof playback.onEvent !== "function") throw new TypeError("Shared playback adapter is required");
+    if (!storage || typeof storage.get !== "function") throw new TypeError("Storage adapter is required");
+    let started = false;
+    let playerActive = false;
+    let pendingPoll = false;
+    let pollPromise = null;
+    let trailingPollOptions = null;
+    let startupTimer = null;
+    let resumeTimer = null;
+    let laterRefreshTimer = null;
+    let laterViewActive = false;
+    let unsubscribePlayback = null;
+    let unsubscribeActivity = null;
+    let visibilityHandler = null;
+    let lastPollAt = 0;
+    let lastReport = null;
+    let retryAttempt = 0;
+    function log(level, event, details = {}) {
+      var _a;
+      (_a = logger == null ? void 0 : logger[level]) == null ? void 0 : _a.call(logger, "watchlist_sync." + event, details);
+    }
+    function queuePollOptions(options = {}) {
+      if (!trailingPollOptions) trailingPollOptions = { forceFull: false, refreshActivities: false };
+      trailingPollOptions.forceFull = trailingPollOptions.forceFull || options.forceFull === true;
+      trailingPollOptions.refreshActivities = trailingPollOptions.refreshActivities || options.refreshActivities === true;
+    }
+    function schedulePoll(options = {}, delayMs = 0) {
+      if (resumeTimer !== null) clearTimer(resumeTimer);
+      resumeTimer = setTimer(() => {
+        resumeTimer = null;
+        return poll(options);
+      }, delayMs);
+    }
+    function scheduleLaterRefresh() {
+      if (laterRefreshTimer !== null) clearTimer(laterRefreshTimer);
+      laterRefreshTimer = null;
+      if (!started || !laterViewActive) return;
+      laterRefreshTimer = setTimer(async () => {
+        var _a;
+        laterRefreshTimer = null;
+        if (!started || !laterViewActive) return;
+        if (!((_a = root == null ? void 0 : root.document) == null ? void 0 : _a.hidden) && accountId()) {
+          await poll({ refreshActivities: true });
+        }
+        scheduleLaterRefresh();
+      }, focusIntervalMs);
+    }
+    function accountId() {
+      try {
+        return String(library.getAccountId() || "");
+      } catch {
+        return "";
+      }
+    }
+    function saveCheckpoint(patch) {
+      const state = watchlist.getLocalState();
+      Object.assign(state, patch, { account_id: accountId() });
+      watchlist.saveLocalState(state);
+    }
+    function entryKey(entry, collection) {
+      const media = mediaFromEntry2(entry);
+      const simklId = canonicalSimklId2((media == null ? void 0 : media.ids) || {});
+      if (simklId) return collection + ":" + simklId;
+      const ids = (media == null ? void 0 : media.ids) || {};
+      const external = Object.keys(ids).sort().filter((key) => ids[key] !== null && typeof ids[key] !== "undefined" && ids[key] !== "").map((key) => key + ":" + String(ids[key])).join("|");
+      return collection + ":" + external + ":" + normalizedTitle((media == null ? void 0 : media.title) || (media == null ? void 0 : media.name)) + ":" + String((media == null ? void 0 : media.year) || "");
+    }
+    async function reconcileCollections(itemsByCollection) {
+      var _a, _b, _c, _d, _e, _f, _g, _h, _i;
+      const report = {
+        imported: 0,
+        alreadyPresent: 0,
+        removed: 0,
+        collisions: [],
+        unresolved: [],
+        failures: []
+      };
+      for (const collection of COLLECTIONS3) {
+        const items = Array.isArray(itemsByCollection[collection]) ? itemsByCollection[collection] : [];
+        const state = watchlist.getLocalState();
+        const linkedKeys = Object.keys(state.links || {}).filter((key) => {
+          var _a2;
+          return ((_a2 = state.links[key]) == null ? void 0 : _a2.collection) === collection;
+        });
+        for (const key of linkedKeys) {
+          const link = (_a = watchlist.getLocalState().links) == null ? void 0 : _a[key];
+          if (!link) continue;
+          const matched = items.find((entry) => linkMatchesEntry(link, entry, collection));
+          if (!matched) {
+            try {
+              const result = await watchlist.removeMissingLink(key);
+              if (result.state === "removed" || result.state === "already-absent") report.removed += 1;
+              else if (result.state === "collision") report.collisions.push({ collection, key, reason: "local-id-collision" });
+            } catch (error) {
+              report.failures.push({ collection, key, message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180) });
+            }
+          } else if (matched.status !== "plantowatch") {
+            try {
+              const result = await watchlist.removeFromProvider(matched, collection);
+              if (result.state === "removed" || result.state === "already-absent") report.removed += 1;
+              else if (result.state === "collision") report.collisions.push({ collection, key, reason: "local-id-collision" });
+            } catch (error) {
+              report.failures.push({
+                collection,
+                key,
+                simklId: canonicalSimklId2(((_b = mediaFromEntry2(matched)) == null ? void 0 : _b.ids) || "") || null,
+                message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180)
+              });
+            }
+          }
+        }
+        for (const entry of items) {
+          if ((entry == null ? void 0 : entry.status) !== "plantowatch") continue;
+          try {
+            const result = await watchlist.importFromProvider(
+              entry,
+              collection,
+              () => mediaResolver.resolve(entry, collection, { candidates: items })
+            );
+            if (result.state === "imported") report.imported += 1;
+            else if (result.state === "already-present" || result.state === "already-linked") report.alreadyPresent += 1;
+            else if (result.state === "collision") {
+              report.collisions.push({
+                collection,
+                simklId: canonicalSimklId2(((_c = mediaFromEntry2(entry)) == null ? void 0 : _c.ids) || "") || null,
+                title: ((_d = mediaFromEntry2(entry)) == null ? void 0 : _d.title) || ((_e = mediaFromEntry2(entry)) == null ? void 0 : _e.name) || "",
+                existing: result.existing,
+                incoming: result.incoming
+              });
+            } else report.unresolved.push({
+              collection,
+              simklId: canonicalSimklId2(((_f = mediaFromEntry2(entry)) == null ? void 0 : _f.ids) || "") || null,
+              title: ((_g = mediaFromEntry2(entry)) == null ? void 0 : _g.title) || ((_h = mediaFromEntry2(entry)) == null ? void 0 : _h.name) || "",
+              state: result.state
+            });
+          } catch (error) {
+            report.failures.push({
+              collection,
+              simklId: canonicalSimklId2(((_i = mediaFromEntry2(entry)) == null ? void 0 : _i.ids) || "") || null,
+              message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180)
+            });
+          }
+        }
+      }
+      return report;
+    }
+    async function poll({ forceFull = false, refreshActivities = false } = {}) {
+      if (!started && !forceFull) return { state: "stopped" };
+      if (!accountId()) return { state: "disconnected" };
+      if (refreshActivities) retryAttempt = 0;
+      if (playerActive) {
+        pendingPoll = true;
+        if (forceFull || refreshActivities) queuePollOptions({ forceFull, refreshActivities });
+        return { state: "deferred-playback" };
+      }
+      if (pollPromise) {
+        if (forceFull || refreshActivities) queuePollOptions({ forceFull, refreshActivities });
+        return pollPromise;
+      }
+      const task = (async () => {
+        var _a;
+        const items = await library.getCollections(COLLECTIONS3, { forceFull, refreshActivities });
+        if (!accountId()) return { state: "account-changed" };
+        const report = await reconcileCollections(items);
+        lastPollAt = now();
+        lastReport = report;
+        if (report.imported || report.removed) {
+          try {
+            (_a = activity == null ? void 0 : activity.refreshWatchLater) == null ? void 0 : _a.call(activity);
+          } catch (error) {
+            log("warn", "later_view_refresh_failed", {
+              message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180)
+            });
+          }
+        }
+        saveCheckpoint({
+          last_remote_sync_at: new Date(lastPollAt).toISOString(),
+          last_remote_sync_account: accountId()
+        });
+        log(report.failures.length ? "warn" : "info", "poll_complete", {
+          forceFull,
+          refreshActivities,
+          imported: report.imported,
+          removed: report.removed,
+          collisions: report.collisions.length,
+          unresolved: report.unresolved.length,
+          failures: report.failures.length
+        });
+        pendingPoll = report.unresolved.length > 0 || report.failures.length > 0;
+        if (!pendingPoll) retryAttempt = 0;
+        return { state: "complete", ...report };
+      })();
+      pollPromise = task;
+      try {
+        return await task;
+      } catch (error) {
+        pendingPoll = true;
+        log("warn", "poll_failed", {
+          status: Number(error == null ? void 0 : error.status) || 0,
+          code: String((error == null ? void 0 : error.apiCode) || (error == null ? void 0 : error.code) || ""),
+          message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180)
+        });
+        return {
+          state: "failed",
+          status: Number(error == null ? void 0 : error.status) || 0,
+          code: String((error == null ? void 0 : error.apiCode) || (error == null ? void 0 : error.code) || ""),
+          message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180)
+        };
+      } finally {
+        if (pollPromise === task) pollPromise = null;
+        if (trailingPollOptions && started && !playerActive && resumeTimer === null) {
+          const options = trailingPollOptions;
+          trailingPollOptions = null;
+          schedulePoll(options);
+        } else if (pendingPoll && started && !playerActive && resumeTimer === null && retryAttempt < RETRY_DELAYS_MS.length) {
+          const delay = RETRY_DELAYS_MS[retryAttempt++];
+          log("warn", "poll_retry_scheduled", { attempt: retryAttempt, delayMs: delay });
+          schedulePoll({}, delay);
+        }
+      }
+    }
+    async function runInitialSync({ decisions = {} } = {}) {
+      var _a, _b, _c;
+      if (!accountId()) return { state: "disconnected" };
+      const state = watchlist.getLocalState();
+      if (state.initial_sync_completed_at && Number(state.initial_sync_revision || 0) >= INITIAL_SYNC_REVISION) {
+        return { state: "already-completed", completedAt: state.initial_sync_completed_at };
+      }
+      const report = {
+        uploaded: 0,
+        unchanged: 0,
+        conflicts: [],
+        unresolved: [],
+        failures: []
+      };
+      await library.getCollections(COLLECTIONS3, { forceFull: true });
+      const localCards = favorites.get("wath").slice();
+      const toUpload = [];
+      for (const card of localCards) {
+        try {
+          const current = await watchlist.getStatus(card);
+          if (current.state === "not-found") {
+            toUpload.push(card);
+            continue;
+          }
+          if (current.state === "resolved" && current.status === "plantowatch") {
+            report.unchanged += 1;
+            continue;
+          }
+          if (current.state === "resolved") {
+            const key = String(current.collection) + ":" + String((_a = card.id) != null ? _a : entryKey(current.entry, current.collection));
+            const choice = decisions[key] || "";
+            const conflict = {
+              key,
+              card,
+              collection: current.collection,
+              currentStatus: current.status,
+              simklId: canonicalSimklId2(((_b = current.item) == null ? void 0 : _b.ids) || {}) || null,
+              title: ((_c = current.item) == null ? void 0 : _c.title) || card.title || card.name || ""
+            };
+            if (choice === "lampa") toUpload.push(card);
+            else if (choice === "simkl") await watchlist.removeFromLater(card);
+            else report.conflicts.push(conflict);
+            continue;
+          }
+          report.unresolved.push({
+            card,
+            state: current.state,
+            reason: current.reason || "identity-unresolved"
+          });
+        } catch (error) {
+          report.failures.push({
+            title: (card == null ? void 0 : card.title) || (card == null ? void 0 : card.name) || "",
+            message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180)
+          });
+        }
+      }
+      if (toUpload.length) {
+        const uploadReport = await watchlist.setStatuses(toUpload, "plantowatch", { force: true });
+        report.uploaded += uploadReport.uploaded || 0;
+        report.unchanged += uploadReport.unchanged || 0;
+        report.conflicts.push(...(uploadReport.conflicts || []).map((conflict) => {
+          var _a2, _b2, _c2, _d, _e, _f, _g, _h, _i, _j, _k;
+          return {
+            key: String(((_a2 = conflict.target) == null ? void 0 : _a2.collection) || "unknown") + ":" + String((_c2 = (_b2 = conflict.card) == null ? void 0 : _b2.id) != null ? _c2 : ""),
+            card: conflict.card,
+            collection: ((_d = conflict.target) == null ? void 0 : _d.collection) || "unknown",
+            currentStatus: ((_e = conflict.target) == null ? void 0 : _e.status) || "unknown",
+            simklId: canonicalSimklId2(((_g = (_f = conflict.target) == null ? void 0 : _f.item) == null ? void 0 : _g.ids) || {}) || null,
+            title: ((_i = (_h = conflict.target) == null ? void 0 : _h.item) == null ? void 0 : _i.title) || ((_j = conflict.card) == null ? void 0 : _j.title) || ((_k = conflict.card) == null ? void 0 : _k.name) || ""
+          };
+        }));
+        report.unresolved.push(...uploadReport.unresolved || []);
+        report.failures.push(...uploadReport.failed || []);
+      }
+      const refreshed = await library.getCollections(COLLECTIONS3);
+      const reverse = await reconcileCollections(refreshed);
+      report.reverse = reverse;
+      if (report.conflicts.length || report.unresolved.length || report.failures.length || reverse.collisions.length || reverse.unresolved.length || reverse.failures.length) {
+        log("warn", "initial_sync_incomplete", {
+          conflicts: report.conflicts.length,
+          unresolved: report.unresolved.length,
+          failures: report.failures.length
+        });
+        return { state: "incomplete", ...report };
+      }
+      const completedAt = new Date(now()).toISOString();
+      saveCheckpoint({
+        initial_sync_completed_at: completedAt,
+        initial_sync_revision: INITIAL_SYNC_REVISION
+      });
+      log("info", "initial_sync_complete", {
+        uploaded: report.uploaded,
+        unchanged: report.unchanged,
+        imported: reverse.imported
+      });
+      return { state: "complete", completedAt, ...report };
+    }
+    function onPlaybackEvent(event) {
+      if (event.type === "player:start") {
+        playerActive = true;
+        return;
+      }
+      if (event.type === "player:destroy" || event.type === "player:close" || event.type === "player:external") {
+        playerActive = false;
+        if (pendingPoll || trailingPollOptions) {
+          pendingPoll = false;
+          const options = trailingPollOptions || {};
+          trailingPollOptions = null;
+          schedulePoll(options, 1e3);
+        }
+      }
+    }
+    function onVisibilityChange() {
+      var _a;
+      const visible = !((_a = root == null ? void 0 : root.document) == null ? void 0 : _a.hidden);
+      if (!visible || !accountId()) return;
+      if (!lastPollAt || now() - lastPollAt >= focusIntervalMs) poll();
+    }
+    function start() {
+      var _a, _b;
+      if (started) return;
+      started = true;
+      unsubscribePlayback = playback.onEvent(onPlaybackEvent);
+      unsubscribeActivity = ((_a = activity == null ? void 0 : activity.onChange) == null ? void 0 : _a.call(activity, (change) => {
+        laterViewActive = (change == null ? void 0 : change.watchLaterActive) === true;
+        scheduleLaterRefresh();
+        if (!laterViewActive) return;
+        log("info", "later_view_opened", { refreshActivities: true, initial: change.initial === true });
+        return poll({ refreshActivities: true });
+      })) || null;
+      playback.start();
+      startupTimer = setTimer(() => {
+        startupTimer = null;
+        if (!lastPollAt) poll();
+      }, 5e3);
+      if ((_b = root == null ? void 0 : root.document) == null ? void 0 : _b.addEventListener) {
+        visibilityHandler = onVisibilityChange;
+        root.document.addEventListener("visibilitychange", visibilityHandler);
+      }
+    }
+    function stop() {
+      var _a;
+      if (!started) return;
+      if (startupTimer !== null) clearTimer(startupTimer);
+      if (resumeTimer !== null) clearTimer(resumeTimer);
+      if (laterRefreshTimer !== null) clearTimer(laterRefreshTimer);
+      startupTimer = null;
+      resumeTimer = null;
+      laterRefreshTimer = null;
+      laterViewActive = false;
+      if (((_a = root == null ? void 0 : root.document) == null ? void 0 : _a.removeEventListener) && visibilityHandler) {
+        root.document.removeEventListener("visibilitychange", visibilityHandler);
+      }
+      visibilityHandler = null;
+      unsubscribePlayback == null ? void 0 : unsubscribePlayback();
+      unsubscribePlayback = null;
+      unsubscribeActivity == null ? void 0 : unsubscribeActivity();
+      unsubscribeActivity = null;
+      trailingPollOptions = null;
+      started = false;
+    }
+    return Object.freeze({
+      id: "watchlist-sync-engine",
+      start,
+      stop,
+      poll,
+      runInitialSync,
+      getState: () => ({
+        started,
+        playerActive,
+        laterViewActive,
+        pendingPoll,
+        queuedPoll: trailingPollOptions ? { ...trailingPollOptions } : null,
+        lastPollAt,
+        polling: Boolean(pollPromise),
+        lastReport
+      })
+    });
+  }
+
+  // src/ui/status-icons.js
+  var SIMKL_STATUS_ICONS = Object.freeze({
+    none: '<path d="M6 4.5h12v15l-6-3.4-6 3.4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 8v6m-3-3h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+    watching: '<path d="M2.5 12s3.4-6 9.5-6 9.5 6 9.5 6-3.4 6-9.5 6-9.5-6-9.5-6Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="2"/>',
+    plantowatch: '<rect x="3.6" y="4.6" width="16.8" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.8 9.1h16.4M8 2.8v3.6m8-3.6v3.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="16.6" cy="16.2" r="4.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M16.6 13.9v2.5l1.6 1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+    completed: '<circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="m7.3 12.2 3.1 3.1 6.4-6.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+    hold: '<circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.2 8.2v7.6m5.6-7.6v7.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
+    dropped: '<path d="M17 14V2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20v12h-5.2a2 2 0 0 0-2 1.8c-.12 1.3-.4 2.55-.8 3.7-.3.8-1.3 1-1.8.4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+    remove: '<path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+    back: '<path d="M19 12H5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="m12 19-7-7 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+    loading: '<circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3.2 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+    disconnected: '<path d="M8.5 17.5H18a3.5 3.5 0 0 0 .5-7 6.2 6.2 0 0 0-11.9-1.4A4.3 4.3 0 0 0 8.5 17.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="m9 9 6 6m0-6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+    error: '<path d="M12 3.2 22 20.5H2L12 3.2Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 9v5m0 3h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'
+  });
+  function simklStatusSvg(name) {
+    return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + (SIMKL_STATUS_ICONS[name] || SIMKL_STATUS_ICONS.none) + "</svg>";
+  }
+
+  // src/ui/watchlist-ui.js
+  var TEXT = {
+    en: {
+      button: "Simkl",
+      loading: "Loading\u2026",
+      disconnected: "Connect Simkl first",
+      ambiguous: "More than one Simkl match. Status was not guessed.",
+      unknown: "The Lampa catalog is unknown for this card.",
+      menu: "Simkl status",
+      current: "Current status",
+      watching: "Watching",
+      planned: "Plan to Watch",
+      completed: "Completed",
+      hold: "On Hold",
+      dropped: "Dropped",
+      remove: "Remove from Simkl",
+      removeTitle: "Remove from Simkl?",
+      removeLaterTitle: "Remove from Lampa Watch Later?",
+      removeDescription: "This permanently removes the title from your Simkl library, including watch history, ratings, memos, and lists. The linked Lampa Later card will also be removed.",
+      cancel: "Cancel",
+      confirm: "Remove",
+      changed: "Simkl status updated: ",
+      laterAdded: "Added to Lampa Watch Later.",
+      laterRemoved: "Removed from Lampa Watch Later.",
+      laterRemovedOnly: "Removed from Lampa Watch Later only; Simkl was not changed.",
+      laterRemoveFailed: "Could not remove item from Lampa Watch Later: ",
+      laterSyncFailed: "Simkl was updated, but Lampa Watch Later sync failed: ",
+      removeLocalSyncFailed: "Simkl was removed, but Lampa Watch Later cleanup failed: ",
+      updateFailed: "Could not update Simkl status: ",
+      readFailed: "Could not read Simkl status: ",
+      removeFailed: "Could not remove item from Simkl: "
+    },
+    ru: {
+      button: "Simkl",
+      loading: "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430\u2026",
+      disconnected: "\u0421\u043D\u0430\u0447\u0430\u043B\u0430 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u0435 Simkl",
+      ambiguous: "\u041D\u0430\u0439\u0434\u0435\u043D\u043E \u043D\u0435\u0441\u043A\u043E\u043B\u044C\u043A\u043E \u0437\u0430\u043F\u0438\u0441\u0435\u0439 Simkl. \u0421\u0442\u0430\u0442\u0443\u0441 \u043D\u0435 \u0432\u044B\u0431\u0440\u0430\u043D \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0438.",
+      unknown: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u043F\u0440\u0435\u0434\u0435\u043B\u0438\u0442\u044C \u043A\u0430\u0442\u0430\u043B\u043E\u0433 Lampa \u0434\u043B\u044F \u044D\u0442\u043E\u0439 \u043A\u0430\u0440\u0442\u043E\u0447\u043A\u0438.",
+      menu: "\u0421\u0442\u0430\u0442\u0443\u0441 Simkl",
+      current: "\u0422\u0435\u043A\u0443\u0449\u0438\u0439 \u0441\u0442\u0430\u0442\u0443\u0441",
+      watching: "\u0421\u043C\u043E\u0442\u0440\u044E",
+      planned: "\u0417\u0430\u043F\u043B\u0430\u043D\u0438\u0440\u043E\u0432\u0430\u043D\u043E",
+      completed: "\u041F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0435\u043D\u043E",
+      hold: "\u041E\u0442\u043B\u043E\u0436\u0435\u043D\u043E",
+      dropped: "\u0411\u0440\u043E\u0448\u0435\u043D\u043E",
+      remove: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0438\u0437 Simkl",
+      removeTitle: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0438\u0437 Simkl?",
+      removeLaterTitle: "\u0423\u0431\u0440\u0430\u0442\u044C \u0438\u0437 Lampa Later?",
+      removeDescription: "\u0417\u0430\u043F\u0438\u0441\u044C \u0431\u0443\u0434\u0435\u0442 \u043F\u043E\u043B\u043D\u043E\u0441\u0442\u044C\u044E \u0443\u0434\u0430\u043B\u0435\u043D\u0430 \u0438\u0437 \u0431\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0438 Simkl, \u0432\u043A\u043B\u044E\u0447\u0430\u044F \u0438\u0441\u0442\u043E\u0440\u0438\u044E \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u043E\u0432, \u043E\u0446\u0435\u043D\u043A\u0438, \u0437\u0430\u043C\u0435\u0442\u043A\u0438 \u0438 \u0441\u043F\u0438\u0441\u043A\u0438. \u0421\u0432\u044F\u0437\u0430\u043D\u043D\u0430\u044F \u043A\u0430\u0440\u0442\u043E\u0447\u043A\u0430 \u0442\u0430\u043A\u0436\u0435 \u0431\u0443\u0434\u0435\u0442 \u0443\u0434\u0430\u043B\u0435\u043D\u0430 \u0438\u0437 Lampa Later.",
+      cancel: "\u041E\u0442\u043C\u0435\u043D\u0430",
+      confirm: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C",
+      changed: "\u0421\u0442\u0430\u0442\u0443\u0441 Simkl \u0438\u0437\u043C\u0435\u043D\u0451\u043D: ",
+      laterAdded: "\u0414\u043E\u0431\u0430\u0432\u043B\u0435\u043D\u043E \u0432 Lampa Watch Later.",
+      laterRemoved: "\u0423\u0434\u0430\u043B\u0435\u043D\u043E \u0438\u0437 Lampa Watch Later.",
+      laterRemovedOnly: "\u0423\u0434\u0430\u043B\u0435\u043D\u043E \u0442\u043E\u043B\u044C\u043A\u043E \u0438\u0437 Lampa Later; \u0441\u0442\u0430\u0442\u0443\u0441 Simkl \u043D\u0435 \u043C\u0435\u043D\u044F\u043B\u0441\u044F.",
+      laterRemoveFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0443\u0434\u0430\u043B\u0438\u0442\u044C \u0437\u0430\u043F\u0438\u0441\u044C \u0438\u0437 Lampa Later: ",
+      laterSyncFailed: "\u0421\u0442\u0430\u0442\u0443\u0441 Simkl \u0438\u0437\u043C\u0435\u043D\u0451\u043D, \u043D\u043E \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u044F Lampa Watch Later \u043D\u0435 \u0443\u0434\u0430\u043B\u0430\u0441\u044C: ",
+      removeLocalSyncFailed: "\u0417\u0430\u043F\u0438\u0441\u044C \u0443\u0434\u0430\u043B\u0435\u043D\u0430 \u0438\u0437 Simkl, \u043D\u043E \u043E\u0447\u0438\u0441\u0442\u043A\u0430 Lampa Watch Later \u043D\u0435 \u0443\u0434\u0430\u043B\u0430\u0441\u044C: ",
+      updateFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0441\u0442\u0430\u0442\u0443\u0441 Simkl: ",
+      readFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u044C \u0441\u0442\u0430\u0442\u0443\u0441 Simkl: ",
+      removeFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0443\u0434\u0430\u043B\u0438\u0442\u044C \u0437\u0430\u043F\u0438\u0441\u044C \u0438\u0437 Simkl: "
+    }
+  };
+  var STATUS_ORDER = ["watching", "plantowatch", "completed", "hold", "dropped"];
+  function createWatchlistUI({ Lampa, root = typeof window !== "undefined" ? window : null, watchlist, provider, favorites, createRemovalInterceptor, cardContext, logger = null } = {}) {
+    var _a;
+    if (!watchlist || !provider || !favorites || typeof createRemovalInterceptor !== "function" || !cardContext) {
+      throw new TypeError("Watchlist service, provider, Favorites, and card context are required");
+    }
+    if (!((_a = Lampa == null ? void 0 : Lampa.Listener) == null ? void 0 : _a.follow)) {
+      return Object.freeze({
+        id: "watchlist-ui",
+        start() {
+        },
+        stop() {
+        },
+        rememberCatalogResults() {
+          return 0;
+        },
+        available: false
+      });
+    }
+    const $ = (root == null ? void 0 : root.jQuery) || (root == null ? void 0 : root.$);
+    const language = () => {
+      var _a2, _b;
+      try {
+        const value = String(((_b = (_a2 = Lampa.Storage) == null ? void 0 : _a2.get) == null ? void 0 : _b.call(_a2, "language", "ru")) || "ru").toLowerCase().split(/[-_]/)[0];
+        return value === "ru" ? "ru" : "en";
+      } catch {
+        return "ru";
+      }
+    };
+    const tr = (key) => TEXT[language()][key] || TEXT.en[key] || key;
+    const notify = (message) => {
+      var _a2, _b, _c, _d;
+      try {
+        if (typeof ((_a2 = Lampa.Notice) == null ? void 0 : _a2.show) === "function") Lampa.Notice.show(message);
+        else if (typeof ((_b = Lampa.Notice) == null ? void 0 : _b.add) === "function") Lampa.Notice.add(message);
+        else (_d = (_c = root.console) == null ? void 0 : _c.info) == null ? void 0 : _d.call(_c, "[Lampa Sync]", message);
+      } catch {
+      }
+    };
+    const log = (level, event, details = {}) => {
+      var _a2;
+      return (_a2 = logger == null ? void 0 : logger[level]) == null ? void 0 : _a2.call(logger, "watchlist.ui." + event, details);
+    };
+    const removalQueue = [];
+    const queuedRemovalKeys = /* @__PURE__ */ new Set();
+    let removalQueueRunning = false;
+    let activeCardButton = null;
+    let activeCardRevision = 0;
+    let unsubscribeStatusChange = null;
+    const pendingStatusEvents = [];
+    const MAX_PENDING_STATUS_EVENTS = 32;
+    function cardQueueKey(card) {
+      var _a2;
+      const ids = Object.keys((card == null ? void 0 : card.ids) || {}).sort().map((key) => key + "=" + String(card.ids[key])).join("|");
+      return [
+        (_a2 = card == null ? void 0 : card.id) != null ? _a2 : "",
+        (card == null ? void 0 : card.media_type) || (card == null ? void 0 : card.type) || "",
+        (card == null ? void 0 : card.source) || "",
+        (card == null ? void 0 : card.year) || (card == null ? void 0 : card.release_date) || (card == null ? void 0 : card.first_air_date) || "",
+        ids,
+        (card == null ? void 0 : card.title) || (card == null ? void 0 : card.name) || ""
+      ].join(":");
+    }
+    function cardsMatch(left, right) {
+      var _a2, _b;
+      if (left === right) return true;
+      if (!left || !right) return false;
+      const leftCatalog = ((_a2 = cardContext.resolve(left)) == null ? void 0 : _a2.catalog) || "";
+      const rightCatalog = ((_b = cardContext.resolve(right)) == null ? void 0 : _b.catalog) || "";
+      if (leftCatalog && rightCatalog && leftCatalog !== rightCatalog) return false;
+      const leftFormat = String(left.media_type || left.type || "").toLowerCase();
+      const rightFormat = String(right.media_type || right.type || "").toLowerCase();
+      if (leftFormat && rightFormat && leftFormat !== rightFormat) return false;
+      const leftIds = left.ids || {};
+      const rightIds = right.ids || {};
+      const sharedIds = Object.keys(leftIds).filter(
+        (key) => leftIds[key] !== null && typeof leftIds[key] !== "undefined" && leftIds[key] !== "" && rightIds[key] !== null && typeof rightIds[key] !== "undefined" && rightIds[key] !== ""
+      );
+      if (sharedIds.length) {
+        return sharedIds.every((key) => String(leftIds[key]) === String(rightIds[key]));
+      }
+      if (left.id === null || typeof left.id === "undefined" || right.id === null || typeof right.id === "undefined" || String(left.id) !== String(right.id)) return false;
+      const leftSource = String(left.source || "").toLowerCase();
+      const rightSource = String(right.source || "").toLowerCase();
+      return !leftSource || !rightSource || leftSource === rightSource;
+    }
+    function getCurrentActiveButton() {
+      var _a2, _b;
+      if (!activeCardButton) return null;
+      try {
+        const liveButton = $(".full-start-new__buttons .lampa-sync-watchlist-button");
+        if (liveButton == null ? void 0 : liveButton.length) {
+          activeCardButton.button = liveButton;
+          return liveButton;
+        }
+        const body = activeCardButton.body;
+        const actions = (_a2 = body == null ? void 0 : body.find) == null ? void 0 : _a2.call(body, ".full-start-new__buttons");
+        const bodyButton = (_b = actions == null ? void 0 : actions.find) == null ? void 0 : _b.call(actions, ".lampa-sync-watchlist-button");
+        if (bodyButton == null ? void 0 : bodyButton.length) {
+          activeCardButton.button = bodyButton;
+          return bodyButton;
+        }
+      } catch (error) {
+        log("debug", "active_card_button_lookup_failed", {
+          message: String((error == null ? void 0 : error.message) || error).slice(0, 120)
+        });
+      }
+      return activeCardButton.button;
+    }
+    function rememberPendingStatus(change) {
+      if (!(change == null ? void 0 : change.card)) return;
+      const existing = pendingStatusEvents.findIndex((entry) => cardsMatch(entry.card, change.card));
+      const pending = {
+        card: change.card,
+        status: change.status || null,
+        collection: change.collection || null,
+        target: change.target || null
+      };
+      if (existing >= 0) pendingStatusEvents.splice(existing, 1, pending);
+      else pendingStatusEvents.push(pending);
+      while (pendingStatusEvents.length > MAX_PENDING_STATUS_EVENTS) pendingStatusEvents.shift();
+    }
+    function consumePendingStatus(card) {
+      const index = pendingStatusEvents.findIndex((entry) => cardsMatch(entry.card, card));
+      if (index < 0) return null;
+      return pendingStatusEvents.splice(index, 1)[0];
+    }
+    function applyPendingStatus(card, button) {
+      const change = consumePendingStatus(card);
+      if (!change) return false;
+      activeCardRevision += 1;
+      render(button, change.status, "ready");
+      log("info", "pending_card_status_applied", {
+        collection: change.collection || "",
+        status: change.status || null
+      });
+      return true;
+    }
+    function onStatusChanged(change) {
+      if (!activeCardButton || !cardsMatch(activeCardButton.card, change == null ? void 0 : change.card)) {
+        rememberPendingStatus(change);
+        return;
+      }
+      const button = getCurrentActiveButton();
+      if (!(button == null ? void 0 : button.length)) {
+        rememberPendingStatus(change);
+        return;
+      }
+      activeCardRevision += 1;
+      render(button, change.status || null, "ready");
+      log("info", "active_card_status_refreshed", {
+        collection: change.collection || "",
+        status: change.status || null
+      });
+    }
+    function queueRemoval(card) {
+      if (!card || !provider.getAccountId()) return;
+      const key = cardQueueKey(card);
+      if (queuedRemovalKeys.has(key)) return;
+      queuedRemovalKeys.add(key);
+      removalQueue.push({ card, key });
+      void drainRemovalQueue();
+    }
+    async function drainRemovalQueue() {
+      if (removalQueueRunning) return;
+      removalQueueRunning = true;
+      try {
+        while (removalQueue.length) {
+          const entry = removalQueue.shift();
+          try {
+            await handleManualRemoval(entry.card);
+          } catch (error) {
+            notify(tr("updateFailed") + String((error == null ? void 0 : error.message) || error).slice(0, 180));
+            log("warn", "manual_removal_failed", {
+              code: (error == null ? void 0 : error.code) || "",
+              message: String((error == null ? void 0 : error.message) || error).slice(0, 180)
+            });
+          } finally {
+            queuedRemovalKeys.delete(entry.key);
+          }
+        }
+      } finally {
+        removalQueueRunning = false;
+        if (removalQueue.length) void drainRemovalQueue();
+      }
+    }
+    async function removeFromLaterOnly(card, reason) {
+      try {
+        const result = await watchlist.removeFromLater(card);
+        notify(tr("laterRemovedOnly"));
+        log("info", "manual_later_removed_without_simkl_change", { reason, state: (result == null ? void 0 : result.state) || "" });
+        return result;
+      } catch (error) {
+        notify(tr("laterRemoveFailed") + String((error == null ? void 0 : error.message) || error).slice(0, 180));
+        log("warn", "manual_later_only_remove_failed", {
+          reason,
+          code: (error == null ? void 0 : error.code) || "",
+          message: String((error == null ? void 0 : error.message) || error).slice(0, 180)
+        });
+        return null;
+      }
+    }
+    async function handleManualRemoval(card) {
+      if (!provider.getAccountId()) {
+        notify(tr("disconnected"));
+        return;
+      }
+      let target;
+      try {
+        target = await watchlist.getStatus(card);
+      } catch (error) {
+        log("warn", "manual_status_read_failed", {
+          code: (error == null ? void 0 : error.code) || "",
+          message: String((error == null ? void 0 : error.message) || error).slice(0, 180)
+        });
+        await removeFromLaterOnly(card, "simkl-status-read-failed");
+        return;
+      }
+      if (target.state === "ambiguous") {
+        await removeFromLaterOnly(card, "ambiguous-simkl-identity");
+        return;
+      }
+      if (target.state === "unresolved") {
+        await removeFromLaterOnly(card, "unresolved-lampa-identity");
+        return;
+      }
+      if (target.state === "resolved" && target.status === "plantowatch") {
+        await chooseRemovalAction(card, target);
+        return;
+      }
+      try {
+        await watchlist.removeFromLater(card);
+        notify(tr("laterRemoved"));
+      } catch (error) {
+        notify(tr("laterRemoveFailed") + String((error == null ? void 0 : error.message) || error).slice(0, 180));
+        log("warn", "manual_later_remove_failed", {
+          code: (error == null ? void 0 : error.code) || "",
+          message: String((error == null ? void 0 : error.message) || error).slice(0, 180)
+        });
+      }
+    }
+    function chooseRemovalAction(card, target) {
+      return new Promise((resolve) => {
+        var _a2, _b;
+        let finished = false;
+        const finish = () => {
+          if (finished) return;
+          finished = true;
+          resolve();
+        };
+        const allowed = ((_a2 = provider.capabilities.statuses) == null ? void 0 : _a2[target.collection]) || [];
+        const statuses = STATUS_ORDER.filter(
+          (status) => status !== "plantowatch" && status !== target.status && allowed.includes(status)
+        );
+        const items = statuses.map((status) => ({
+          template: "selectbox_icon",
+          icon: simklStatusSvg(status),
+          title: label(status),
+          onSelect: async () => {
+            try {
+              await watchlist.setStatus(card, status);
+              notify(tr("changed") + label(status) + ". " + tr("laterRemoved"));
+            } catch (error) {
+              notify(tr("updateFailed") + String((error == null ? void 0 : error.message) || error).slice(0, 180));
+              log("warn", "manual_status_change_failed", {
+                code: (error == null ? void 0 : error.code) || "",
+                message: String((error == null ? void 0 : error.message) || error).slice(0, 180)
+              });
+            } finally {
+              finish();
+            }
+          }
+        }));
+        items.push({
+          template: "selectbox_icon",
+          icon: simklStatusSvg("back"),
+          title: tr("cancel"),
+          onSelect: () => {
+            finish();
+          }
+        });
+        items.push({ title: "", separator: true });
+        items.push({
+          template: "selectbox_icon",
+          icon: simklStatusSvg("remove"),
+          title: tr("remove"),
+          onSelect: async () => {
+            await confirmRemove(card);
+            finish();
+          }
+        });
+        if (typeof ((_b = Lampa.Select) == null ? void 0 : _b.show) !== "function") {
+          notify(tr("unknown"));
+          finish();
+          return;
+        }
+        Lampa.Select.show({
+          title: tr("removeLaterTitle"),
+          items,
+          onBack: finish
+        });
+      });
+    }
+    function collectionForTarget(target, card) {
+      var _a2, _b, _c, _d;
+      if ((target == null ? void 0 : target.collection) && ((_a2 = provider.capabilities.statuses) == null ? void 0 : _a2[target.collection])) {
+        return target.collection;
+      }
+      const context = cardContext.resolve(card);
+      const catalogs = [
+        (_b = target == null ? void 0 : target.normalized) == null ? void 0 : _b.catalog,
+        (_c = target == null ? void 0 : target.context) == null ? void 0 : _c.catalog,
+        context == null ? void 0 : context.catalog,
+        card == null ? void 0 : card.lampa_sync_catalog,
+        card == null ? void 0 : card.catalog,
+        card == null ? void 0 : card.category
+      ].map((value) => String(value || "").toLowerCase());
+      for (const catalog of catalogs) {
+        if (catalog === "anime" || catalog.includes("anime")) return "anime";
+        if (catalog === "movie" || catalog === "movies" || catalog === "film" || catalog === "films") return "movies";
+        if (catalog === "tv" || catalog === "show" || catalog === "shows" || catalog === "series") return "shows";
+      }
+      const format = String(((_d = target == null ? void 0 : target.normalized) == null ? void 0 : _d.mediaFormat) || (card == null ? void 0 : card.media_type) || (card == null ? void 0 : card.type) || "").toLowerCase();
+      if (["movie", "movies", "film", "films"].includes(format)) return "movies";
+      if (["tv", "show", "shows", "series", "tvshow", "tvshows"].includes(format)) return "shows";
+      if (format === "anime") return "anime";
+      return null;
+    }
+    function label(status) {
+      return {
+        watching: tr("watching"),
+        plantowatch: tr("planned"),
+        completed: tr("completed"),
+        hold: tr("hold"),
+        dropped: tr("dropped")
+      }[status] || tr("button");
+    }
+    function render(button, status, mode = "ready") {
+      if (!(button == null ? void 0 : button.length)) return;
+      let icon = SIMKL_STATUS_ICONS.none;
+      let text = tr("button");
+      let title = tr("menu");
+      if (mode === "loading") {
+        icon = SIMKL_STATUS_ICONS.loading;
+        text = tr("loading");
+        title = text;
+      } else if (mode === "disconnected") {
+        icon = SIMKL_STATUS_ICONS.disconnected;
+        title = tr("disconnected");
+      } else if (mode === "ambiguous") {
+        icon = SIMKL_STATUS_ICONS.error;
+        title = tr("ambiguous");
+      } else if (mode === "unknown") {
+        icon = SIMKL_STATUS_ICONS.error;
+        title = tr("unknown");
+      } else if (mode === "error") {
+        icon = SIMKL_STATUS_ICONS.error;
+      } else if (status) {
+        icon = SIMKL_STATUS_ICONS[status] || SIMKL_STATUS_ICONS.none;
+        text = label(status);
+        title = tr("current") + ": " + text;
+      }
+      button.attr("data-lampa-sync-status", status || mode || "none");
+      button.attr("title", title);
+      button.find("svg").html(icon);
+      button.find("span").text(text);
+    }
+    function canonicalMediaFormat(value) {
+      const format = String(value || "").toLowerCase().replace(/[\s_-]+/g, "");
+      if (["movie", "movies", "film", "films"].includes(format)) return "movie";
+      if (["tv", "show", "shows", "series", "tvshow", "tvshows"].includes(format)) return "tv";
+      if (format === "anime") return "anime";
+      return "";
+    }
+    function parentCategoryContext(event) {
+      var _a2, _b;
+      try {
+        const stack = (_b = (_a2 = Lampa == null ? void 0 : Lampa.Activity) == null ? void 0 : _a2.all) == null ? void 0 : _b.call(_a2);
+        if (!Array.isArray(stack) || stack.length < 2) return {};
+        const currentIndex = (event == null ? void 0 : event.object) ? stack.lastIndexOf(event.object) : -1;
+        const parentIndex = currentIndex > 0 ? currentIndex - 1 : stack.length - 2;
+        const parent = stack[parentIndex];
+        const component = String((parent == null ? void 0 : parent.component) || "").toLowerCase();
+        if (!parent || !["category", "category_full"].includes(component)) return {};
+        const url = String(parent.url || "").toLowerCase();
+        const [path, query = ""] = url.split("?", 2);
+        const params = new URLSearchParams(query);
+        const excludedGenres = (params.get("without_genres") || "").split(",").filter(Boolean);
+        const isTmdbAnimeFilter = component === "category_full" && parent.card_type === true && path === "discover/tv" && params.get("with_original_language") === "ja" && !excludedGenres.includes("16");
+        const isAnime = url === "anime" || /^search\/anime(?:[/?#]|$)/.test(url) || /(?:^|[?&])cat=anime(?:&|$)/.test(url) || isTmdbAnimeFilter;
+        return isAnime ? { catalog: "anime", source: parent.source || "cub" } : {};
+      } catch {
+        return {};
+      }
+    }
+    function explicitCatalog(card, event) {
+      var _a2, _b, _c, _d, _e, _f, _g;
+      const parentContext = parentCategoryContext(event);
+      if (parentContext.catalog) return parentContext.catalog;
+      const activity = ((_a2 = event == null ? void 0 : event.object) == null ? void 0 : _a2.activity) || {};
+      const activityObject = (event == null ? void 0 : event.object) || {};
+      const media = ((_b = event == null ? void 0 : event.data) == null ? void 0 : _b.movie) || {};
+      const hints = [
+        card == null ? void 0 : card.lampa_sync_catalog,
+        card == null ? void 0 : card.catalog,
+        card == null ? void 0 : card.category,
+        (_c = event == null ? void 0 : event.data) == null ? void 0 : _c.catalog,
+        (_d = event == null ? void 0 : event.data) == null ? void 0 : _d.media_type,
+        (_e = event == null ? void 0 : event.data) == null ? void 0 : _e.type,
+        media.catalog,
+        media.category,
+        media.media_type,
+        media.type,
+        activity.catalog,
+        (_f = activity.params) == null ? void 0 : _f.catalog,
+        (_g = activity.params) == null ? void 0 : _g.category,
+        activity.method,
+        activity.media_type,
+        activity.type,
+        activity.component,
+        activityObject.method,
+        activityObject.media_type,
+        activityObject.type,
+        activityObject.component
+      ].map((value) => String(value || "").toLowerCase());
+      if (hints.some((value) => value === "anime" || value.includes("anime"))) return "anime";
+      if (String((card == null ? void 0 : card.type) || "").toLowerCase() === "anime") return "anime";
+      const ids = (card == null ? void 0 : card.ids) || {};
+      if (ids.mal || ids.anidb || ids.anilist || ids.kitsu || ids.animeplanet || ids.anisearch) return "anime";
+      if (hints.some((value) => ["movies", "movie", "film", "films"].includes(value))) return "movies";
+      if (hints.some((value) => ["shows", "show", "tv", "series", "tvshow", "tvshows"].includes(value))) return "shows";
+      if (media.first_air_date && !media.release_date) return "shows";
+      if (media.release_date && !media.first_air_date) return "movies";
+      return "";
+    }
+    function rememberContext(card, event) {
+      var _a2, _b, _c;
+      if (!card || typeof card !== "object") return;
+      const parentContext = parentCategoryContext(event);
+      const catalog = explicitCatalog(card, event);
+      const activity = ((_a2 = event == null ? void 0 : event.object) == null ? void 0 : _a2.activity) || {};
+      const activityObject = (event == null ? void 0 : event.object) || {};
+      const media = ((_b = event == null ? void 0 : event.data) == null ? void 0 : _b.movie) || {};
+      const source = card.source || card._source || ((_c = event == null ? void 0 : event.data) == null ? void 0 : _c.source) || media.source || activity.source || activityObject.source || parentContext.source || "lampa";
+      const mediaFormat = canonicalMediaFormat(card.media_type) || canonicalMediaFormat(activity.method) || canonicalMediaFormat(activityObject.method) || canonicalMediaFormat(media.media_type) || (media.first_air_date && !media.release_date ? "tv" : media.release_date && !media.first_air_date ? "movie" : "") || canonicalMediaFormat(card.type) || canonicalMediaFormat(media.type) || "unknown";
+      if (!catalog && source === "lampa" && mediaFormat === "unknown") return;
+      cardContext.remember(card, { catalog: catalog || "unknown", source, mediaFormat });
+    }
+    async function refreshButton(card, button) {
+      const activeRevision = (activeCardButton == null ? void 0 : activeCardButton.button) === button ? activeCardRevision : null;
+      if (!provider.getAccountId()) {
+        render(button, null, "disconnected");
+        return;
+      }
+      render(button, null, "loading");
+      try {
+        const target = await watchlist.getStatus(card);
+        if (activeRevision !== null && ((activeCardButton == null ? void 0 : activeCardButton.button) !== button || activeCardRevision !== activeRevision)) return;
+        if (target.state === "resolved" || target.state === "not-found") render(button, target.status || null, "ready");
+        else render(button, null, target.state === "ambiguous" ? "ambiguous" : "unknown");
+      } catch (error) {
+        if (activeRevision !== null && ((activeCardButton == null ? void 0 : activeCardButton.button) !== button || activeCardRevision !== activeRevision)) return;
+        render(button, null, "error");
+        log("warn", "status_read_failed", { code: error.code || "", message: String(error.message || "unknown").slice(0, 180) });
+      }
+    }
+    async function openMenu(card, button) {
+      var _a2, _b;
+      if (!provider.getAccountId()) {
+        notify(tr("disconnected"));
+        render(button, null, "disconnected");
+        return;
+      }
+      render(button, null, "loading");
+      try {
+        const target = await watchlist.getStatus(card);
+        if (target.state === "ambiguous") {
+          render(button, null, "ambiguous");
+          notify(tr("ambiguous"));
+          return;
+        }
+        if (target.state === "unresolved") {
+          render(button, null, "unknown");
+          notify(tr("unknown"));
+          return;
+        }
+        const current = target.status || null;
+        render(button, current, "ready");
+        const collection = collectionForTarget(target, card);
+        const allowed = ((_a2 = provider.capabilities.statuses) == null ? void 0 : _a2[collection]) || [];
+        if (!allowed.length) {
+          render(button, null, "unknown");
+          notify(tr("unknown"));
+          log("warn", "status_menu_collection_unresolved", {
+            collection: target.collection || null,
+            mediaFormat: ((_b = target.normalized) == null ? void 0 : _b.mediaFormat) || (card == null ? void 0 : card.media_type) || (card == null ? void 0 : card.type) || null
+          });
+          return;
+        }
+        const items = STATUS_ORDER.filter((status) => allowed.includes(status)).map((status) => ({
+          template: "selectbox_icon",
+          icon: simklStatusSvg(status),
+          title: label(status),
+          subtitle: current === status ? tr("current") : "",
+          selected: current === status,
+          onSelect: async () => {
+            var _a3, _b2;
+            render(button, null, "loading");
+            try {
+              const result = await watchlist.setStatus(card, status);
+              render(button, result.status || status, "ready");
+              let message = result.unchanged ? tr("current") + ": " + label(status) + "." : tr("changed") + label(status) + ".";
+              if ((_a3 = result.local) == null ? void 0 : _a3.changed) message += " " + (status === "plantowatch" ? tr("laterAdded") : tr("laterRemoved"));
+              else if ((_b2 = result.local) == null ? void 0 : _b2.error) message += " " + tr("laterSyncFailed") + result.local.error;
+              notify(message);
+            } catch (error) {
+              render(button, current, "error");
+              notify(tr("updateFailed") + String(error.message || error).slice(0, 180));
+              log("warn", "status_update_failed", { code: error.code || "", message: String(error.message || error).slice(0, 180) });
+            }
+          }
+        }));
+        if (current) {
+          items.push({
+            template: "selectbox_icon",
+            icon: simklStatusSvg("remove"),
+            title: tr("remove"),
+            onSelect: () => confirmRemove(card, button, current)
+          });
+        }
+        Lampa.Select.show({ title: tr("menu"), items });
+      } catch (error) {
+        render(button, null, "error");
+        notify(tr("readFailed") + String(error.message || error).slice(0, 180));
+        log("warn", "status_menu_failed", { message: String(error.message || error).slice(0, 180) });
+      }
+    }
+    function confirmRemove(card, button = null, previousStatus = null) {
+      return new Promise((resolve) => {
+        var _a2;
+        let finished = false;
+        const finish = () => {
+          if (finished) return;
+          finished = true;
+          resolve();
+        };
+        if (!((_a2 = Lampa.Modal) == null ? void 0 : _a2.open) || !$) {
+          notify(tr("removeTitle"));
+          finish();
+          return;
+        }
+        const content = $('<div style="line-height:1.5;padding:.5em 0"></div>').text(tr("removeDescription"));
+        Lampa.Modal.open({
+          title: tr("removeTitle"),
+          html: content,
+          size: "medium",
+          mask: true,
+          onBack: () => {
+            var _a3, _b;
+            (_b = (_a3 = Lampa.Modal).close) == null ? void 0 : _b.call(_a3);
+            finish();
+          },
+          buttons: [
+            { name: tr("cancel"), onSelect: () => {
+              var _a3, _b;
+              (_b = (_a3 = Lampa.Modal).close) == null ? void 0 : _b.call(_a3);
+              finish();
+            } },
+            {
+              name: tr("confirm"),
+              onSelect: async () => {
+                var _a3, _b, _c;
+                (_b = (_a3 = Lampa.Modal).close) == null ? void 0 : _b.call(_a3);
+                if (button) render(button, null, "loading");
+                try {
+                  const result = await watchlist.removeFromSimkl(card);
+                  if (button) render(button, null, "ready");
+                  if ((_c = result.local) == null ? void 0 : _c.error) {
+                    notify(tr("remove") + ". " + tr("removeLocalSyncFailed") + result.local.error);
+                  } else {
+                    notify(tr("remove") + ". " + tr("laterRemoved"));
+                  }
+                } catch (error) {
+                  if (button) render(button, previousStatus, "error");
+                  notify(tr("removeFailed") + String(error.message || error).slice(0, 180));
+                  log("warn", "library_remove_failed", {
+                    code: (error == null ? void 0 : error.code) || "",
+                    message: String((error == null ? void 0 : error.message) || error).slice(0, 180)
+                  });
+                } finally {
+                  finish();
+                }
+              }
+            }
+          ]
+        });
+      });
+    }
+    function onFull(event) {
+      var _a2;
+      if (!event) return;
+      const card = (_a2 = event.data) == null ? void 0 : _a2.movie;
+      if (event.type === "start") {
+        activeCardButton = null;
+        activeCardRevision += 1;
+        rememberContext(card, event);
+        return;
+      }
+      if (event.type !== "complite" || !card || !$) return;
+      try {
+        const body = event.body;
+        if (!(body == null ? void 0 : body.find)) return;
+        const actions = body.find(".full-start-new__buttons");
+        if (!actions.length) return;
+        const existingButton = actions.find(".lampa-sync-watchlist-button");
+        if (existingButton.length) {
+          activeCardButton = { card, button: existingButton, body };
+          activeCardRevision += 1;
+          refreshButton(card, existingButton);
+          applyPendingStatus(card, existingButton);
+          return;
+        }
+        const button = $(
+          '<div class="full-start__button selector lampa-sync-watchlist-button"><svg viewBox="0 0 24 24" aria-hidden="true"></svg><span></span></div>'
+        );
+        activeCardButton = { card, button, body };
+        activeCardRevision += 1;
+        render(button, null, provider.getAccountId() ? "loading" : "disconnected");
+        button.on("hover:enter", () => openMenu(card, button));
+        const favoriteButton = actions.find(".button--book").last();
+        if (favoriteButton.length) favoriteButton.after(button);
+        else actions.append(button);
+        refreshButton(card, button);
+        applyPendingStatus(card, button);
+      } catch (error) {
+        log("warn", "button_install_failed", { message: String(error.message || error).slice(0, 180) });
+      }
+    }
+    let listenerRegistered = false;
+    let removalInterceptor = null;
+    function start() {
+      var _a2, _b, _c;
+      if (!((_a2 = Lampa == null ? void 0 : Lampa.Listener) == null ? void 0 : _a2.follow) || listenerRegistered) return;
+      removalInterceptor = createRemovalInterceptor(queueRemoval);
+      unsubscribeStatusChange = ((_b = watchlist.onStatusChange) == null ? void 0 : _b.call(watchlist, onStatusChanged)) || null;
+      const removalInterception = ((_c = removalInterceptor == null ? void 0 : removalInterceptor.start) == null ? void 0 : _c.call(removalInterceptor)) === true;
+      if (!removalInterception) {
+        log("error", "removal_interception_unavailable", { reason: "Lampa Favorite API is incomplete" });
+      }
+      Lampa.Listener.follow("full", onFull);
+      listenerRegistered = true;
+      log("info", "initialized", { provider: "simkl", removalInterception });
+    }
+    function stop() {
+      var _a2, _b;
+      if (listenerRegistered) {
+        try {
+          (_b = (_a2 = Lampa.Listener).remove) == null ? void 0 : _b.call(_a2, "full", onFull);
+        } catch {
+        }
+        listenerRegistered = false;
+      }
+      removalInterceptor == null ? void 0 : removalInterceptor.stop();
+      removalInterceptor = null;
+      unsubscribeStatusChange == null ? void 0 : unsubscribeStatusChange();
+      unsubscribeStatusChange = null;
+      activeCardButton = null;
+      activeCardRevision += 1;
+      pendingStatusEvents.length = 0;
+      removalQueue.length = 0;
+      queuedRemovalKeys.clear();
+    }
+    function rememberCatalogResults(cards, catalog, source = "unknown") {
+      if (!Array.isArray(cards) || !catalog) return 0;
+      let count = 0;
+      for (const card of cards) {
+        if (!card || typeof card !== "object") continue;
+        cardContext.remember(card, {
+          catalog,
+          source,
+          mediaFormat: card.media_type || card.type || "unknown"
+        });
+        count += 1;
+      }
+      return count;
+    }
+    return Object.freeze({ id: "watchlist-ui", start, stop, rememberCatalogResults });
+  }
+
   // src/ui/settings-presentation.js
   var ACCOUNT_TEXT = {
     en: {
@@ -2615,19 +7008,37 @@
     return text.value.replace("{used}", formattedUsed).replace("{limit}", formattedLimit).replace("{remaining}", formattedRemaining).replace("{time}", updatedAt).replace("{reset}", reset);
   }
 
+  // src/ui/device-auth-qr.js
+  var import_qrcode_generator = __toESM(require_qrcode(), 1);
+  function createDeviceAuthQrSvg(url) {
+    const value = String(url || "").trim();
+    if (!value) return null;
+    try {
+      const qr = (0, import_qrcode_generator.default)(0, "Q");
+      qr.addData(value, "Byte");
+      qr.make();
+      return qr.createSvgTag(5, 4);
+    } catch {
+      return null;
+    }
+  }
+
   // src/ui/settings-ui.js
-  var TEXT = {
+  var TEXT2 = {
     en: {
       component: "Lampa Sync",
       accountPage: "Simkl account",
       playbackPage: "Playback",
+      watchlistPage: "Watchlist",
       openAccount: "Simkl account",
       openPlayback: "Playback",
+      openWatchlist: "Watchlist",
       clientId: "Simkl Client ID",
       clientIdDesc: "Public Client ID for Simkl AUTH V2.",
       unset: "Not set",
       saveClient: "Set / change Client ID",
       connect: "Connect Simkl",
+      reconnect: "Reconnect Simkl",
       connectDesc: "Device Authorization (AUTH V2).",
       remember: "Remember authorization",
       rememberDesc: "Store only the refresh token in Lampa Storage to restore the connection after a restart. WARNING: other Lampa plugins running in the same app may be able to read the refresh token from the shared Lampa Storage. Enable this setting only on a trusted device.",
@@ -2641,11 +7052,15 @@
       scrobble: "Playback scrobbling",
       scrobbleDesc: "Send playback start, pause and stop to Simkl.",
       autoWatching: "Add new shows to Watching",
-      autoWatchingDesc: "When playback starts, add a show to Watching only if it is absent from both Simkl Shows and Anime. Existing statuses are left unchanged.",
+      autoWatchingDesc: "When playback starts, add a show to Watching if it is not in the Simkl library.",
       threshold: "Completion threshold",
       thresholdDesc: "Simkl start/stop min_progress threshold.",
+      syncNow: "Sync Watch Later now",
+      initialSync: "Initial Watch Later synchronization",
+      initialSyncDesc: "Compare current Lampa Watch Later with Simkl Plan to Watch. Conflicts are resolved explicitly.",
       connecting: "Requesting a device code\u2026",
-      authIntro: "Open the Simkl page and enter this code. Keep Lampa open until authorization completes.",
+      authIntro: "Scan the QR code or open the Simkl page and enter this code. Keep Lampa open until authorization completes.",
+      qrLabel: "Simkl authorization QR code",
       authWaiting: "Waiting for authorization\u2026",
       copyCode: "Copy code",
       copyUrl: "Copy link",
@@ -2657,6 +7072,15 @@
       copied: "Copied.",
       copyFailed: "Could not copy.",
       accountRefreshFailed: "Could not refresh Simkl account: ",
+      syncComplete: "Watchlist synchronization completed.",
+      syncFailed: "Watchlist synchronization failed: ",
+      syncConflict: "This Lampa item has a different Simkl status.",
+      useLampa: "Use Lampa \u2014 set Simkl to Plan to Watch",
+      useSimkl: "Use Simkl \u2014 remove from Lampa Watch Later",
+      unresolved: "Some items could not be identified unambiguously.",
+      conflicts: "Unresolved conflicts: ",
+      imported: "Imported from Simkl: ",
+      uploaded: "Uploaded to Simkl: ",
       expired: "The device code expired. Start again.",
       denied: "Authorization was denied.",
       authCancelled: "Authorization cancelled."
@@ -2665,13 +7089,16 @@
       component: "Lampa Sync",
       accountPage: "\u0410\u043A\u043A\u0430\u0443\u043D\u0442 Simkl",
       playbackPage: "\u0412\u043E\u0441\u043F\u0440\u043E\u0438\u0437\u0432\u0435\u0434\u0435\u043D\u0438\u0435",
+      watchlistPage: "\u0421\u043F\u0438\u0441\u043E\u043A \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0430",
       openAccount: "\u0410\u043A\u043A\u0430\u0443\u043D\u0442 Simkl",
       openPlayback: "\u0412\u043E\u0441\u043F\u0440\u043E\u0438\u0437\u0432\u0435\u0434\u0435\u043D\u0438\u0435",
+      openWatchlist: "\u0421\u043F\u0438\u0441\u043E\u043A \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0430",
       clientId: "Simkl Client ID",
       clientIdDesc: "\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 Client ID \u0434\u043B\u044F Simkl AUTH V2.",
       unset: "\u041D\u0435 \u0437\u0430\u0434\u0430\u043D",
       saveClient: "\u0423\u043A\u0430\u0437\u0430\u0442\u044C / \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u044C Client ID",
       connect: "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C Simkl",
+      reconnect: "\u041F\u0435\u0440\u0435\u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C Simkl",
       connectDesc: "Device Authorization (AUTH V2).",
       remember: "\u0417\u0430\u043F\u043E\u043C\u0438\u043D\u0430\u0442\u044C \u0430\u0432\u0442\u043E\u0440\u0438\u0437\u0430\u0446\u0438\u044E",
       rememberDesc: "\u0421\u043E\u0445\u0440\u0430\u043D\u044F\u0442\u044C \u0442\u043E\u043B\u044C\u043A\u043E refresh token \u0432 Lampa Storage, \u0447\u0442\u043E\u0431\u044B \u0432\u043E\u0441\u0441\u0442\u0430\u043D\u0430\u0432\u043B\u0438\u0432\u0430\u0442\u044C \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u043F\u043E\u0441\u043B\u0435 \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u043A\u0430. \u0412\u041D\u0418\u041C\u0410\u041D\u0418\u0415: \u0434\u0440\u0443\u0433\u0438\u0435 \u043F\u043B\u0430\u0433\u0438\u043D\u044B Lampa, \u0440\u0430\u0431\u043E\u0442\u0430\u044E\u0449\u0438\u0435 \u0432 \u0442\u043E\u043C \u0436\u0435 \u043F\u0440\u0438\u043B\u043E\u0436\u0435\u043D\u0438\u0438, \u043F\u043E\u0442\u0435\u043D\u0446\u0438\u0430\u043B\u044C\u043D\u043E \u043C\u043E\u0433\u0443\u0442 \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u044C refresh token \u0438\u0437 \u043E\u0431\u0449\u0435\u0433\u043E Lampa Storage. \u0412\u043A\u043B\u044E\u0447\u0430\u0439\u0442\u0435 \u044D\u0442\u0443 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0443 \u0442\u043E\u043B\u044C\u043A\u043E \u043D\u0430 \u0434\u043E\u0432\u0435\u0440\u0435\u043D\u043D\u043E\u043C \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0435.",
@@ -2685,11 +7112,15 @@
       scrobble: "\u041E\u0442\u043F\u0440\u0430\u0432\u043B\u044F\u0442\u044C \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 \u0432 Simkl",
       scrobbleDesc: "\u041F\u0435\u0440\u0435\u0434\u0430\u0432\u0430\u0442\u044C \u043D\u0430\u0447\u0430\u043B\u043E, \u043F\u0430\u0443\u0437\u0443 \u0438 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0438\u0435 \u0432\u043E\u0441\u043F\u0440\u043E\u0438\u0437\u0432\u0435\u0434\u0435\u043D\u0438\u044F.",
       autoWatching: "\u0414\u043E\u0431\u0430\u0432\u043B\u044F\u0442\u044C \u043D\u043E\u0432\u044B\u0435 \u0441\u0435\u0440\u0438\u0430\u043B\u044B \u0432 Watching",
-      autoWatchingDesc: "\u041F\u0440\u0438 \u043F\u0435\u0440\u0432\u043E\u043C \u0432\u043E\u0441\u043F\u0440\u043E\u0438\u0437\u0432\u0435\u0434\u0435\u043D\u0438\u0438 \u0434\u043E\u0431\u0430\u0432\u043B\u044F\u0442\u044C \u0441\u0435\u0440\u0438\u0430\u043B \u0432 Watching, \u0442\u043E\u043B\u044C\u043A\u043E \u0435\u0441\u043B\u0438 \u0435\u0433\u043E \u043D\u0435\u0442 \u043D\u0438 \u0432 Shows, \u043D\u0438 \u0432 Anime Simkl. \u0421\u0443\u0449\u0435\u0441\u0442\u0432\u0443\u044E\u0449\u0438\u0435 \u0441\u0442\u0430\u0442\u0443\u0441\u044B \u043D\u0435 \u0438\u0437\u043C\u0435\u043D\u044F\u044E\u0442\u0441\u044F.",
+      autoWatchingDesc: "\u041F\u0440\u0438 \u043D\u0430\u0447\u0430\u043B\u0435 \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0430 \u0434\u043E\u0431\u0430\u0432\u043B\u044F\u0442\u044C \u0441\u0435\u0440\u0438\u0430\u043B \u0432 Watching, \u0435\u0441\u043B\u0438 \u0435\u0433\u043E \u0435\u0449\u0451 \u043D\u0435\u0442 \u0432 \u0431\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0435 Simkl.",
       threshold: "\u041F\u043E\u0440\u043E\u0433 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0438\u044F",
       thresholdDesc: "\u041F\u043E\u0440\u043E\u0433 min_progress \u0434\u043B\u044F start/stop \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 Simkl.",
+      syncNow: "\u0421\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0438\u0440\u043E\u0432\u0430\u0442\u044C Watch Later",
+      initialSync: "\u041F\u0435\u0440\u0432\u0438\u0447\u043D\u0430\u044F \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u044F Watch Later",
+      initialSyncDesc: "\u0421\u0440\u0430\u0432\u043D\u0438\u0442\u044C Lampa Watch Later \u0441 Simkl Plan to Watch. \u041A\u043E\u043D\u0444\u043B\u0438\u043A\u0442\u044B \u0440\u0430\u0437\u0440\u0435\u0448\u0430\u044E\u0442\u0441\u044F \u044F\u0432\u043D\u043E.",
       connecting: "\u0417\u0430\u043F\u0440\u0430\u0448\u0438\u0432\u0430\u044E \u043A\u043E\u0434 \u0430\u0432\u0442\u043E\u0440\u0438\u0437\u0430\u0446\u0438\u0438\u2026",
-      authIntro: "\u041E\u0442\u043A\u0440\u043E\u0439 \u0441\u0442\u0440\u0430\u043D\u0438\u0446\u0443 Simkl \u0438 \u0432\u0432\u0435\u0434\u0438 \u044D\u0442\u043E\u0442 \u043A\u043E\u0434. \u041D\u0435 \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0439 Lampa \u0434\u043E \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0438\u044F \u0430\u0432\u0442\u043E\u0440\u0438\u0437\u0430\u0446\u0438\u0438.",
+      authIntro: "\u041E\u0442\u0441\u043A\u0430\u043D\u0438\u0440\u0443\u0439 QR-\u043A\u043E\u0434 \u0438\u043B\u0438 \u043E\u0442\u043A\u0440\u043E\u0439 \u0441\u0442\u0440\u0430\u043D\u0438\u0446\u0443 Simkl \u0438 \u0432\u0432\u0435\u0434\u0438 \u044D\u0442\u043E\u0442 \u043A\u043E\u0434. \u041D\u0435 \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0439 Lampa \u0434\u043E \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0438\u044F \u0430\u0432\u0442\u043E\u0440\u0438\u0437\u0430\u0446\u0438\u0438.",
+      qrLabel: "QR-\u043A\u043E\u0434 \u0430\u0432\u0442\u043E\u0440\u0438\u0437\u0430\u0446\u0438\u0438 Simkl",
       authWaiting: "\u041E\u0436\u0438\u0434\u0430\u043D\u0438\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F\u2026",
       copyCode: "\u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u043A\u043E\u0434",
       copyUrl: "\u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0441\u0441\u044B\u043B\u043A\u0443",
@@ -2701,6 +7132,15 @@
       copied: "\u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u043E.",
       copyFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C.",
       accountRefreshFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0430\u043A\u043A\u0430\u0443\u043D\u0442 Simkl: ",
+      syncComplete: "\u0421\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u044F \u0441\u043F\u0438\u0441\u043A\u043E\u0432 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0430.",
+      syncFailed: "\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u0438 Watchlist: ",
+      syncConflict: "\u0423 \u044D\u0442\u043E\u0439 \u043A\u0430\u0440\u0442\u043E\u0447\u043A\u0438 \u0432 Simkl \u0443\u0436\u0435 \u0434\u0440\u0443\u0433\u043E\u0439 \u0441\u0442\u0430\u0442\u0443\u0441.",
+      useLampa: "\u0418\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C Lampa \u2014 \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C Plan to Watch \u0432 Simkl",
+      useSimkl: "\u0418\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C Simkl \u2014 \u0443\u0431\u0440\u0430\u0442\u044C \u0438\u0437 Lampa Watch Later",
+      unresolved: "\u041D\u0435\u043A\u043E\u0442\u043E\u0440\u044B\u0435 \u043A\u0430\u0440\u0442\u043E\u0447\u043A\u0438 \u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0434\u043D\u043E\u0437\u043D\u0430\u0447\u043D\u043E \u0441\u043E\u043F\u043E\u0441\u0442\u0430\u0432\u0438\u0442\u044C.",
+      conflicts: "\u041D\u0435\u0440\u0430\u0437\u0440\u0435\u0448\u0451\u043D\u043D\u044B\u0435 \u043A\u043E\u043D\u0444\u043B\u0438\u043A\u0442\u044B: ",
+      imported: "\u0418\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u043E \u0438\u0437 Simkl: ",
+      uploaded: "\u041E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043E \u0432 Simkl: ",
       expired: "\u0421\u0440\u043E\u043A \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u044F \u043A\u043E\u0434\u0430 \u0438\u0441\u0442\u0451\u043A. \u041D\u0430\u0447\u043D\u0438 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u0437\u0430\u043D\u043E\u0432\u043E.",
       denied: "\u0410\u0432\u0442\u043E\u0440\u0438\u0437\u0430\u0446\u0438\u044F \u043E\u0442\u043A\u043B\u043E\u043D\u0435\u043D\u0430.",
       authCancelled: "\u0410\u0432\u0442\u043E\u0440\u0438\u0437\u0430\u0446\u0438\u044F \u043E\u0442\u043C\u0435\u043D\u0435\u043D\u0430."
@@ -2709,7 +7149,7 @@
   var COMPONENT = "lampa_sync_settings";
   var ACCOUNT_COMPONENT = "lampa_sync_settings_account";
   var PLAYBACK_COMPONENT = "lampa_sync_settings_playback";
-  var RETIRED_WATCHLIST_COMPONENT = "lampa_sync_settings_watchlist";
+  var WATCHLIST_COMPONENT = "lampa_sync_settings_watchlist";
   var KEYS = {
     remember: "lampa_sync_remember_auth",
     scrobble: "lampa_sync_scrobble_enabled",
@@ -2727,6 +7167,7 @@
     let started = false;
     let clientIdValue = null;
     let accountItem = null;
+    let connectItem = null;
     let rateLimitItem = null;
     let rateLimitTimer = null;
     let accountStatusLoading = false;
@@ -2743,7 +7184,7 @@
         language = String(((_b = (_a = Lampa.Storage) == null ? void 0 : _a.get) == null ? void 0 : _b.call(_a, "language", "en")) || "en").toLowerCase().split(/[-_]/)[0];
       } catch {
       }
-      return TEXT[language === "ru" ? "ru" : "en"][key] || TEXT.en[key] || key;
+      return TEXT2[language === "ru" ? "ru" : "en"][key] || TEXT2.en[key] || key;
     }
     function notify(message) {
       var _a, _b, _c, _d;
@@ -2781,16 +7222,29 @@
         formatDate: formatCheckedAt
       });
     }
-    function renderClientId(item) {
+    function setClientIdDisplay(value) {
       var _a, _b;
+      const displayValue = String(value || t("unset"));
+      (_a = clientIdValue == null ? void 0 : clientIdValue.text) == null ? void 0 : _a.call(clientIdValue, displayValue);
+      (_b = clientIdValue == null ? void 0 : clientIdValue.attr) == null ? void 0 : _b.call(clientIdValue, "title", value ? displayValue : "");
+    }
+    function renderClientId(item) {
+      var _a, _b, _c;
       if (!$ || !(item == null ? void 0 : item.append)) return;
       clientIdValue = $('<div class="settings-param__value"></div>');
-      clientIdValue.text(((_b = (_a = getRuntime()) == null ? void 0 : _a.getSettings()) == null ? void 0 : _b.clientId) || t("unset"));
+      (_a = clientIdValue.css) == null ? void 0 : _a.call(clientIdValue, {
+        "max-width": "48%",
+        "min-width": "0",
+        "overflow": "hidden",
+        "text-overflow": "ellipsis",
+        "white-space": "nowrap"
+      });
+      setClientIdDisplay((_c = (_b = getRuntime()) == null ? void 0 : _b.getSettings()) == null ? void 0 : _c.clientId);
       item.append(clientIdValue);
     }
     function updateClientId() {
-      var _a, _b, _c;
-      (_c = clientIdValue == null ? void 0 : clientIdValue.text) == null ? void 0 : _c.call(clientIdValue, ((_b = (_a = getRuntime()) == null ? void 0 : _a.getSettings()) == null ? void 0 : _b.clientId) || t("unset"));
+      var _a, _b;
+      setClientIdDisplay((_b = (_a = getRuntime()) == null ? void 0 : _a.getSettings()) == null ? void 0 : _b.clientId);
     }
     function renderAccount(item) {
       var _a;
@@ -2799,8 +7253,22 @@
       (_a = item.removeClass) == null ? void 0 : _a.call(item, "selector");
       item.find(".settings-param__descr").text(accountDescription());
     }
+    function connectLabelKey() {
+      var _a, _b;
+      return ((_b = (_a = getRuntime()) == null ? void 0 : _a.getState()) == null ? void 0 : _b.connected) ? "reconnect" : "connect";
+    }
+    function renderConnect(item) {
+      if (!(item == null ? void 0 : item.find)) return;
+      connectItem = item;
+      updateConnect();
+    }
+    function updateConnect() {
+      var _a, _b, _c;
+      (_c = (_b = (_a = connectItem == null ? void 0 : connectItem.find) == null ? void 0 : _a.call(connectItem, ".settings-param__name")) == null ? void 0 : _b.text) == null ? void 0 : _c.call(_b, t(connectLabelKey()));
+    }
     function updateAccount() {
       if (accountItem == null ? void 0 : accountItem.length) accountItem.find(".settings-param__descr").text(accountDescription());
+      updateConnect();
     }
     function formatRateLimitTime(value) {
       var _a, _b, _c, _d;
@@ -2920,18 +7388,31 @@
       if (!((_a = Lampa.Modal) == null ? void 0 : _a.open) || !$) throw new Error("Lampa Modal is unavailable");
       if (authSession !== session || session.cancelled) return false;
       const url = String(device.verification_uri_complete || device.verification_uri || "https://simkl.com/pin");
-      const content = $('<div style="text-align:center;padding:.5em .2em"></div>');
-      content.append($('<div style="line-height:1.5;margin-bottom:.8em"></div>').text(t("authIntro")));
-      content.append($('<div style="overflow-wrap:anywhere;margin:.5em 0 1em"></div>').text(url));
-      content.append($('<div style="font-size:.9em;opacity:.75;margin-bottom:.35em"></div>').text("Code"));
-      content.append($('<div style="font-size:2em;font-weight:bold;letter-spacing:.18em;line-height:1.5;padding:.35em .5em;background:rgba(128,128,128,.18);border-radius:.35em;user-select:text"></div>').text(device.user_code));
-      content.append($('<div style="font-size:.9em;opacity:.7;line-height:1.5;margin-top:.9em"></div>').text(t("authWaiting")));
+      const content = $('<div style="text-align:center;padding:.2em .15em;max-height:68vh;overflow-y:auto"></div>');
+      content.append($('<div style="line-height:1.3;margin-bottom:.35em"></div>').text(t("authIntro")));
+      const qrSvg = createDeviceAuthQrSvg(url);
+      if (qrSvg) {
+        try {
+          const qrFrame = $('<div style="display:flex;justify-content:center;margin:.25em auto .45em;padding:.35em;background:#fff;border-radius:.35em;width:fit-content;max-width:100%"></div>');
+          const qrImage = $(qrSvg).attr("role", "img").attr("aria-label", t("qrLabel")).css({ display: "block", width: "min(144px, 22vh, 36vw)", height: "auto", "max-width": "100%" });
+          qrFrame.append(qrImage);
+          content.append(qrFrame);
+        } catch (error) {
+          log("warn", "device_qr_render_failed", { message: String((error == null ? void 0 : error.message) || error).slice(0, 120) });
+        }
+      } else {
+        log("warn", "device_qr_generation_failed");
+      }
+      content.append($('<div style="font-size:.82em;line-height:1.25;overflow-wrap:anywhere;margin:.2em 0 .45em"></div>').text(url));
+      content.append($('<div style="font-size:.8em;opacity:.75;margin-bottom:.15em"></div>').text("Code"));
+      content.append($('<div style="font-size:1.5em;font-weight:bold;letter-spacing:.14em;line-height:1.25;padding:.2em .35em;background:rgba(128,128,128,.18);border-radius:.35em;user-select:text"></div>').text(device.user_code));
+      content.append($('<div style="font-size:.82em;opacity:.7;line-height:1.3;margin-top:.45em"></div>').text(t("authWaiting")));
       activeModalSession = session;
       activeModalController = captureActiveController();
       activeModalContent = content;
       authModalOpen = true;
       Lampa.Modal.open({
-        title: t("connect"),
+        title: t(connectLabelKey()),
         html: content,
         size: "medium",
         mask: true,
@@ -2981,6 +7462,7 @@
         }
         updateAccount();
         notify(t("connected"));
+        await runtime.retryWatchlistSync();
       } catch (error) {
         if (session.cancelled || authSession !== session) return;
         authSession = null;
@@ -3021,6 +7503,56 @@
       accountStatusError = state.error === true;
       updateAccount();
     }
+    async function manualSync() {
+      try {
+        const result = await getRuntime().retryWatchlistSync();
+        if (result.state === "complete") {
+          notify(t("syncComplete") + " " + t("imported") + result.imported + ".");
+        } else notify(t("syncFailed") + String(result.message || result.state));
+      } catch (error) {
+        notify(t("syncFailed") + String((error == null ? void 0 : error.message) || error).slice(0, 180));
+      }
+    }
+    function resolveConflicts(result, decisions = {}) {
+      var _a, _b, _c;
+      if (!result || result.state !== "incomplete") return Promise.resolve(result);
+      if ((_a = result.conflicts) == null ? void 0 : _a.length) {
+        const conflict = result.conflicts[0];
+        const title = conflict.title || ((_b = conflict.card) == null ? void 0 : _b.title) || ((_c = conflict.card) == null ? void 0 : _c.name) || t("syncConflict");
+        return new Promise((resolve) => {
+          Lampa.Select.show({
+            title: t("syncConflict") + "\n" + title,
+            items: [
+              { title: t("useLampa"), onSelect: async () => {
+                decisions[conflict.key] = "lampa";
+                const next = await getRuntime().runInitialWatchLaterSync({ decisions });
+                resolve(resolveConflicts(next, decisions));
+              } },
+              { title: t("useSimkl"), onSelect: async () => {
+                decisions[conflict.key] = "simkl";
+                const next = await getRuntime().runInitialWatchLaterSync({ decisions });
+                resolve(resolveConflicts(next, decisions));
+              } }
+            ]
+          });
+        });
+      }
+      return Promise.resolve(result);
+    }
+    async function initialSync() {
+      var _a, _b, _c;
+      try {
+        let result = await getRuntime().runInitialWatchLaterSync();
+        result = await resolveConflicts(result);
+        if ((result == null ? void 0 : result.state) === "complete") notify(t("syncComplete") + " " + t("uploaded") + result.uploaded + ".");
+        else {
+          const count = ((_a = result == null ? void 0 : result.conflicts) == null ? void 0 : _a.length) || ((_b = result == null ? void 0 : result.unresolved) == null ? void 0 : _b.length) || ((_c = result == null ? void 0 : result.failures) == null ? void 0 : _c.length) || 0;
+          notify(t("unresolved") + " " + t("conflicts") + count);
+        }
+      } catch (error) {
+        notify(t("syncFailed") + String((error == null ? void 0 : error.message) || error).slice(0, 180));
+      }
+    }
     function addParam(name, type, title, description, onChange = null, extra = {}) {
       const { component = COMPONENT, ...paramExtra } = extra;
       Lampa.SettingsApi.addParam({
@@ -3060,7 +7592,7 @@
       }
       started = true;
       try {
-        for (const component of [COMPONENT, ACCOUNT_COMPONENT, PLAYBACK_COMPONENT, RETIRED_WATCHLIST_COMPONENT]) {
+        for (const component of [COMPONENT, ACCOUNT_COMPONENT, PLAYBACK_COMPONENT, WATCHLIST_COMPONENT]) {
           (_c = settings.removeComponent) == null ? void 0 : _c.call(settings, component);
         }
         settings.addComponent({
@@ -3068,11 +7600,12 @@
           name: settingsComponentName((_d = getRuntime()) == null ? void 0 : _d.version, t("component")),
           icon: SETTINGS_COMPONENT_ICON
         });
-        for (const component of [ACCOUNT_COMPONENT, PLAYBACK_COMPONENT]) {
+        for (const component of [ACCOUNT_COMPONENT, PLAYBACK_COMPONENT, WATCHLIST_COMPONENT]) {
           (_f = (_e = Lampa.Template) == null ? void 0 : _e.add) == null ? void 0 : _f.call(_e, "settings_" + component, "<div></div>");
         }
         addNavigationParam("lampa_sync_open_account", t("openAccount"), ACCOUNT_COMPONENT);
         addNavigationParam("lampa_sync_open_playback", t("openPlayback"), PLAYBACK_COMPONENT);
+        addNavigationParam("lampa_sync_open_watchlist", t("openWatchlist"), WATCHLIST_COMPONENT);
         settings.addParam({
           component: ACCOUNT_COMPONENT,
           param: { name: "lampa_sync_client_id", type: "button" },
@@ -3080,7 +7613,13 @@
           onRender: renderClientId,
           onChange: editClientId
         });
-        addParam("lampa_sync_connect", "button", t("connect"), t("connectDesc"), connect, { component: ACCOUNT_COMPONENT });
+        settings.addParam({
+          component: ACCOUNT_COMPONENT,
+          param: { name: "lampa_sync_connect", type: "button" },
+          field: { name: t(connectLabelKey()), description: t("connectDesc") },
+          onRender: renderConnect,
+          onChange: connect
+        });
         settings.addParam({
           component: ACCOUNT_COMPONENT,
           param: { name: "lampa_sync_account_status", type: "static", default: false },
@@ -3121,6 +7660,8 @@
           default: 80,
           component: PLAYBACK_COMPONENT
         });
+        addParam("lampa_sync_watchlist_now", "button", t("syncNow"), "", manualSync, { component: WATCHLIST_COMPONENT });
+        addParam("lampa_sync_initial_watchlater", "button", t("initialSync"), t("initialSyncDesc"), initialSync, { component: WATCHLIST_COMPONENT });
         if (typeof (root == null ? void 0 : root.setInterval) === "function") {
           rateLimitTimer = root.setInterval(updateRateLimit, 6e4);
         }
@@ -3134,13 +7675,12 @@
       var _a, _b;
       if (!started) return;
       if (authModalOpen) cancelAuthorization();
-      for (const component of [COMPONENT, ACCOUNT_COMPONENT, PLAYBACK_COMPONENT, RETIRED_WATCHLIST_COMPONENT]) {
-        try {
-          (_b = (_a = Lampa.SettingsApi).removeComponent) == null ? void 0 : _b.call(_a, component);
-        } catch {
-        }
+      try {
+        (_b = (_a = Lampa.SettingsApi).removeComponent) == null ? void 0 : _b.call(_a, COMPONENT);
+      } catch {
       }
       accountItem = null;
+      connectItem = null;
       rateLimitItem = null;
       if (rateLimitTimer !== null && typeof (root == null ? void 0 : root.clearInterval) === "function") {
         root.clearInterval(rateLimitTimer);
@@ -3331,10 +7871,56 @@
     auth = createSimklAuthAdapter({ storage, http });
     const provider = createSimklProviderAdapter({ http, auth, governor });
     const account = createSimklAccountService({ auth, provider });
-    const library = createSimklLibraryRepository({ provider, storage });
+    const favorites = createFavoritesAdapter(Lampa);
+    const activity = createLampaActivityAdapter({ Lampa });
     const cardContext = createCardContextAdapter();
     const playback = createPlaybackAdapter({ Lampa });
     const playbackNormalizer = createPlaybackNormalizer({ Lampa });
+    const statusService = createStatusService(provider);
+    const library = createSimklLibraryRepository({ provider, storage });
+    const mediaResolver = createLampaMediaResolver({
+      Lampa,
+      cardContext,
+      logger: runtimeLogger,
+      enrichIdentityCandidates: library.enrichIdentityCandidates
+    });
+    const watchlist = createWatchlistService({
+      provider,
+      library,
+      storage,
+      favorites,
+      cardContext,
+      statusService,
+      enrichCardIdentity: mediaResolver.enrichCardIdentity,
+      logger: runtimeLogger
+    });
+    const watchlistUI = createWatchlistUI({
+      Lampa,
+      root,
+      watchlist,
+      provider,
+      favorites,
+      cardContext,
+      logger: runtimeLogger,
+      createRemovalInterceptor: (onRemove) => createFavoriteRemovalInterceptor({
+        Lampa,
+        favorites,
+        isEnabled: () => Boolean(provider.getAccountId()),
+        isInternalMutation: () => watchlist.isMutating(),
+        onRemove
+      })
+    });
+    const watchlistSync = createWatchlistSyncFeature({
+      library,
+      watchlist,
+      favorites,
+      mediaResolver,
+      activity,
+      playback,
+      storage,
+      logger: runtimeLogger,
+      root
+    });
     const scrobbling = createScrobblingFeature({
       Lampa,
       provider,
@@ -3343,9 +7929,10 @@
       cardContext,
       playback,
       playbackNormalizer,
-      logger: runtimeLogger
+      logger: runtimeLogger,
+      onScrobbleStop: () => watchlistSync.poll({ refreshActivities: true })
     });
-    const syncEngine = createSyncEngine({ provider, modules: [scrobbling], logger: runtimeLogger });
+    const syncEngine = createSyncEngine({ provider, modules: [scrobbling, watchlist, watchlistSync, watchlistUI], logger: runtimeLogger });
     let started = false;
     let startupState = "not-started";
     let authRestoreState = "not-attempted";
@@ -3377,7 +7964,8 @@
           accountId: account.getAccountId() || null,
           accountStatus: account.getStatus(),
           rateLimitStatus: provider.isConnected() && rateLimitStatus ? { ...rateLimitStatus } : null,
-          authRestoreState
+          authRestoreState,
+          watchlistSync: watchlistSync.getState()
         });
       },
       getCapabilities() {
@@ -3388,6 +7976,7 @@
           clientId: auth.getClientId(),
           rememberAuthorization: auth.rememberEnabled(),
           scrobblingEnabled: storage.get("lampa_sync_scrobble_enabled", false) === true,
+          addNewShowsToWatching: storage.get("lampa_sync_auto_add_show_watching", true) !== false,
           completionPercent: Number(storage.get("lampa_sync_scrobble_completion_percent", 80))
         });
       },
@@ -3423,6 +8012,12 @@
         return api.getState();
       },
       refreshAccountStatus,
+      runInitialWatchLaterSync(options = {}) {
+        return watchlistSync.runInitialSync(options);
+      },
+      retryWatchlistSync() {
+        return watchlistSync.poll({ forceFull: true });
+      },
       disconnect() {
         var _a2;
         auth.disconnect();
@@ -3479,7 +8074,14 @@
         });
       }
       (_d = settingsUI == null ? void 0 : settingsUI.updateAccount) == null ? void 0 : _d.call(settingsUI);
-      await syncEngine.start({ Lampa, storage, cardContext, logger: runtimeLogger });
+      await syncEngine.start({
+        Lampa,
+        storage,
+        favorites,
+        cardContext,
+        statusService,
+        logger: runtimeLogger
+      });
       started = true;
       startupState = "ready";
       runtimeLogger.info("runtime_started", {
@@ -3516,8 +8118,14 @@
       auth,
       storage,
       governor,
+      favorites,
       cardContext,
+      statusService,
+      library,
+      watchlist,
+      watchlistUI,
       settingsUI,
+      watchlistSync,
       playback,
       playbackNormalizer,
       scrobbling,

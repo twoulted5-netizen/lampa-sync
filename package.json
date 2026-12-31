@@ -1,8 +1,8 @@
 {
   "name": "lampa-sync",
-  "version": "0.1.4",
+  "version": "0.1.6",
   "private": true,
-  "description": "Lampa playback scrobbling and optional new-show Watching for Simkl AUTH V2",
+  "description": "Modular Lampa client with provider adapters and synchronization modules",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -12,5 +12,8 @@
   },
   "devDependencies": {
     "esbuild": "^0.28.2"
+  },
+  "dependencies": {
+    "qrcode-generator": "^1.5.2"
   }
 }
