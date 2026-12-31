@@ -109,13 +109,29 @@ jobs:
             echo 'The external test Pages checkout is detached; initialize it with a default branch.' >&2
             exit 1
           }
+          version="$(node -p "require('./package.json').version")"
+          for channel in test debug; do
+            source="dist/Lampa-Sync-${channel}.js"
+            archive="_test-pages/Lampa-Sync-${channel}-${version}.js"
+            if [[ -e "${archive}" ]]; then
+              if ! cmp -s "${source}" "${archive}"; then
+                echo "Version archive collision: ${archive} already exists with different bytes." >&2
+                echo "Existing SHA-256: $(sha256sum "${archive}" | cut -d ' ' -f1)" >&2
+                echo "New SHA-256:      $(sha256sum "${source}" | cut -d ' ' -f1)" >&2
+                exit 1
+              fi
+              echo "Immutable archive already exists and matches: ${archive}"
+            else
+              cp "${source}" "${archive}"
+            fi
+          done
           cp dist/Lampa-Sync-test.js dist/Lampa-Sync-debug.js _test-pages/
           touch _test-pages/.nojekyll
-          git -C _test-pages add -- Lampa-Sync-test.js Lampa-Sync-debug.js .nojekyll
+          git -C _test-pages add -- Lampa-Sync-test.js Lampa-Sync-debug.js "Lampa-Sync-test-${version}.js" "Lampa-Sync-debug-${version}.js" .nojekyll
           staged_files="$(git -C _test-pages diff --cached --name-only)"
           while IFS= read -r staged_file; do
             case "${staged_file}" in
-              ""|Lampa-Sync-test.js|Lampa-Sync-debug.js|.nojekyll) ;;
+              ""|Lampa-Sync-test.js|Lampa-Sync-debug.js|Lampa-Sync-test-*.js|Lampa-Sync-debug-*.js|.nojekyll) ;;
               *)
                 echo "Refusing to publish unexpected staged file: ${staged_file}" >&2
                 exit 1
@@ -131,30 +147,34 @@ jobs:
             git -C _test-pages push origin "HEAD:${publication_branch}"
           fi
 
-      - name: Verify published Test and Debug bundles
+      - name: Verify published Test and Debug stable and versioned bundles
         env:
           TEST_PAGES_URL: ${{ vars.TEST_PAGES_URL }}
           SOURCE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           base_url="${TEST_PAGES_URL%/}"
+          version="$(node -p "require('./package.json').version")"
           max_attempts=18
           expected_test_sha="$(sha256sum dist/Lampa-Sync-test.js | cut -d ' ' -f1)"
           expected_debug_sha="$(sha256sum dist/Lampa-Sync-debug.js | cut -d ' ' -f1)"
 
           for attempt in $(seq 1 "${max_attempts}"); do
             all_match=true
-            for file in Lampa-Sync-test.js Lampa-Sync-debug.js; do
+            for file in Lampa-Sync-test.js Lampa-Sync-debug.js "Lampa-Sync-test-${version}.js" "Lampa-Sync-debug-${version}.js"; do
+              case "${file}" in
+                Lampa-Sync-test*) source="dist/Lampa-Sync-test.js"; expected_sha="${expected_test_sha}" ;;
+                Lampa-Sync-debug*) source="dist/Lampa-Sync-debug.js"; expected_sha="${expected_debug_sha}" ;;
+              esac
               published_url="${base_url}/${file}?sha=${SOURCE_SHA}&attempt=${attempt}"
               published_path="/tmp/${file}.published"
               rm -f "${published_path}"
 
               if curl --connect-timeout 10 --max-time 20 -H 'Cache-Control: no-cache' -fsS "${published_url}" -o "${published_path}"; then
-                if cmp -s "dist/${file}" "${published_path}"; then
-                  echo "${file}: published bundle matches (attempt ${attempt}/${max_attempts})."
+                actual_sha="$(sha256sum "${published_path}" | cut -d ' ' -f1)"
+                if cmp -s "${source}" "${published_path}" && [[ "${actual_sha}" == "${expected_sha}" ]]; then
+                  echo "${file}: published bundle matches SHA-256 ${actual_sha} (attempt ${attempt}/${max_attempts})."
                 else
-                  actual_sha="$(sha256sum "${published_path}" | cut -d ' ' -f1)"
-                  if [[ "${file}" == Lampa-Sync-test.js ]]; then expected_sha="${expected_test_sha}"; else expected_sha="${expected_debug_sha}"; fi
                   echo "${file}: content mismatch on attempt ${attempt}/${max_attempts} (expected ${expected_sha}, got ${actual_sha})." >&2
                   all_match=false
                 fi
@@ -165,7 +185,7 @@ jobs:
             done
 
             if [[ "${all_match}" == true ]]; then
-              echo "Both published bundles match the build."
+              echo "All stable and versioned Test/Debug URLs match the build."
               exit 0
             fi
 
@@ -174,10 +194,10 @@ jobs:
             fi
           done
 
-          echo "Published bundles did not match after ${max_attempts} attempts." >&2
+          echo "Published stable/versioned bundles did not match after ${max_attempts} attempts." >&2
           echo "Expected Test SHA-256: ${expected_test_sha}" >&2
           echo "Expected Debug SHA-256: ${expected_debug_sha}" >&2
-          for file in Lampa-Sync-test.js Lampa-Sync-debug.js; do
+          for file in Lampa-Sync-test.js Lampa-Sync-debug.js "Lampa-Sync-test-${version}.js" "Lampa-Sync-debug-${version}.js"; do
             published_path="/tmp/${file}.published"
             if [[ -f "${published_path}" ]]; then
               echo "Last fetched ${file} SHA-256: $(sha256sum "${published_path}" | cut -d ' ' -f1)" >&2
