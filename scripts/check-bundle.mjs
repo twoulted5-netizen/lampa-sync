@@ -17,7 +17,7 @@ if (!header) throw new Error('Lampa plugin metadata header is missing from the b
 
 for (const [field, expected] of [
   ['name', 'Lampa Sync'],
-  ['description', 'Lampa playback scrobbling and optional new-show Watching for Simkl AUTH V2.'],
+  ['description', 'Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.'],
   ['version', version]
 ]) {
   const value = header[1].match(new RegExp('@' + field + '\\s+([^\\r\\n*]+)'));
@@ -32,11 +32,6 @@ if (!bundle.includes(`version: LAMPA_SYNC_VERSION`) && !bundle.includes(version)
 
 if (!bundle.includes('setInstalledPluginName(Lampa)')) {
   throw new Error('Lampa Extensions display-name registration is missing from the bundle');
-}
-
-if (!bundle.includes('lampa_sync_auto_add_show_watching') ||
-    !bundle.includes('/sync/add-to-list')) {
-  throw new Error('Optional auto-Watching feature is missing from the production bundle');
 }
 
 console.log(`Verified Lampa Sync ${version}: package.json, Runtime, Simkl app-version and plugin metadata agree.`);

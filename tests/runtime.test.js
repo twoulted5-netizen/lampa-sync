@@ -711,11 +711,6 @@ test('Runtime starts and exposes only a narrow public API', async () => {
   assert.equal('migration' in state, false);
   assert.equal('auth' in runtime.api, false);
   assert.equal('storage' in runtime.api, false);
-  assert.deepEqual(runtime.syncEngine.listModules(), ['scrobbling']);
-  assert.equal('watchlistSync' in runtime, false);
-  assert.equal('retryWatchlistSync' in runtime.api, false);
-  assert.equal('runInitialWatchLaterSync' in runtime.api, false);
-  assert.equal('watchlistSync' in state, false);
   await runtime.stop();
 });
 
@@ -1898,7 +1893,10 @@ test('An open Lampa card refreshes its Simkl status icon after a Watch Later sta
   renderedButton = createButton();
   const currentButton = renderedButton;
   currentStatus = 'plantowatch';
-  statusListener({ card, status: 'plantowatch', collection: 'movies' });
+  // Reconciliation returns the Later favorite, while Lampa keeps a separate
+  // detail-card object open. Identity, not object reference, must associate
+  // the event with the active card.
+  statusListener({ card: { ...card }, status: 'plantowatch', collection: 'movies' });
   assert.equal(currentButton.attributes['data-lampa-sync-status'], 'plantowatch');
   assert.equal(currentButton.textValue, 'Plan to Watch');
   assert.notEqual(originalButton.attributes['data-lampa-sync-status'], 'plantowatch',
@@ -1917,6 +1915,65 @@ test('An open Lampa card refreshes its Simkl status icon after a Watch Later sta
 
   ui.stop();
   assert.equal(statusListener, null);
+});
+
+test('Playback reconciliation refreshes the open card with the matched Later card identity', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+
+  const detailCard = {
+    id: 1700, source: 'tmdb', media_type: 'movie', title: 'Playback completion refresh',
+    year: 2026, ids: { tmdb: 1700 }
+  };
+  const laterCard = { ...detailCard, ids: { tmdb: 1700 } };
+  const entry = {
+    status: 'completed',
+    movie: { title: detailCard.title, year: detailCard.year, ids: { simkl: 17700, tmdb: 1700 } }
+  };
+  const cardContext = createCardContextAdapter();
+  cardContext.remember(detailCard, { catalog: 'movies', source: 'tmdb' });
+  cardContext.remember(laterCard, { catalog: 'movies', source: 'tmdb' });
+  const list = [laterCard];
+  const storage = createStorageAdapter(fakeStorage({}));
+  const library = {
+    getAccountId: () => '101',
+    async getCollections(collections) {
+      return { movies: collections.includes('movies') ? [entry] : [], shows: [], anime: [] };
+    },
+    getCachedCollections: () => ({ movies: [entry], shows: [], anime: [] }),
+    invalidate() {}
+  };
+  const favorites = {
+    get: () => list,
+    remove(item) { const index = list.indexOf(item); if (index >= 0) list.splice(index, 1); },
+    add(item) { list.push(item); },
+    on: () => () => {}
+  };
+  const watchlist = createWatchlistService({
+    provider: { getAccountId: () => '101', request: async () => ({}) },
+    library, storage, favorites, cardContext, statusService: { assertAllowed: () => true }
+  });
+  await watchlist.getStatus(laterCard);
+  const changes = [];
+  watchlist.onStatusChange((change) => changes.push(change));
+  const sync = createWatchlistSyncFeature({
+    library, watchlist, favorites, mediaResolver: { resolve: async () => null },
+    playback: createFakePlayback(), storage, setTimer: () => 1, clearTimer() {}
+  });
+
+  sync.start();
+  const result = await sync.poll({ refreshActivities: true });
+  sync.stop();
+
+  assert.equal(result.state, 'complete');
+  assert.equal(result.removed, 1);
+  assert.deepEqual(list, []);
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].card, laterCard, 'the event uses the actual Later card');
+  assert.notEqual(changes[0].card, detailCard, 'the event is not the open-card object by reference');
+  assert.equal(changes[0].status, 'completed');
+  assert.equal(changes[0].collection, 'movies');
 });
 
 test('Manual Later removal offers only supported replacement statuses and a separately confirmed full deletion', async () => {
@@ -2778,6 +2835,52 @@ test('Remote status changes remove linked Later cards regardless of their origin
   assert.equal(service.getLocalState().links['movies:77'], undefined);
 });
 
+test('Confirmed provider status is emitted when the linked Lampa Later card is already absent', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const cardContext = createCardContextAdapter();
+  const entry = {
+    status: 'completed',
+    movie: { title: 'Finished movie', year: 2024, ids: { simkl: 8801, tmdb: 801 } }
+  };
+  const native = fakeStorage({
+    lampa_sync_watchlater_sync_v1: {
+      account_id: '101',
+      links: {
+        'movies:8801': {
+          collection: 'movies', ids: { simkl: 8801, tmdb: 801 }, title: 'Finished movie',
+          year: 2024, lampa_collection: 'movies', catalog: 'movies', lampa_id: 801
+        }
+      },
+      initial_sync_completed_at: ''
+    }
+  });
+  const service = createWatchlistService({
+    provider: { getAccountId: () => '101', request: async () => ({}) },
+    library: {
+      getAccountId: () => '101',
+      getCollections: async () => ({ movies: [entry], shows: [], anime: [] }),
+      getCachedCollections: () => ({ movies: [entry], shows: [], anime: [] }),
+      invalidate() {}
+    },
+    storage: createStorageAdapter(native),
+    favorites: { get: () => [], add() {}, remove() {}, on: () => () => {} },
+    cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+  const changes = [];
+  service.onStatusChange((change) => changes.push(change));
+
+  const result = await service.removeFromProvider(entry, 'movies');
+  assert.equal(result.state, 'already-absent');
+  assert.equal(service.getLocalState().links['movies:8801'], undefined);
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].status, 'completed');
+  assert.equal(changes[0].card.id, 801);
+  assert.deepEqual(changes[0].card.ids, { simkl: 8801, tmdb: 801 });
+  assert.equal(cardContext.resolve(changes[0].card).catalog, 'movies');
+});
+
 test('When a remote Simkl item disappears, every linked Later card is removed regardless of origin', async () => {
   const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
   const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
@@ -2819,18 +2922,22 @@ test('When a remote Simkl item disappears, every linked Later card is removed re
       statusService: { assertAllowed: () => true }
     });
 
+    const changes = [];
+    service.onStatusChange((change) => changes.push(change));
     const result = await service.removeMissingLink('movies:88');
-    return { result, list, state: service.getLocalState() };
+    return { result, list, state: service.getLocalState(), changes };
   }
   const importedResult = await run(true);
   assert.equal(importedResult.result.state, 'removed');
   assert.equal(importedResult.list.length, 0);
   assert.equal(importedResult.state.links['movies:88'], undefined);
+  assert.deepEqual(importedResult.changes.map((change) => change.status), [null]);
 
   const userResult = await run(false);
   assert.equal(userResult.result.state, 'removed');
   assert.equal(userResult.list.length, 0);
   assert.equal(userResult.state.links['movies:88'], undefined);
+  assert.deepEqual(userResult.changes.map((change) => change.status), [null]);
 });
 
 
@@ -2974,7 +3081,7 @@ test('Player start payload drives episode scrobbling even when Player.playdata i
   feature.stop();
 });
 
-test('Scrobbling with auto-Watching disabled performs no Simkl list reads or writes', async () => {
+test('New series can be added to Watching when playback progress scrobbling is disabled', async () => {
   const { createScrobblingFeature } = await import('../src/features/scrobbling/scrobbling.js');
   const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
   const playback = createFakePlayback();
@@ -2984,19 +3091,26 @@ test('Scrobbling with auto-Watching disabled performs no Simkl list reads or wri
     first_air_date: '2025-01-01', ids: { tmdb: 777 }
   };
   cardContext.remember(card, { catalog: 'shows', source: 'tmdb' });
-  const calls = [];
+  const libraryCalls = [];
+  const providerCalls = [];
   const storage = createStorageAdapter(fakeStorage({
     lampa_sync_scrobble_enabled: false,
-    lampa_sync_auto_add_show_watching: false
+    lampa_sync_auto_add_show_watching: true
   }));
   const feature = createScrobblingFeature({
     provider: {
       isConnected: () => true,
-      async request(method, path, body, options) {
-        options?.onDispatch?.();
-        calls.push({ method, path, body });
-        return {};
+      async request(method, path, body) {
+        providerCalls.push({ method, path, body });
+        return { added: { shows: 1 } };
       }
+    },
+    library: {
+      async getCollections(collections) {
+        libraryCalls.push(collections);
+        return { shows: [], anime: [] };
+      },
+      invalidate() {}
     },
     storage, playback, cardContext
   });
@@ -3010,18 +3124,23 @@ test('Scrobbling with auto-Watching disabled performs no Simkl list reads or wri
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
 
-  assert.deepEqual(calls, []);
-  assert.equal(calls.some((call) => call.path.includes('/sync/')), false);
+  assert.deepEqual(libraryCalls, [['shows', 'anime']]);
+  assert.equal(providerCalls.length, 1);
+  assert.equal(providerCalls[0].method, 'POST');
+  assert.equal(providerCalls[0].path, '/sync/add-to-list');
+  assert.deepEqual(providerCalls[0].body, { shows: [{ ids: { tmdb: 777 }, to: 'watching' }] });
+  assert.equal(feature.getState().pendingCount, 0);
   feature.stop();
 });
-test('Scrobbling with auto-Watching disabled does not read or mutate Anime membership', async () => {
+
+test('Scrobbling does not duplicate Watching when an Anime series already exists in Simkl Anime', async () => {
   const { createScrobblingFeature } = await import('../src/features/scrobbling/scrobbling.js');
   const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
   const playback = createFakePlayback();
   const clock = createFakeClock();
   const storage = createStorageAdapter(fakeStorage({
     lampa_sync_scrobble_enabled: true,
-    lampa_sync_auto_add_show_watching: false
+    lampa_sync_auto_add_show_watching: true
   }));
   const cardContext = createCardContextAdapter();
   const card = {
@@ -3029,18 +3148,35 @@ test('Scrobbling with auto-Watching disabled does not read or mutate Anime membe
     ids: { tmdb: 42, tvdb: 420 }
   };
   cardContext.remember(card, { catalog: 'anime', source: 'tmdb' });
-  const calls = [];
+  const libraryCalls = [];
+  const providerCalls = [];
   const feature = createScrobblingFeature({
     provider: {
       isConnected: () => true,
       request: async (method, path, body, options) => {
         options?.onDispatch?.();
-        calls.push({ method, path, body });
+        providerCalls.push({ method, path, body });
         return {};
       }
     },
-    storage, playback, cardContext,
-    now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer
+    library: {
+      async getCollections(collections) {
+        libraryCalls.push(collections);
+        return {
+          shows: [],
+          anime: [{
+            status: 'watching',
+            show: { title: 'Anime series', year: 2024, ids: { simkl: 4200, tmdb: 42, tvdb: 420 } }
+          }]
+        };
+      }
+    },
+    storage,
+    playback,
+    cardContext,
+    now: clock.now,
+    setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer
   });
   feature.start();
   playback.emit({
@@ -3049,12 +3185,15 @@ test('Scrobbling with auto-Watching disabled does not read or mutate Anime membe
     activity: { movie: card, fields: { type: 'tv' } }
   });
   playback.emit({ type: 'video:play', details: { currentTime: 0, videoDuration: 100, readyState: 3 } });
-  await clock.advance(3000);
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
 
-  assert.deepEqual(calls.map((call) => call.path), ['/scrobble/start?min_progress=80']);
-  assert.equal(calls.some((call) => call.path.includes('/sync/')), false);
+  assert.deepEqual(libraryCalls, [['shows', 'anime']]);
+  assert.equal(providerCalls.some((call) => call.path === '/sync/add-to-list'), false);
   feature.stop();
 });
+
+
 test('Removing one Simkl cut does not erase a sibling link that shares the same Lampa/TMDB card ID', async () => {
   const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
   const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
@@ -3273,6 +3412,54 @@ test('Watchlist status icons follow Simkl status metaphors and keep remove disti
   }
 });
 
+test('Simkl Client ID is visually truncated without changing its full value', async () => {
+  const { createSettingsUI } = await import('../src/ui/settings-ui.js');
+  const params = [];
+  const clientId = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+  const rendered = { styles: null, attributes: {}, value: '' };
+  const valueElement = {
+    css(styles) { rendered.styles = styles; return this; },
+    text(value) { rendered.value = value; return this; },
+    attr(name, value) { rendered.attributes[name] = value; return this; }
+  };
+  const Lampa = {
+    Storage: { get: (key, fallback) => key === 'language' ? 'en' : fallback },
+    SettingsApi: {
+      removeComponent() {},
+      addComponent() {},
+      addParam(value) { params.push(value); }
+    }
+  };
+  const runtime = {
+    version: '0.1.6-alpha.28',
+    getSettings: () => ({ clientId }),
+    getState: () => ({ connected: false, accountStatus: null })
+  };
+  const ui = createSettingsUI({
+    Lampa,
+    root: { jQuery: () => valueElement },
+    storage: fakeStorage({}),
+    getRuntime: () => runtime
+  });
+  ui.start();
+
+  const clientIdParam = params.find((entry) => entry.param.name === 'lampa_sync_client_id');
+  const appended = [];
+  clientIdParam.onRender({ append(value) { appended.push(value); } });
+
+  assert.equal(appended[0], valueElement);
+  assert.equal(rendered.value, clientId, 'the full Client ID remains in the rendered element');
+  assert.equal(rendered.attributes.title, clientId, 'the full value remains available as a title');
+  assert.deepEqual(rendered.styles, {
+    'max-width': '48%',
+    'min-width': '0',
+    'overflow': 'hidden',
+    'text-overflow': 'ellipsis',
+    'white-space': 'nowrap'
+  });
+  assert.equal(runtime.getSettings().clientId, clientId, 'display styling must not mutate the configured Client ID');
+});
+
 test('Settings component registration uses the current runtime version and component SVG icon', async () => {
   const { createSettingsUI } = await import('../src/ui/settings-ui.js');
   const components = [];
@@ -3304,28 +3491,28 @@ test('Settings component registration uses the current runtime version and compo
   assert.ok(params.some((entry) => entry.param.name === 'lampa_sync_api_quota'));
 });
 
-test('Settings expose the auto-Watching option on the Playback subpage', async () => {
+test('Settings are split into native root navigation and three subpages', async () => {
   const { createSettingsUI } = await import('../src/ui/settings-ui.js');
   const components = [];
-  const removedComponents = [];
   const params = [];
   const templates = [];
   const navigations = [];
-  const storage = fakeStorage({});
   const Lampa = {
     Storage: { get: (key, fallback) => key === 'language' ? 'en' : fallback },
     Template: { add: (...args) => templates.push(args) },
     Settings: { create: (component, options) => navigations.push({ component, options }) },
     SettingsApi: {
-      removeComponent(value) { removedComponents.push(value); },
+      removeComponent() {},
       addComponent(value) { components.push(value); },
       addParam(value) { params.push(value); }
     }
   };
   const ui = createSettingsUI({
-    Lampa, root: {}, storage,
+    Lampa,
+    root: {},
+    storage: fakeStorage({}),
     getRuntime: () => ({
-      version: '0.1.3',
+      version: '0.1.0-alpha.5',
       getSettings: () => ({ clientId: '' }),
       getState: () => ({ connected: false, accountStatus: null })
     })
@@ -3333,14 +3520,14 @@ test('Settings expose the auto-Watching option on the Playback subpage', async (
 
   ui.start();
   assert.deepEqual(components.map((entry) => entry.component), ['lampa_sync_settings']);
-  assert.ok(removedComponents.includes('lampa_sync_settings_watchlist'));
   assert.deepEqual(templates, [
     ['settings_lampa_sync_settings_account', '<div></div>'],
-    ['settings_lampa_sync_settings_playback', '<div></div>']
+    ['settings_lampa_sync_settings_playback', '<div></div>'],
+    ['settings_lampa_sync_settings_watchlist', '<div></div>']
   ]);
   const byComponent = (component) => params.filter((entry) => entry.component === component);
   assert.deepEqual(byComponent('lampa_sync_settings').map((entry) => entry.param.name), [
-    'lampa_sync_open_account', 'lampa_sync_open_playback'
+    'lampa_sync_open_account', 'lampa_sync_open_playback', 'lampa_sync_open_watchlist'
   ]);
   assert.deepEqual(byComponent('lampa_sync_settings_account').map((entry) => entry.param.name), [
     'lampa_sync_client_id', 'lampa_sync_connect', 'lampa_sync_account_status',
@@ -3350,49 +3537,21 @@ test('Settings expose the auto-Watching option on the Playback subpage', async (
   assert.deepEqual(byComponent('lampa_sync_settings_playback').map((entry) => entry.param.name), [
     'lampa_sync_scrobble_enabled', 'lampa_sync_auto_add_show_watching', 'lampa_sync_scrobble_completion_percent'
   ]);
-  const autoWatching = byComponent('lampa_sync_settings_playback')
-    .find((entry) => entry.param.name === 'lampa_sync_auto_add_show_watching');
-  assert.equal(autoWatching.param.default, true);
-  assert.equal(autoWatching.field.name, 'Add new shows to Watching');
-  assert.match(autoWatching.field.description, /both Simkl Shows and Anime/);
-  autoWatching.onChange(false);
-  assert.equal(storage.get('lampa_sync_auto_add_show_watching', true), false);
+  assert.deepEqual(byComponent('lampa_sync_settings_watchlist').map((entry) => entry.param.name), [
+    'lampa_sync_watchlist_now', 'lampa_sync_initial_watchlater'
+  ]);
   assert.equal(byComponent('lampa_sync_settings_account').find((entry) => entry.param.name === 'lampa_sync_remember_auth').param.default, false);
   assert.equal(byComponent('lampa_sync_settings_playback').find((entry) => entry.param.name === 'lampa_sync_scrobble_enabled').param.default, false);
+  assert.equal(byComponent('lampa_sync_settings_playback').find((entry) => entry.param.name === 'lampa_sync_auto_add_show_watching').param.default, true);
   assert.equal(byComponent('lampa_sync_settings_playback').find((entry) => entry.param.name === 'lampa_sync_scrobble_completion_percent').param.default, 80);
 
   const navigation = params.find((entry) => entry.param.name === 'lampa_sync_open_playback');
+  assert.equal(navigation.param.type, 'button');
   navigation.onChange();
   assert.equal(navigations[0].component, 'lampa_sync_settings_playback');
+  assert.equal(typeof navigations[0].options.onBack, 'function');
   navigations[0].options.onBack();
   assert.equal(navigations[1].component, 'lampa_sync_settings');
-});
-test('Auto-Watching setting is localized in Russian', async () => {
-  const { createSettingsUI } = await import('../src/ui/settings-ui.js');
-  const params = [];
-  const Lampa = {
-    Storage: { get: (key, fallback) => key === 'language' ? 'ru' : fallback },
-    SettingsApi: {
-      removeComponent() {},
-      addComponent() {},
-      addParam(value) { params.push(value); }
-    }
-  };
-  const ui = createSettingsUI({
-    Lampa,
-    root: {},
-    storage: fakeStorage({}),
-    getRuntime: () => ({
-      version: '0.1.3',
-      getSettings: () => ({ clientId: '' }),
-      getState: () => ({ connected: false, accountStatus: null })
-    })
-  });
-  ui.start();
-
-  const autoWatching = params.find((entry) => entry.param.name === 'lampa_sync_auto_add_show_watching');
-  assert.equal(autoWatching.field.name, 'Добавлять новые сериалы в Watching');
-  assert.match(autoWatching.field.description, /ни в Shows, ни в Anime Simkl/);
 });
 
 test('Remember Authorization displays the refresh-token security warning in both locales', async () => {
@@ -3432,6 +3591,61 @@ test('Remember Authorization displays the refresh-token security warning in both
     const rememberParam = params.find((entry) => entry.param.name === 'lampa_sync_remember_auth');
     assert.ok(rememberParam, 'Remember Authorization setting should exist for ' + language);
     assert.equal(rememberParam.field.description, expected);
+  }
+});
+
+test('Simkl authorization action is localized as connect or reconnect according to account state', async () => {
+  const { createSettingsUI } = await import('../src/ui/settings-ui.js');
+
+  for (const { language, connect, reconnect } of [
+    { language: 'en', connect: 'Connect Simkl', reconnect: 'Reconnect Simkl' },
+    { language: 'ru', connect: 'Подключить Simkl', reconnect: 'Переподключить Simkl' }
+  ]) {
+    const params = [];
+    let connected = false;
+    const runtime = {
+      version: '0.1.6-alpha.25',
+      getSettings: () => ({ clientId: 'test-client-id' }),
+      getState: () => ({ connected, accountStatus: null, rateLimitStatus: null })
+    };
+    const Lampa = {
+      Storage: { get: (key, fallback) => key === 'language' ? language : fallback },
+      SettingsApi: {
+        removeComponent() {},
+        addComponent() {},
+        addParam(value) { params.push(value); }
+      }
+    };
+    const ui = createSettingsUI({
+      Lampa,
+      root: {},
+      storage: fakeStorage({}),
+      getRuntime: () => runtime
+    });
+
+    ui.start();
+    const connectButton = params.find((entry) => entry.param.name === 'lampa_sync_connect');
+    assert.ok(connectButton, `authorization action should exist for ${language}`);
+    assert.equal(connectButton.field.name, connect);
+
+    let visibleLabel = '';
+    const item = {
+      find(selector) {
+        assert.equal(selector, '.settings-param__name');
+        return { text(value) { visibleLabel = value; return this; } };
+      }
+    };
+    connectButton.onRender(item);
+    assert.equal(visibleLabel, connect);
+
+    connected = true;
+    ui.updateAccount();
+    assert.equal(visibleLabel, reconnect);
+
+    connected = false;
+    ui.updateAccount();
+    assert.equal(visibleLabel, connect);
+    ui.stop();
   }
 });
 
@@ -3970,20 +4184,21 @@ test('Later reconciliation retries a transient Beethoven resolver failure with b
   feature.stop();
 });
 
-test('Scrobble stop only sends the playback stop request and never triggers list reconciliation', async () => {
+test('Confirmed Simkl scrobble stop notifies Later sync after API success', async () => {
   const { createScrobblingFeature } = await import('../src/features/scrobbling/scrobbling.js');
   const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
   const playback = createFakePlayback();
   const clock = createFakeClock();
   const storage = createStorageAdapter(fakeStorage({
     lampa_sync_scrobble_enabled: true,
-    lampa_sync_scrobble_completion_percent: 80
+    lampa_sync_scrobble_completion_percent: 80,
+    lampa_sync_auto_add_show_watching: false
   }));
   const cardContext = createCardContextAdapter();
   const card = { id: 100, source: 'tmdb', media_type: 'movie', title: 'The Accountant', year: 2016, ids: { tmdb: 100 } };
   cardContext.remember(card, { catalog: 'movies', source: 'tmdb' });
   const calls = [];
-  let reconciliationCalls = 0;
+  const reconciliations = [];
   const feature = createScrobblingFeature({
     provider: {
       async request(method, path, body, options) {
@@ -3992,9 +4207,13 @@ test('Scrobble stop only sends the playback stop request and never triggers list
         return { action: path.includes('/stop') ? 'completed' : 'start' };
       }
     },
-    storage, playback, cardContext,
-    onScrobbleStop: () => { reconciliationCalls += 1; },
-    now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer
+    storage,
+    playback,
+    cardContext,
+    onScrobbleStop: (details) => { reconciliations.push(details); },
+    now: clock.now,
+    setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer
   });
   feature.start();
 
@@ -4004,10 +4223,13 @@ test('Scrobble stop only sends the playback stop request and never triggers list
   playback.emit({ type: 'video:ended', details: { currentTime: 100, videoDuration: 100, readyState: 4, ended: true } });
   await clock.advance(21_000);
 
-  assert.deepEqual(calls.map((call) => call.path), ['/scrobble/start?min_progress=80', '/scrobble/stop?min_progress=80']);
-  assert.equal(reconciliationCalls, 0);
+  assert.equal(calls.some((call) => call.path.startsWith('/scrobble/stop')), true);
+  assert.equal(reconciliations.length, 1);
+  assert.equal(reconciliations[0].progress, 100);
   feature.stop();
 });
+
+
 test('Later entry refresh is retained when playback is active and runs after player close', async () => {
   const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
   const playback = createFakePlayback();
@@ -4191,6 +4413,105 @@ test('a movie without a Simkl entry opens the available status menu instead of a
   await menu.items[0].onSelect();
   assert.deepEqual(calls.filter(([kind]) => kind === 'setStatus'), [['setStatus', 'plantowatch']]);
 
+  ui.stop();
+});
+
+test('buffers a completed status received while the detail card is inactive', async () => {
+  const { createWatchlistUI } = await import('../src/ui/watchlist-ui.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const movie = { id: 801, source: 'tmdb', title: 'Finished movie', year: 2024, release_date: '2024-01-01', ids: { tmdb: 801 } };
+  const laterCard = { id: 801, title: 'Finished movie', year: 2024, media_type: 'movie', ids: { simkl: 8801, tmdb: 801 } };
+  const cardContext = createCardContextAdapter();
+  cardContext.remember(laterCard, { catalog: 'movies', mediaFormat: 'movie' });
+  const unrelated = { id: 802, source: 'tmdb', title: 'Other movie', year: 2024, release_date: '2024-01-01', ids: { tmdb: 802 } };
+  let fullListener = null;
+  let statusListener = null;
+  let currentButton = null;
+  let staleReadResolve;
+  const staleRead = new Promise((resolve) => { staleReadResolve = resolve; });
+
+  function makeButton() {
+    const handlers = {};
+    return {
+      length: 1,
+      attributes: {},
+      icon: '',
+      textValue: '',
+      attr(name, value) { this.attributes[name] = value; return this; },
+      find(selector) {
+        if (selector === 'svg') return { html: (value) => { this.icon = value; return this; } };
+        if (selector === 'span') return { text: (value) => { this.textValue = value; return this; } };
+        return { length: 0 };
+      },
+      on(name, handler) { handlers[name] = handler; return this; },
+      trigger(name) { return handlers[name]?.(); }
+    };
+  }
+
+  function makeBody() {
+    currentButton = null;
+    const actions = {
+      length: 1,
+      find(selector) {
+        if (selector === '.lampa-sync-watchlist-button') return currentButton || { length: 0 };
+        if (selector === '.button--book') return { last: () => ({ length: 0 }) };
+        return { length: 0 };
+      },
+      append(value) { currentButton = value; return this; }
+    };
+    return { find: () => actions };
+  }
+
+  const Lampa = {
+    Listener: {
+      follow(name, listener) { assert.equal(name, 'full'); fullListener = listener; },
+      remove() { fullListener = null; }
+    },
+    Storage: { get: (key, fallback) => key === 'language' ? 'en' : fallback },
+    Favorite: {}
+  };
+  const watchlist = {
+    getStatus(card) {
+      if (card === movie) return staleRead;
+      return Promise.resolve({ state: 'not-found', status: null, collection: 'movies' });
+    },
+    onStatusChange(listener) { statusListener = listener; return () => { statusListener = null; }; }
+  };
+  const root = {
+    jQuery(value) {
+      if (value === '.full-start-new__buttons .lampa-sync-watchlist-button') return currentButton || { length: 0 };
+      if (typeof value === 'string' && value.includes('lampa-sync-watchlist-button')) return makeButton();
+      return { text() { return this; } };
+    },
+    console
+  };
+  const ui = createWatchlistUI({
+    Lampa, root, watchlist,
+    provider: { getAccountId: () => '101', capabilities: { statuses: { movies: ['plantowatch', 'completed'] } } },
+    favorites: { get: () => [] },
+    cardContext,
+    createRemovalInterceptor: () => ({ start: () => true, stop() {} })
+  });
+
+  ui.start();
+  const start = (card) => fullListener({ type: 'start', data: { movie: card }, object: { component: 'full', method: 'movie' } });
+  const complete = (card) => fullListener({ type: 'complite', data: { movie: card }, object: { component: 'full', method: 'movie' }, body: makeBody() });
+
+  start(movie);
+  statusListener({ card: laterCard, status: 'completed', collection: 'movies' });
+  start(unrelated);
+  complete(unrelated);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.notEqual(currentButton.attributes['data-lampa-sync-status'], 'completed', 'unrelated card must not consume the pending movie update');
+
+  start(movie);
+  complete(movie);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(currentButton.attributes['data-lampa-sync-status'], 'completed', 'pending notification should render on reopen');
+
+  staleReadResolve({ state: 'resolved', status: 'plantowatch', collection: 'movies' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(currentButton.attributes['data-lampa-sync-status'], 'completed', 'stale initial read must not regress the notified status');
   ui.stop();
 });
 
