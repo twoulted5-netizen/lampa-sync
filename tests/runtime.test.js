@@ -3521,6 +3521,61 @@ test('Remember Authorization displays the refresh-token security warning in both
   }
 });
 
+test('Simkl authorization action is localized as connect or reconnect according to account state', async () => {
+  const { createSettingsUI } = await import('../src/ui/settings-ui.js');
+
+  for (const { language, connect, reconnect } of [
+    { language: 'en', connect: 'Connect Simkl', reconnect: 'Reconnect Simkl' },
+    { language: 'ru', connect: 'Подключить Simkl', reconnect: 'Переподключить Simkl' }
+  ]) {
+    const params = [];
+    let connected = false;
+    const runtime = {
+      version: '0.1.6-alpha.25',
+      getSettings: () => ({ clientId: 'test-client-id' }),
+      getState: () => ({ connected, accountStatus: null, rateLimitStatus: null })
+    };
+    const Lampa = {
+      Storage: { get: (key, fallback) => key === 'language' ? language : fallback },
+      SettingsApi: {
+        removeComponent() {},
+        addComponent() {},
+        addParam(value) { params.push(value); }
+      }
+    };
+    const ui = createSettingsUI({
+      Lampa,
+      root: {},
+      storage: fakeStorage({}),
+      getRuntime: () => runtime
+    });
+
+    ui.start();
+    const connectButton = params.find((entry) => entry.param.name === 'lampa_sync_connect');
+    assert.ok(connectButton, `authorization action should exist for ${language}`);
+    assert.equal(connectButton.field.name, connect);
+
+    let visibleLabel = '';
+    const item = {
+      find(selector) {
+        assert.equal(selector, '.settings-param__name');
+        return { text(value) { visibleLabel = value; return this; } };
+      }
+    };
+    connectButton.onRender(item);
+    assert.equal(visibleLabel, connect);
+
+    connected = true;
+    ui.updateAccount();
+    assert.equal(visibleLabel, reconnect);
+
+    connected = false;
+    ui.updateAccount();
+    assert.equal(visibleLabel, connect);
+    ui.stop();
+  }
+});
+
 test('Manual disconnect confirms that Simkl was disconnected in both locales', async () => {
   const { createSettingsUI } = await import('../src/ui/settings-ui.js');
 
