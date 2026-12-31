@@ -25,21 +25,21 @@ There is no client-side multi-provider mode. Trakt and server-side broker functi
 
 https://twoulted5-netizen.github.io/lampa-sync/Lampa-Sync.js
 
-**Test and Debug (alpha):**
+**Test (alpha):**
 
-Their install URLs use the separate publication repository `twoulted5-netizen/lampa-sync-test` and the exact Settings → Pages URL (`TEST_PAGES_URL` in the source repository Actions variables), followed by `/Lampa-Sync-test.js` or `/Lampa-Sync-debug.js`. The repository is initialized; these URLs become active after Pages and the source-repository variables/secret are configured.
+https://twoulted5-netizen.github.io/lampa-sync-test/Lampa-Sync-test.js
+
+**Debug (alpha):**
+
+https://twoulted5-netizen.github.io/lampa-sync-test/Lampa-Sync-debug.js
+
+Both bundles are published to the separate Pages repository `twoulted5-netizen/lampa-sync-test`. These URLs are active; the repository's Pages configuration and the source repository's Actions variables/secret are already set up.
 
 Production is built and deployed only from `main`. Test and Debug are built and published only from the dedicated `test` branch. Feature branches do not publish; feature work enters `test` through a PR, and promotion from `test` to `main` is a separate PR. PR CI checks both target branches but never deploys. Each channel builds and publishes independently from the exact triggering commit; no historical artifact selection or shared Pages deployment is involved.
 
-### One-time test publication setup
+### Test publication
 
-1. Use the already initialized publication repository `twoulted5-netizen/lampa-sync-test`.
-2. In that repository, open **Settings → Pages** and enable deployment from the `main` branch's root directory.
-3. In the source repository (`twoulted5-netizen/lampa-sync`), set Actions variable `TEST_PAGES_REPOSITORY=twoulted5-netizen/lampa-sync-test`.
-4. Set Actions variable `TEST_PAGES_URL` to the exact HTTPS URL shown in the publication repository's **Settings → Pages**.
-5. Add Actions secret `TEST_PAGES_DEPLOY_TOKEN` containing a token with Contents read/write access to the publication repository.
-
-The test workflow updates only `Lampa-Sync-test.js`, `Lampa-Sync-debug.js` and `.nojekyll` in that repository. It does not create the repository or configure its Pages settings.
+The test workflow publishes only `Lampa-Sync-test.js`, `Lampa-Sync-debug.js` and `.nojekyll` to the separate repository. Its Pages configuration and the required source-repository Actions variables/secret are already in place; no one-time setup is required.
 
 Only one Lampa Sync copy should be enabled at a time. Existing settings and account data remain in Lampa Storage; switching code versions does not require a storage migration.
 
