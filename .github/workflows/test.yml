@@ -19,8 +19,60 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # This job always runs on PRs so required checks never disappear due to
+  # workflow-level path filters. It performs only a diff/whitespace check.
+  classify-changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      source: ${{ steps.classify-pr.outputs.source || steps.classify-other.outputs.source }}
+    steps:
+      - name: Configure Git SHA-256 object format
+        if: github.event_name == 'pull_request'
+        run: git config --global init.defaultObjectFormat sha256
+
+      - name: Check out source for pull request diff
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Classify pull request files and check patch whitespace
+        if: github.event_name == 'pull_request'
+        id: classify-pr
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          changed_files="$(git diff --name-only "${BASE_SHA}...HEAD")"
+          printf '%s\n' 'Changed files:'
+          printf '%s\n' "${changed_files}"
+          git diff --check "${BASE_SHA}...HEAD"
+
+          if printf '%s\n' "${changed_files}" | grep -Eq '^(src|tests|scripts|dist|tools)/|(^|/)[^/]+\.(js|mjs|cjs|jsx|ts|tsx)$|^(package\.json|package-lock\.json)$'; then
+            echo 'source=true' >> "$GITHUB_OUTPUT"
+            echo 'Source/build inputs changed; full source checks are required.'
+          else
+            echo 'source=false' >> "$GITHUB_OUTPUT"
+            echo 'No source/build inputs changed; full source checks will be skipped.'
+          fi
+
+      - name: Run full source checks for non-PR events
+        if: github.event_name != 'pull_request'
+        id: classify-other
+        run: echo 'source=true' >> "$GITHUB_OUTPUT"
+
   # Keep this job ID for the repository required status check.
   test-and-build:
+    needs: classify-changes
+    if: >-
+      always() &&
+      (
+        needs.classify-changes.result != 'success' ||
+        needs.classify-changes.outputs.source == 'true'
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -57,12 +109,14 @@ jobs:
       - name: Run source checks
         run: npm run check
 
-      - name: Check patch whitespace
-        env:
-          BASE_REF: ${{ github.base_ref }}
+      - name: Check patch whitespace on non-PR events
+        if: github.event_name != 'pull_request'
+        run: git diff --check
+
+      # If classification failed, this job deliberately ran the full checks
+      # above, then fails so a broken gate cannot silently green-light a PR.
+      - name: Fail closed if change classification failed
+        if: always() && needs.classify-changes.result != 'success'
         run: |
-          if [ "${{ github.event_name }}" = pull_request ]; then
-            git diff --check "origin/${BASE_REF}...HEAD"
-          else
-            git diff --check
-          fi
+          echo '::error::Changed-file classification failed; refusing to report source checks as successful.'
+          exit 1
