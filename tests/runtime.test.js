@@ -767,6 +767,31 @@ function createFakeClock(start = 1000) {
   };
 }
 
+test('Scrobbling session IDs stay unique when the clock timestamp is unchanged', async () => {
+  const { createScrobblingFeature } = await import('../src/features/scrobbling/scrobbling.js');
+  const playback = createFakePlayback();
+  const sessionLogs = [];
+  const feature = createScrobblingFeature({
+    provider: { async request() { return {}; } },
+    storage: { get: (_key, fallback) => fallback },
+    playback,
+    cardContext: { resolve: () => ({ state: 'unknown', catalog: 'unknown' }) },
+    now: () => 12345,
+    logger: { info: (event, details) => sessionLogs.push({ event, details }) }
+  });
+
+  feature.start();
+  playback.emit({ type: 'player:start' });
+  playback.emit({ type: 'player:start' });
+
+  const sessionIds = sessionLogs
+    .filter((entry) => entry.event === 'scrobbling.session_started')
+    .map((entry) => entry.details.sessionId);
+  assert.equal(sessionIds.length, 2);
+  assert.notEqual(sessionIds[0], sessionIds[1]);
+  feature.stop();
+});
+
 test('Scrobbling sends an Anime Movie to the Anime collection and preserves Simkl timing', async () => {
   const { createScrobblingFeature } = await import('../src/features/scrobbling/scrobbling.js');
   const { createCardContextAdapter } = await import('../src/lampa/card-context.js');

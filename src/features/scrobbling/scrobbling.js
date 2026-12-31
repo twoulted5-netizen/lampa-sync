@@ -242,6 +242,7 @@ export function createScrobblingFeature({
   let lastRequestAt = 0;
   let unsubscribe = null;
   let started = false;
+  let sessionSequence = 0;
 
   function setting(key, fallback) {
     return storage.get(key, fallback);
@@ -273,8 +274,9 @@ export function createScrobblingFeature({
   }
 
   function createSession(event) {
+    sessionSequence += 1;
     currentSession = {
-      id: 'p' + now().toString(36) + Math.random().toString(36).slice(2, 7),
+      id: 'p' + now().toString(36) + sessionSequence.toString(36),
       startedAt: now(),
       playdata: event.playdata || event.data || null,
       activity: event.activity || null,
