@@ -1,7 +1,7 @@
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.6-alpha.24
+ * @version 0.1.6-alpha.25
  */
 (() => {
   var __create = Object.create;
@@ -1817,7 +1817,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.6-alpha.24",
+    version: "0.1.6-alpha.25",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -7356,13 +7356,13 @@
       if (!((_a = Lampa.Modal) == null ? void 0 : _a.open) || !$) throw new Error("Lampa Modal is unavailable");
       if (authSession !== session || session.cancelled) return false;
       const url = String(device.verification_uri_complete || device.verification_uri || "https://simkl.com/pin");
-      const content = $('<div style="text-align:center;padding:.5em .2em"></div>');
-      content.append($('<div style="line-height:1.5;margin-bottom:.8em"></div>').text(t("authIntro")));
+      const content = $('<div style="text-align:center;padding:.2em .15em;max-height:68vh;overflow-y:auto"></div>');
+      content.append($('<div style="line-height:1.3;margin-bottom:.35em"></div>').text(t("authIntro")));
       const qrSvg = createDeviceAuthQrSvg(url);
       if (qrSvg) {
         try {
-          const qrFrame = $('<div style="display:flex;justify-content:center;margin:.5em auto 1em;padding:.55em;background:#fff;border-radius:.35em;width:fit-content;max-width:100%"></div>');
-          const qrImage = $(qrSvg).attr("role", "img").attr("aria-label", t("qrLabel")).css({ display: "block", width: "min(256px, 68vw)", height: "auto", "max-width": "100%" });
+          const qrFrame = $('<div style="display:flex;justify-content:center;margin:.25em auto .45em;padding:.35em;background:#fff;border-radius:.35em;width:fit-content;max-width:100%"></div>');
+          const qrImage = $(qrSvg).attr("role", "img").attr("aria-label", t("qrLabel")).css({ display: "block", width: "min(144px, 22vh, 36vw)", height: "auto", "max-width": "100%" });
           qrFrame.append(qrImage);
           content.append(qrFrame);
         } catch (error) {
@@ -7371,10 +7371,10 @@
       } else {
         log("warn", "device_qr_generation_failed");
       }
-      content.append($('<div style="overflow-wrap:anywhere;margin:.5em 0 1em"></div>').text(url));
-      content.append($('<div style="font-size:.9em;opacity:.75;margin-bottom:.35em"></div>').text("Code"));
-      content.append($('<div style="font-size:2em;font-weight:bold;letter-spacing:.18em;line-height:1.5;padding:.35em .5em;background:rgba(128,128,128,.18);border-radius:.35em;user-select:text"></div>').text(device.user_code));
-      content.append($('<div style="font-size:.9em;opacity:.7;line-height:1.5;margin-top:.9em"></div>').text(t("authWaiting")));
+      content.append($('<div style="font-size:.82em;line-height:1.25;overflow-wrap:anywhere;margin:.2em 0 .45em"></div>').text(url));
+      content.append($('<div style="font-size:.8em;opacity:.75;margin-bottom:.15em"></div>').text("Code"));
+      content.append($('<div style="font-size:1.5em;font-weight:bold;letter-spacing:.14em;line-height:1.25;padding:.2em .35em;background:rgba(128,128,128,.18);border-radius:.35em;user-select:text"></div>').text(device.user_code));
+      content.append($('<div style="font-size:.82em;opacity:.7;line-height:1.3;margin-top:.45em"></div>').text(t("authWaiting")));
       activeModalSession = session;
       activeModalController = captureActiveController();
       activeModalContent = content;
