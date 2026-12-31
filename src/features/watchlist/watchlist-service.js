@@ -30,6 +30,19 @@ function collectionFromMediaFormat(value) {
   return null;
 }
 
+// Lampa's media format describes presentation, not Simkl's catalogue.
+// TV-format cards can live in Shows or Anime; movie-format cards can live in
+// Movies or Anime. Always read both possible collections before concluding
+// that an item is absent. If the format is genuinely unknown, fall back to an
+// explicit catalogue hint; without one, inspect all supported collections.
+function collectionsForStatusRead(mediaFormat, catalogHint) {
+  const formatCollection = collectionFromMediaFormat(mediaFormat);
+  if (formatCollection === 'shows') return ['shows', 'anime'];
+  if (formatCollection === 'movies') return ['movies', 'anime'];
+  const hintedCollection = COLLECTION_BY_CATALOG[catalogHint] || null;
+  return hintedCollection ? [hintedCollection] : COLLECTIONS;
+}
+
 function lampaFavoriteCollection(card) {
   return collectionFromMediaFormat(card.mediaFormat) || 'unknown';
 }
@@ -224,7 +237,7 @@ export function createWatchlistService({
 
   async function resolveCard(card, { load = true } = {}) {
     let { normalized, context, collection: hint } = normalizeCard(card);
-    const collections = hint ? [hint] : COLLECTIONS;
+    const collections = collectionsForStatusRead(normalized.mediaFormat, hint);
     const itemsByCollection = load
       ? await library.getCollections(collections)
       : library.getCachedCollections();

@@ -169,6 +169,85 @@ test('A Japanese Series-filter result is not classified as Anime', async () => {
   ui.stop();
 });
 
+test('A Lampa full TV card resolves a Simkl Anime status while querying Shows and Anime', async () => {
+  const card = {
+    id: 30983,
+    source: 'tmdb',
+    name: 'Detective Conan',
+    first_air_date: '1996-01-08',
+    type: 'Scripted',
+    imdb_id: 'tt0131179'
+  };
+  let fullListener = null;
+  const fullActivity = { component: 'full', method: 'tv', id: 30983, source: 'tmdb' };
+  const cardContext = createCardContextAdapter();
+  const Lampa = {
+    Activity: { all: () => [{ component: 'main' }, fullActivity] },
+    Listener: {
+      follow: (name, callback) => { if (name === 'full') fullListener = callback; },
+      remove() {}
+    },
+    Storage: { get: (_key, fallback) => fallback },
+    Favorite: {}
+  };
+  const ui = createWatchlistUI({
+    Lampa, root: {},
+    watchlist: { onStatusChange: () => () => {} },
+    provider: { getAccountId: () => null, capabilities: { statuses: {} } },
+    favorites: { get: () => [] },
+    cardContext,
+    createRemovalInterceptor: () => ({ start: () => true, stop() {} })
+  });
+  ui.start();
+  fullListener({ type: 'start', data: { movie: card }, object: fullActivity });
+
+  const context = cardContext.resolve(card);
+  assert.equal(context.catalog, 'shows');
+  assert.equal(context.mediaFormat, 'tv');
+
+  const entry = {
+    status: 'watching',
+    anime_type: 'tv',
+    anime: {
+      title: 'Meitantei Conan',
+      year: 1996,
+      ids: { simkl: 41422, tmdb: '30983' }
+    }
+  };
+  const requested = [];
+  const service = createWatchlistService({
+    provider: { getAccountId: () => '101', request: async () => ({}) },
+    library: {
+      getAccountId: () => '101',
+      async getCollections(collections) {
+        requested.push(collections);
+        return {
+          movies: [],
+          shows: collections.includes('shows') ? [] : undefined,
+          anime: collections.includes('anime') ? [entry] : undefined
+        };
+      },
+      getCachedCollections: () => ({ movies: [], shows: [], anime: [entry] }),
+      invalidate() {}
+    },
+    storage: createStorageAdapter(fakeStorage()),
+    favorites: { get: () => [] },
+    cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+
+  const result = await service.getStatus(card);
+
+  assert.deepEqual(requested, [['shows', 'anime']]);
+  assert.equal(result.state, 'resolved');
+  assert.equal(result.collection, 'anime');
+  assert.equal(result.status, 'watching');
+  assert.equal(result.item.ids.simkl, 41422);
+
+  service.stop();
+  ui.stop();
+});
+
 test('A CUB Anime series can read and set its Simkl status using its TMDB ID', async () => {
   const cardContext = createCardContextAdapter();
   const card = { id: 1429, source: 'cub', media_type: 'tv', title: 'Attack on Titan', year: 2013 };
@@ -319,7 +398,7 @@ test('Selecting an already-current Simkl Plan to Watch status restores a missing
   const library = {
     getAccountId: () => '101',
     getCollections: async (collections) => {
-      assert.deepEqual(collections, ['anime']);
+      assert.deepEqual(collections, ['shows', 'anime']);
       return { movies: [], shows: [], anime: [entry] };
     },
     getCachedCollections: () => ({ movies: [], shows: [], anime: [entry] }),
