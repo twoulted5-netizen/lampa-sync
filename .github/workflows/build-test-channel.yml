@@ -113,10 +113,15 @@ jobs:
           touch _test-pages/.nojekyll
           git -C _test-pages add -- Lampa-Sync-test.js Lampa-Sync-debug.js .nojekyll
           staged_files="$(git -C _test-pages diff --cached --name-only)"
-          if printf '%s\n' "${staged_files}" | grep -Ev '^(Lampa-Sync-test\.js|Lampa-Sync-debug\.js|\.nojekyll)$'; then
-            echo 'Refusing to publish files outside the two test bundles and .nojekyll.' >&2
-            exit 1
-          fi
+          while IFS= read -r staged_file; do
+            case "${staged_file}" in
+              ""|Lampa-Sync-test.js|Lampa-Sync-debug.js|.nojekyll) ;;
+              *)
+                echo "Refusing to publish unexpected staged file: ${staged_file}" >&2
+                exit 1
+                ;;
+            esac
+          done <<< "${staged_files}"
           if git -C _test-pages diff --cached --quiet; then
             echo 'Published Test and Debug bundles already match this build; no update is required.'
           else
@@ -133,8 +138,51 @@ jobs:
         run: |
           set -euo pipefail
           base_url="${TEST_PAGES_URL%/}"
-          for file in Lampa-Sync-test.js Lampa-Sync-debug.js; do
-            published_url="${base_url}/${file}?sha=${SOURCE_SHA}"
-            curl --retry 12 --retry-all-errors --retry-delay 5 --retry-max-time 120 -H 'Cache-Control: no-cache' -fsS "${published_url}" -o "/tmp/${file}.published"
-            cmp -s "dist/${file}" "/tmp/${file}.published"
+          max_attempts=18
+          expected_test_sha="$(sha256sum dist/Lampa-Sync-test.js | cut -d ' ' -f1)"
+          expected_debug_sha="$(sha256sum dist/Lampa-Sync-debug.js | cut -d ' ' -f1)"
+
+          for attempt in $(seq 1 "${max_attempts}"); do
+            all_match=true
+            for file in Lampa-Sync-test.js Lampa-Sync-debug.js; do
+              published_url="${base_url}/${file}?sha=${SOURCE_SHA}&attempt=${attempt}"
+              published_path="/tmp/${file}.published"
+              rm -f "${published_path}"
+
+              if curl --connect-timeout 10 --max-time 20 -H 'Cache-Control: no-cache' -fsS "${published_url}" -o "${published_path}"; then
+                if cmp -s "dist/${file}" "${published_path}"; then
+                  echo "${file}: published bundle matches (attempt ${attempt}/${max_attempts})."
+                else
+                  actual_sha="$(sha256sum "${published_path}" | cut -d ' ' -f1)"
+                  if [[ "${file}" == Lampa-Sync-test.js ]]; then expected_sha="${expected_test_sha}"; else expected_sha="${expected_debug_sha}"; fi
+                  echo "${file}: content mismatch on attempt ${attempt}/${max_attempts} (expected ${expected_sha}, got ${actual_sha})." >&2
+                  all_match=false
+                fi
+              else
+                echo "${file}: Pages fetch failed on attempt ${attempt}/${max_attempts}." >&2
+                all_match=false
+              fi
+            done
+
+            if [[ "${all_match}" == true ]]; then
+              echo "Both published bundles match the build."
+              exit 0
+            fi
+
+            if [[ "${attempt}" -lt "${max_attempts}" ]]; then
+              sleep 5
+            fi
           done
+
+          echo "Published bundles did not match after ${max_attempts} attempts." >&2
+          echo "Expected Test SHA-256: ${expected_test_sha}" >&2
+          echo "Expected Debug SHA-256: ${expected_debug_sha}" >&2
+          for file in Lampa-Sync-test.js Lampa-Sync-debug.js; do
+            published_path="/tmp/${file}.published"
+            if [[ -f "${published_path}" ]]; then
+              echo "Last fetched ${file} SHA-256: $(sha256sum "${published_path}" | cut -d ' ' -f1)" >&2
+            else
+              echo "No successful fetch for ${file}." >&2
+            fi
+          done
+          exit 1
