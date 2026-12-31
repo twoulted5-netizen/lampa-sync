@@ -2739,6 +2739,8 @@ test('Remote status changes remove linked Later cards regardless of their origin
     cardContext,
     statusService: { assertAllowed: () => true }
   });
+  const statusChanges = [];
+  service.onStatusChange((change) => statusChanges.push(change));
 
   await service.getStatus(card);
   assert.equal(service.getLocalState().links['movies:77'].imported, undefined);
@@ -2746,6 +2748,85 @@ test('Remote status changes remove linked Later cards regardless of their origin
   assert.equal(result.state, 'removed');
   assert.deepEqual(list, []);
   assert.equal(service.getLocalState().links['movies:77'], undefined);
+  assert.equal(statusChanges.length, 1);
+  assert.equal(statusChanges[0].card, card);
+  assert.equal(statusChanges[0].status, 'completed');
+  assert.equal(statusChanges[0].collection, 'movies');
+});
+
+
+test('Post-playback library reconciliation publishes the completed status to an open-card listener', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const cardContext = createCardContextAdapter();
+  const card = {
+    id: 1700, source: 'tmdb', media_type: 'movie',
+    title: 'Playback completion refresh', year: 2026, ids: { tmdb: 1700 }
+  };
+  cardContext.remember(card, { catalog: 'movies', source: 'tmdb' });
+  const entry = {
+    status: 'completed',
+    movie: {
+      title: 'Playback completion refresh', year: 2026,
+      ids: { simkl: 17700, tmdb: 1700 }
+    }
+  };
+  const list = [card];
+  const storage = createStorageAdapter(fakeStorage({}));
+  const library = {
+    getAccountId: () => '101',
+    async getCollections(collections) {
+      return {
+        movies: collections.includes('movies') ? [entry] : [],
+        shows: collections.includes('shows') ? [] : [],
+        anime: collections.includes('anime') ? [] : []
+      };
+    },
+    getCachedCollections: () => ({ movies: [entry], shows: [], anime: [] }),
+    invalidate() {}
+  };
+  const favorites = {
+    get: () => list,
+    add(item) { list.push(item); },
+    remove(item) {
+      const index = list.indexOf(item);
+      if (index >= 0) list.splice(index, 1);
+    },
+    on: () => () => {}
+  };
+  const watchlist = createWatchlistService({
+    provider: { getAccountId: () => '101', request: async () => ({}) },
+    library, storage, favorites, cardContext,
+    statusService: { assertAllowed: () => true }
+  });
+  const initial = await watchlist.getStatus(card);
+  assert.equal(initial.state, 'resolved');
+  assert.equal(initial.status, 'completed');
+  assert.ok(watchlist.getLocalState().links['movies:17700']);
+
+  const statusChanges = [];
+  watchlist.onStatusChange((change) => statusChanges.push(change));
+  const playback = createFakePlayback();
+  let timerId = 0;
+  const sync = createWatchlistSyncFeature({
+    library, watchlist, favorites,
+    mediaResolver: { resolve: async () => null },
+    playback, storage,
+    setTimer: () => ++timerId,
+    clearTimer() {}
+  });
+  sync.start();
+  const result = await sync.poll({ refreshActivities: true });
+  sync.stop();
+
+  assert.equal(result.state, 'complete');
+  assert.equal(result.removed, 1);
+  assert.deepEqual(list, []);
+  assert.equal(statusChanges.length, 1);
+  assert.equal(statusChanges[0].card, card);
+  assert.equal(statusChanges[0].status, 'completed');
+  assert.equal(statusChanges[0].collection, 'movies');
 });
 
 test('When a remote Simkl item disappears, every linked Later card is removed regardless of origin', async () => {
@@ -2788,19 +2869,25 @@ test('When a remote Simkl item disappears, every linked Later card is removed re
       cardContext,
       statusService: { assertAllowed: () => true }
     });
+    const statusChanges = [];
+    service.onStatusChange((change) => statusChanges.push(change));
 
     const result = await service.removeMissingLink('movies:88');
-    return { result, list, state: service.getLocalState() };
+    return { result, list, state: service.getLocalState(), statusChanges };
   }
   const importedResult = await run(true);
   assert.equal(importedResult.result.state, 'removed');
   assert.equal(importedResult.list.length, 0);
   assert.equal(importedResult.state.links['movies:88'], undefined);
+  assert.equal(importedResult.statusChanges.length, 1);
+  assert.equal(importedResult.statusChanges[0].status, null);
 
   const userResult = await run(false);
   assert.equal(userResult.result.state, 'removed');
   assert.equal(userResult.list.length, 0);
   assert.equal(userResult.state.links['movies:88'], undefined);
+  assert.equal(userResult.statusChanges.length, 1);
+  assert.equal(userResult.statusChanges[0].status, null);
 });
 
 
