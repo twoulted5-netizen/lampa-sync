@@ -1,4 +1,5 @@
 import { accountStatusDescription, rateLimitDescription, SETTINGS_COMPONENT_ICON, settingsComponentName } from './settings-presentation.js';
+import { createDeviceAuthQrSvg } from './device-auth-qr.js';
 
 const TEXT = {
   en: {
@@ -34,7 +35,8 @@ const TEXT = {
     initialSync: 'Initial Watch Later synchronization',
     initialSyncDesc: 'Compare current Lampa Watch Later with Simkl Plan to Watch. Conflicts are resolved explicitly.',
     connecting: 'Requesting a device code…',
-    authIntro: 'Open the Simkl page and enter this code. Keep Lampa open until authorization completes.',
+    authIntro: 'Scan the QR code or open the Simkl page and enter this code. Keep Lampa open until authorization completes.',
+    qrLabel: 'Simkl authorization QR code',
     authWaiting: 'Waiting for authorization…',
     copyCode: 'Copy code',
     copyUrl: 'Copy link',
@@ -92,7 +94,8 @@ const TEXT = {
     initialSync: 'Первичная синхронизация Watch Later',
     initialSyncDesc: 'Сравнить Lampa Watch Later с Simkl Plan to Watch. Конфликты разрешаются явно.',
     connecting: 'Запрашиваю код авторизации…',
-    authIntro: 'Открой страницу Simkl и введи этот код. Не закрывай Lampa до завершения авторизации.',
+    authIntro: 'Отсканируй QR-код или открой страницу Simkl и введи этот код. Не закрывай Lampa до завершения авторизации.',
+    qrLabel: 'QR-код авторизации Simkl',
     authWaiting: 'Ожидание подтверждения…',
     copyCode: 'Скопировать код',
     copyUrl: 'Скопировать ссылку',
@@ -327,6 +330,20 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
     const url = String(device.verification_uri_complete || device.verification_uri || 'https://simkl.com/pin');
     const content = $('<div style="text-align:center;padding:.5em .2em"></div>');
     content.append($('<div style="line-height:1.5;margin-bottom:.8em"></div>').text(t('authIntro')));
+    const qrSvg = createDeviceAuthQrSvg(url);
+    if (qrSvg) {
+      try {
+        const qrFrame = $('<div style="display:flex;justify-content:center;margin:.5em auto 1em;padding:.55em;background:#fff;border-radius:.35em;width:fit-content;max-width:100%"></div>');
+        const qrImage = $(qrSvg).attr('role', 'img').attr('aria-label', t('qrLabel'))
+          .css({ display: 'block', width: '256px', height: 'auto', 'max-width': '100%' });
+        qrFrame.append(qrImage);
+        content.append(qrFrame);
+      } catch (error) {
+        log('warn', 'device_qr_render_failed', { message: String(error?.message || error).slice(0, 120) });
+      }
+    } else {
+      log('warn', 'device_qr_generation_failed');
+    }
     content.append($('<div style="overflow-wrap:anywhere;margin:.5em 0 1em"></div>').text(url));
     content.append($('<div style="font-size:.9em;opacity:.75;margin-bottom:.35em"></div>').text('Code'));
     content.append($('<div style="font-size:2em;font-weight:bold;letter-spacing:.18em;line-height:1.5;padding:.35em .5em;background:rgba(128,128,128,.18);border-radius:.35em;user-select:text"></div>').text(device.user_code));
