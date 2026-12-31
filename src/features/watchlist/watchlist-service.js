@@ -661,6 +661,10 @@ export function createWatchlistService({
     const state = getState();
     delete state.links[linked.key];
     saveState(state);
+    // Reconciliation has confirmed the provider status and removed the
+    // linked Later card. Notify the open-card UI with the actual Later card,
+    // rather than the synthetic resolver card used internally above.
+    emitStatusChange(card, entry.status || null, target);
     return { state: 'removed', card };
   }
 

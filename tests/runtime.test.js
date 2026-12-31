@@ -1868,7 +1868,10 @@ test('An open Lampa card refreshes its Simkl status icon after a Watch Later sta
   renderedButton = createButton();
   const currentButton = renderedButton;
   currentStatus = 'plantowatch';
-  statusListener({ card, status: 'plantowatch', collection: 'movies' });
+  // Reconciliation returns the Later favorite, while Lampa keeps a separate
+  // detail-card object open. Identity, not object reference, must associate
+  // the event with the active card.
+  statusListener({ card: { ...card }, status: 'plantowatch', collection: 'movies' });
   assert.equal(currentButton.attributes['data-lampa-sync-status'], 'plantowatch');
   assert.equal(currentButton.textValue, 'Plan to Watch');
   assert.notEqual(originalButton.attributes['data-lampa-sync-status'], 'plantowatch',
@@ -1887,6 +1890,65 @@ test('An open Lampa card refreshes its Simkl status icon after a Watch Later sta
 
   ui.stop();
   assert.equal(statusListener, null);
+});
+
+test('Playback reconciliation refreshes the open card with the matched Later card identity', async () => {
+  const { createWatchlistService } = await import('../src/features/watchlist/watchlist-service.js');
+  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+
+  const detailCard = {
+    id: 1700, source: 'tmdb', media_type: 'movie', title: 'Playback completion refresh',
+    year: 2026, ids: { tmdb: 1700 }
+  };
+  const laterCard = { ...detailCard, ids: { tmdb: 1700 } };
+  const entry = {
+    status: 'completed',
+    movie: { title: detailCard.title, year: detailCard.year, ids: { simkl: 17700, tmdb: 1700 } }
+  };
+  const cardContext = createCardContextAdapter();
+  cardContext.remember(detailCard, { catalog: 'movies', source: 'tmdb' });
+  cardContext.remember(laterCard, { catalog: 'movies', source: 'tmdb' });
+  const list = [laterCard];
+  const storage = createStorageAdapter(fakeStorage({}));
+  const library = {
+    getAccountId: () => '101',
+    async getCollections(collections) {
+      return { movies: collections.includes('movies') ? [entry] : [], shows: [], anime: [] };
+    },
+    getCachedCollections: () => ({ movies: [entry], shows: [], anime: [] }),
+    invalidate() {}
+  };
+  const favorites = {
+    get: () => list,
+    remove(item) { const index = list.indexOf(item); if (index >= 0) list.splice(index, 1); },
+    add(item) { list.push(item); },
+    on: () => () => {}
+  };
+  const watchlist = createWatchlistService({
+    provider: { getAccountId: () => '101', request: async () => ({}) },
+    library, storage, favorites, cardContext, statusService: { assertAllowed: () => true }
+  });
+  await watchlist.getStatus(laterCard);
+  const changes = [];
+  watchlist.onStatusChange((change) => changes.push(change));
+  const sync = createWatchlistSyncFeature({
+    library, watchlist, favorites, mediaResolver: { resolve: async () => null },
+    playback: createFakePlayback(), storage, setTimer: () => 1, clearTimer() {}
+  });
+
+  sync.start();
+  const result = await sync.poll({ refreshActivities: true });
+  sync.stop();
+
+  assert.equal(result.state, 'complete');
+  assert.equal(result.removed, 1);
+  assert.deepEqual(list, []);
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].card, laterCard, 'the event uses the actual Later card');
+  assert.notEqual(changes[0].card, detailCard, 'the event is not the open-card object by reference');
+  assert.equal(changes[0].status, 'completed');
+  assert.equal(changes[0].collection, 'movies');
 });
 
 test('Manual Later removal offers only supported replacement statuses and a separately confirmed full deletion', async () => {
@@ -4173,6 +4235,102 @@ test('a movie without a Simkl entry opens the available status menu instead of a
   await menu.items[0].onSelect();
   assert.deepEqual(calls.filter(([kind]) => kind === 'setStatus'), [['setStatus', 'plantowatch']]);
 
+  ui.stop();
+});
+
+test('buffers a completed status received while the detail card is inactive', async () => {
+  const { createWatchlistUI } = await import('../src/ui/watchlist-ui.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const movie = { id: 801, source: 'tmdb', title: 'Finished movie', year: 2024, release_date: '2024-01-01', ids: { tmdb: 801 } };
+  const unrelated = { id: 802, source: 'tmdb', title: 'Other movie', year: 2024, release_date: '2024-01-01', ids: { tmdb: 802 } };
+  let fullListener = null;
+  let statusListener = null;
+  let currentButton = null;
+  let staleReadResolve;
+  const staleRead = new Promise((resolve) => { staleReadResolve = resolve; });
+
+  function makeButton() {
+    const handlers = {};
+    return {
+      length: 1,
+      attributes: {},
+      icon: '',
+      textValue: '',
+      attr(name, value) { this.attributes[name] = value; return this; },
+      find(selector) {
+        if (selector === 'svg') return { html: (value) => { this.icon = value; return this; } };
+        if (selector === 'span') return { text: (value) => { this.textValue = value; return this; } };
+        return { length: 0 };
+      },
+      on(name, handler) { handlers[name] = handler; return this; },
+      trigger(name) { return handlers[name]?.(); }
+    };
+  }
+
+  function makeBody() {
+    currentButton = null;
+    const actions = {
+      length: 1,
+      find(selector) {
+        if (selector === '.lampa-sync-watchlist-button') return currentButton || { length: 0 };
+        if (selector === '.button--book') return { last: () => ({ length: 0 }) };
+        return { length: 0 };
+      },
+      append(value) { currentButton = value; return this; }
+    };
+    return { find: () => actions };
+  }
+
+  const Lampa = {
+    Listener: {
+      follow(name, listener) { assert.equal(name, 'full'); fullListener = listener; },
+      remove() { fullListener = null; }
+    },
+    Storage: { get: (key, fallback) => key === 'language' ? 'en' : fallback },
+    Favorite: {}
+  };
+  const watchlist = {
+    getStatus(card) {
+      if (card === movie) return staleRead;
+      return Promise.resolve({ state: 'not-found', status: null, collection: 'movies' });
+    },
+    onStatusChange(listener) { statusListener = listener; return () => { statusListener = null; }; }
+  };
+  const root = {
+    jQuery(value) {
+      if (value === '.full-start-new__buttons .lampa-sync-watchlist-button') return currentButton || { length: 0 };
+      if (typeof value === 'string' && value.includes('lampa-sync-watchlist-button')) return makeButton();
+      return { text() { return this; } };
+    },
+    console
+  };
+  const ui = createWatchlistUI({
+    Lampa, root, watchlist,
+    provider: { getAccountId: () => '101', capabilities: { statuses: { movies: ['plantowatch', 'completed'] } } },
+    favorites: { get: () => [] },
+    cardContext: createCardContextAdapter(),
+    createRemovalInterceptor: () => ({ start: () => true, stop() {} })
+  });
+
+  ui.start();
+  const start = (card) => fullListener({ type: 'start', data: { movie: card }, object: { component: 'full', method: 'movie' } });
+  const complete = (card) => fullListener({ type: 'complite', data: { movie: card }, object: { component: 'full', method: 'movie' }, body: makeBody() });
+
+  start(movie);
+  statusListener({ card: movie, status: 'completed', collection: 'movies' });
+  start(unrelated);
+  complete(unrelated);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.notEqual(currentButton.attributes['data-lampa-sync-status'], 'completed', 'unrelated card must not consume the pending movie update');
+
+  start(movie);
+  complete(movie);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(currentButton.attributes['data-lampa-sync-status'], 'completed', 'pending notification should render on reopen');
+
+  staleReadResolve({ state: 'resolved', status: 'plantowatch', collection: 'movies' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(currentButton.attributes['data-lampa-sync-status'], 'completed', 'stale initial read must not regress the notified status');
   ui.stop();
 });
 
