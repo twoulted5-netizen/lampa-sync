@@ -15,6 +15,7 @@ const TEXT = {
     unset: 'Not set',
     saveClient: 'Set / change Client ID',
     connect: 'Connect Simkl',
+    reconnect: 'Reconnect Simkl',
     connectDesc: 'Device Authorization (AUTH V2).',
     remember: 'Remember authorization',
     rememberDesc: 'Store only the refresh token in Lampa Storage to restore the connection after a restart. WARNING: other Lampa plugins running in the same app may be able to read the refresh token from the shared Lampa Storage. Enable this setting only on a trusted device.',
@@ -74,6 +75,7 @@ const TEXT = {
     unset: 'Не задан',
     saveClient: 'Указать / изменить Client ID',
     connect: 'Подключить Simkl',
+    reconnect: 'Переподключить Simkl',
     connectDesc: 'Device Authorization (AUTH V2).',
     remember: 'Запоминать авторизацию',
     rememberDesc: 'Сохранять только refresh token в Lampa Storage, чтобы восстанавливать подключение после перезапуска. ВНИМАНИЕ: другие плагины Lampa, работающие в том же приложении, потенциально могут прочитать refresh token из общего Lampa Storage. Включайте эту настройку только на доверенном устройстве.',
@@ -142,6 +144,7 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
   let started = false;
   let clientIdValue = null;
   let accountItem = null;
+  let connectItem = null;
   let rateLimitItem = null;
   let rateLimitTimer = null;
   let accountStatusLoading = false;
@@ -212,8 +215,23 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
     item.find('.settings-param__descr').text(accountDescription());
   }
 
+  function connectLabelKey() {
+    return getRuntime()?.getState()?.connected ? 'reconnect' : 'connect';
+  }
+
+  function renderConnect(item) {
+    if (!item?.find) return;
+    connectItem = item;
+    updateConnect();
+  }
+
+  function updateConnect() {
+    connectItem?.find?.('.settings-param__name')?.text?.(t(connectLabelKey()));
+  }
+
   function updateAccount() {
     if (accountItem?.length) accountItem.find('.settings-param__descr').text(accountDescription());
+    updateConnect();
   }
 
   function formatRateLimitTime(value) {
@@ -353,7 +371,7 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
     activeModalContent = content;
     authModalOpen = true;
     Lampa.Modal.open({
-      title: t('connect'),
+      title: t(connectLabelKey()),
       html: content,
       size: 'medium',
       mask: true,
@@ -552,7 +570,13 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
         onRender: renderClientId,
         onChange: editClientId
       });
-      addParam('lampa_sync_connect', 'button', t('connect'), t('connectDesc'), connect, { component: ACCOUNT_COMPONENT });
+      settings.addParam({
+        component: ACCOUNT_COMPONENT,
+        param: { name: 'lampa_sync_connect', type: 'button' },
+        field: { name: t(connectLabelKey()), description: t('connectDesc') },
+        onRender: renderConnect,
+        onChange: connect
+      });
       settings.addParam({
         component: ACCOUNT_COMPONENT,
         param: { name: 'lampa_sync_account_status', type: 'static', default: false },
@@ -610,6 +634,7 @@ export function createSettingsUI({ Lampa, root = typeof window !== 'undefined' ?
     if (authModalOpen) cancelAuthorization();
     try { Lampa.SettingsApi.removeComponent?.(COMPONENT); } catch {}
     accountItem = null;
+    connectItem = null;
     rateLimitItem = null;
     if (rateLimitTimer !== null && typeof root?.clearInterval === 'function') {
       root.clearInterval(rateLimitTimer);
