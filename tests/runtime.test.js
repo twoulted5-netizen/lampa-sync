@@ -4238,6 +4238,102 @@ test('a movie without a Simkl entry opens the available status menu instead of a
   ui.stop();
 });
 
+test('buffers a completed status received while the detail card is inactive', async () => {
+  const { createWatchlistUI } = await import('../src/ui/watchlist-ui.js');
+  const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
+  const movie = { id: 801, source: 'tmdb', title: 'Finished movie', year: 2024, release_date: '2024-01-01', ids: { tmdb: 801 } };
+  const unrelated = { id: 802, source: 'tmdb', title: 'Other movie', year: 2024, release_date: '2024-01-01', ids: { tmdb: 802 } };
+  let fullListener = null;
+  let statusListener = null;
+  let currentButton = null;
+  let staleReadResolve;
+  const staleRead = new Promise((resolve) => { staleReadResolve = resolve; });
+
+  function makeButton() {
+    const handlers = {};
+    return {
+      length: 1,
+      attributes: {},
+      icon: '',
+      textValue: '',
+      attr(name, value) { this.attributes[name] = value; return this; },
+      find(selector) {
+        if (selector === 'svg') return { html: (value) => { this.icon = value; return this; } };
+        if (selector === 'span') return { text: (value) => { this.textValue = value; return this; } };
+        return { length: 0 };
+      },
+      on(name, handler) { handlers[name] = handler; return this; },
+      trigger(name) { return handlers[name]?.(); }
+    };
+  }
+
+  function makeBody() {
+    currentButton = null;
+    const actions = {
+      length: 1,
+      find(selector) {
+        if (selector === '.lampa-sync-watchlist-button') return currentButton || { length: 0 };
+        if (selector === '.button--book') return { last: () => ({ length: 0 }) };
+        return { length: 0 };
+      },
+      append(value) { currentButton = value; return this; }
+    };
+    return { find: () => actions };
+  }
+
+  const Lampa = {
+    Listener: {
+      follow(name, listener) { assert.equal(name, 'full'); fullListener = listener; },
+      remove() { fullListener = null; }
+    },
+    Storage: { get: (key, fallback) => key === 'language' ? 'en' : fallback },
+    Favorite: {}
+  };
+  const watchlist = {
+    getStatus(card) {
+      if (card === movie) return staleRead;
+      return Promise.resolve({ state: 'not-found', status: null, collection: 'movies' });
+    },
+    onStatusChange(listener) { statusListener = listener; return () => { statusListener = null; }; }
+  };
+  const root = {
+    jQuery(value) {
+      if (value === '.full-start-new__buttons .lampa-sync-watchlist-button') return currentButton || { length: 0 };
+      if (typeof value === 'string' && value.includes('lampa-sync-watchlist-button')) return makeButton();
+      return { text() { return this; } };
+    },
+    console
+  };
+  const ui = createWatchlistUI({
+    Lampa, root, watchlist,
+    provider: { getAccountId: () => '101', capabilities: { statuses: { movies: ['plantowatch', 'completed'] } } },
+    favorites: { get: () => [] },
+    cardContext: createCardContextAdapter(),
+    createRemovalInterceptor: () => ({ start: () => true, stop() {} })
+  });
+
+  ui.start();
+  const start = (card) => fullListener({ type: 'start', data: { movie: card }, object: { component: 'full', method: 'movie' } });
+  const complete = (card) => fullListener({ type: 'complite', data: { movie: card }, object: { component: 'full', method: 'movie' }, body: makeBody() });
+
+  start(movie);
+  statusListener({ card: movie, status: 'completed', collection: 'movies' });
+  start(unrelated);
+  complete(unrelated);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.notEqual(currentButton.attributes['data-lampa-sync-status'], 'completed', 'unrelated card must not consume the pending movie update');
+
+  start(movie);
+  complete(movie);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(currentButton.attributes['data-lampa-sync-status'], 'completed', 'pending notification should render on reopen');
+
+  staleReadResolve({ state: 'resolved', status: 'plantowatch', collection: 'movies' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(currentButton.attributes['data-lampa-sync-status'], 'completed', 'stale initial read must not regress the notified status');
+  ui.stop();
+});
+
 test('Online Mod playback label drives the Simkl episode coordinates without becoming its title', async () => {
   const { createScrobblingFeature } = await import('../src/features/scrobbling/scrobbling.js');
   const { createCardContextAdapter } = await import('../src/lampa/card-context.js');

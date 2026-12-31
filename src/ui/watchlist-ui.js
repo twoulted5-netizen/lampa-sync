@@ -75,6 +75,8 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
   let activeCardButton = null;
   let activeCardRevision = 0;
   let unsubscribeStatusChange = null;
+  const pendingStatusEvents = [];
+  const MAX_PENDING_STATUS_EVENTS = 32;
 
   function cardQueueKey(card) {
     const ids = Object.keys(card?.ids || {}).sort()
@@ -147,10 +149,48 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
     return activeCardButton.button;
   }
 
+  function rememberPendingStatus(change) {
+    if (!change?.card) return;
+    const existing = pendingStatusEvents.findIndex((entry) => cardsMatch(entry.card, change.card));
+    const pending = {
+      card: change.card,
+      status: change.status || null,
+      collection: change.collection || null,
+      target: change.target || null
+    };
+    if (existing >= 0) pendingStatusEvents.splice(existing, 1, pending);
+    else pendingStatusEvents.push(pending);
+    while (pendingStatusEvents.length > MAX_PENDING_STATUS_EVENTS) pendingStatusEvents.shift();
+  }
+
+  function consumePendingStatus(card) {
+    const index = pendingStatusEvents.findIndex((entry) => cardsMatch(entry.card, card));
+    if (index < 0) return null;
+    return pendingStatusEvents.splice(index, 1)[0];
+  }
+
+  function applyPendingStatus(card, button) {
+    const change = consumePendingStatus(card);
+    if (!change) return false;
+    activeCardRevision += 1;
+    render(button, change.status, 'ready');
+    log('info', 'pending_card_status_applied', {
+      collection: change.collection || '',
+      status: change.status || null
+    });
+    return true;
+  }
+
   function onStatusChanged(change) {
-    if (!activeCardButton || !cardsMatch(activeCardButton.card, change?.card)) return;
+    if (!activeCardButton || !cardsMatch(activeCardButton.card, change?.card)) {
+      rememberPendingStatus(change);
+      return;
+    }
     const button = getCurrentActiveButton();
-    if (!button?.length) return;
+    if (!button?.length) {
+      rememberPendingStatus(change);
+      return;
+    }
     activeCardRevision += 1;
     render(button, change.status || null, 'ready');
     log('info', 'active_card_status_refreshed', {
@@ -650,6 +690,7 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
         activeCardButton = { card, button: existingButton, body };
         activeCardRevision += 1;
         refreshButton(card, existingButton);
+        applyPendingStatus(card, existingButton);
         return;
       }
 
@@ -665,6 +706,7 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
       if (favoriteButton.length) favoriteButton.after(button);
       else actions.append(button);
       refreshButton(card, button);
+      applyPendingStatus(card, button);
     } catch (error) {
       log('warn', 'button_install_failed', { message: String(error.message || error).slice(0, 180) });
     }
@@ -697,6 +739,7 @@ export function createWatchlistUI({ Lampa, root = typeof window !== 'undefined' 
     unsubscribeStatusChange = null;
     activeCardButton = null;
     activeCardRevision += 1;
+    pendingStatusEvents.length = 0;
     removalQueue.length = 0;
     queuedRemovalKeys.clear();
   }
