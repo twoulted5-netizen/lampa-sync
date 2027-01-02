@@ -43,14 +43,14 @@ export function createSimklFavoritesRepository({ provider, activitiesProvider = 
     }
   }
 
-  async function getActivities() {
+  async function getActivities(force = false) {
     const expected = accountId();
     if (activitiesProvider?.getActivities) {
-      const value = await activitiesProvider.getActivities(false);
+      const value = await activitiesProvider.getActivities(force);
       assertAccount(expected);
       return value;
     }
-    const value = await provider.request('GET', '/sync/activities', null, { cacheKey: 'activities', cacheTtlMs: 20_000, retryReadOnce: true });
+    const value = await provider.request('GET', '/sync/activities', null, { cacheKey: 'activities', cacheTtlMs: force ? 0 : 20_000, retryReadOnce: true });
     assertAccount(expected);
     rejectPremium(value);
     if (!object(value)) throw invalid('Simkl returned an invalid activities response');

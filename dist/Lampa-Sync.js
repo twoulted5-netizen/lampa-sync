@@ -1,7 +1,7 @@
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.7-alpha.5
+ * @version 0.1.7-alpha.6
  */
 (() => {
   var __create = Object.create;
@@ -1817,7 +1817,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.7-alpha.5",
+    version: "0.1.7-alpha.6",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -6896,14 +6896,14 @@
         throw error;
       }
     }
-    async function getActivities() {
+    async function getActivities(force = false) {
       const expected = accountId();
       if (activitiesProvider == null ? void 0 : activitiesProvider.getActivities) {
-        const value2 = await activitiesProvider.getActivities(false);
+        const value2 = await activitiesProvider.getActivities(force);
         assertAccount(expected);
         return value2;
       }
-      const value = await provider.request("GET", "/sync/activities", null, { cacheKey: "activities", cacheTtlMs: 2e4, retryReadOnce: true });
+      const value = await provider.request("GET", "/sync/activities", null, { cacheKey: "activities", cacheTtlMs: force ? 0 : 2e4, retryReadOnce: true });
       assertAccount(expected);
       rejectPremium(value);
       if (!object(value)) throw invalid("Simkl returned an invalid activities response");
@@ -7315,13 +7315,13 @@
       }
       return result;
     }
-    async function poll() {
+    async function poll({ refreshActivities = false } = {}) {
       var _a, _b, _c, _d;
       if (!((_a = provider.isConnected) == null ? void 0 : _a.call(provider))) return { state: "disconnected" };
       try {
         const expected = account();
         const current = state();
-        const activities = await repository.getActivities();
+        const activities = await repository.getActivities(refreshActivities);
         assertAccount(expected);
         const timestamp = (_d = (_c = (_b = activities == null ? void 0 : activities.custom_lists) == null ? void 0 : _b.lists) == null ? void 0 : _c.favorites) != null ? _d : null;
         const result = await reconcile({ forceRemote: !current.initialized || timestamp === null || timestamp !== current.remote_activity });

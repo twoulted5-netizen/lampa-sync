@@ -22,13 +22,15 @@ function setup({ remote = {}, local = [], stateDelay = 0, account = 'acct-1', re
   if (rememberLocal) cards.forEach(remember);
   let accountId = account;
   let activity = 'activity-1';
+  let cachedActivity = null;
   let nextSimklId = 1000;
   let snapshotCalls = 0;
   let activityCalls = 0;
+  const activityArguments = [];
   const provider = { getAccountId: () => accountId, isConnected: () => true };
   const repository = {
     remote: remoteLists,
-    getActivities: async () => { activityCalls += 1; return { custom_lists: { lists: { favorites: activity } } }; },
+    getActivities: async (force = false) => { activityCalls += 1; activityArguments.push(force); if (force || cachedActivity === null) cachedActivity = activity; return { custom_lists: { lists: { favorites: cachedActivity } } }; },
     getSnapshot: async () => { snapshotCalls += 1; return structuredClone(repository.remote); },
     add: async (items) => {
       for (const entry of items) {
@@ -122,6 +124,7 @@ function setup({ remote = {}, local = [], stateDelay = 0, account = 'acct-1', re
   return {
     feature, provider, repository, favorites, cards, watchLater, context, stateListeners, eventListeners, storageData,
     setActivity: (value) => { activity = value; },
+    getActivityArguments: () => activityArguments.slice(),
     setAccount: (value) => { accountId = value; },
     getSnapshotCalls: () => snapshotCalls,
     getActivityCalls: () => activityCalls,
@@ -169,14 +172,15 @@ test('Simkl Favorites additions and removals propagate to Lampa through native s
 
   h.repository.remote.movies.push({ ids: { simkl_id: 2 }, title: 'Remote addition', year: 2021 });
   h.setActivity('activity-2');
-  const added = await h.feature.poll();
+  const added = await h.feature.poll({ refreshActivities: true });
   assert.equal(added.state, 'complete');
+  assert.deepEqual(h.getActivityArguments(), [true]);
   const imported = h.cards.find((card) => String(card.ids?.simkl_id) === '2');
   assert.ok(imported);
 
   h.repository.remote.movies = h.repository.remote.movies.filter((item) => String(item.ids.simkl_id) !== '2');
   h.setActivity('activity-3');
-  const removed = await h.feature.poll();
+  const removed = await h.feature.poll({ refreshActivities: true });
   assert.equal(removed.state, 'complete');
   assert.equal(h.cards.some((card) => String(card.ids?.simkl_id) === '2'), false);
   h.feature.stop();
