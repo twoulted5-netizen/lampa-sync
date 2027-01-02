@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createLikesSyncFeature } from '../src/features/likes/likes-sync.js';
 import { createCardContextAdapter } from '../src/lampa/card-context.js';
 
-function setup({ remote = {}, local = [], stateDelay = 0, account = 'acct-1' } = {}) {
+function setup({ remote = {}, local = [], stateDelay = 0, account = 'acct-1', rememberLocal = true, visible = false } = {}) {
   const remoteLists = {
     movies: (remote.movies || []).map((item) => structuredClone(item)),
     shows: (remote.shows || []).map((item) => structuredClone(item)),
@@ -19,7 +19,7 @@ function setup({ remote = {}, local = [], stateDelay = 0, account = 'acct-1' } =
     const mediaFormat = card.anime_type || (card.media_type === 'tv' ? 'tv' : card.media_type === 'movie' ? 'movie' : 'movie');
     context.remember(card, { catalog, source: 'tmdb', mediaFormat });
   };
-  cards.forEach(remember);
+  if (rememberLocal) cards.forEach(remember);
   let accountId = account;
   let activity = 'activity-1';
   let nextSimklId = 1000;
@@ -106,7 +106,7 @@ function setup({ remote = {}, local = [], stateDelay = 0, account = 'acct-1' } =
     }
   };
   const storageData = new Map();
-  const root = { document: { hidden: true } };
+  const root = { document: { hidden: !visible } };
   const feature = createLikesSyncFeature({
     provider, repository, favorites, cardContext: context, mediaResolver,
     storage: { get: (key, fallback) => storageData.has(key) ? storageData.get(key) : fallback, set: (key, value) => storageData.set(key, structuredClone(value)) },
@@ -211,6 +211,71 @@ test('a cross-collection identity is unresolved rather than duplicated into the 
   assert.equal(result.state, 'unresolved');
   assert.equal(h.repository.remote.movies.length, 0);
   assert.equal(h.repository.remote.anime.length, 1);
+});
+
+test('persisted Lampa movie and TV cards recover collection without transient context', async () => {
+  const movie = { id: 'movie-11', source: 'tmdb', type: 'movie', title: 'Persisted Movie', release_date: '2020-04-01' };
+  const show = { id: 'show-12', source: 'tmdb', media_type: 'tv', name: 'Persisted Show', first_air_date: '2021-05-01' };
+  const h = setup({ local: [movie, show], rememberLocal: false });
+  const result = await h.feature.reconcile({ forceRemote: true });
+  assert.equal(result.state, 'complete');
+  assert.deepEqual(h.repository.remote.movies.map((item) => item.ids.tmdb), ['movie-11']);
+  assert.deepEqual(h.repository.remote.shows.map((item) => item.ids.tmdb), ['show-12']);
+});
+
+test('one unresolved favorite does not block unrelated safe reconciliation', async () => {
+  const safe = { id: 'safe-1', source: 'tmdb', type: 'movie', title: 'Safe Movie', year: 2020 };
+  const unknown = { id: 'unknown-1', title: 'Unknown Catalog', year: 2020 };
+  const h = setup({ local: [safe, unknown], rememberLocal: false });
+  const result = await h.feature.reconcile({ forceRemote: true });
+  assert.equal(result.state, 'partial');
+  assert.equal(h.repository.remote.movies.length, 1);
+  assert.equal(h.repository.remote.movies[0].ids.tmdb, 'safe-1');
+  assert.equal(h.feature.getState().initialized, true);
+});
+
+test('failed remote mutation never advances baseline and retry converges without duplication', async () => {
+  const first = { id: 'retry-1', source: 'tmdb', type: 'movie', title: 'Retry One', year: 2020 };
+  const second = { id: 'retry-2', source: 'tmdb', type: 'movie', title: 'Retry Two', year: 2021 };
+  const h = setup({ local: [first, second], rememberLocal: false });
+  const add = h.repository.add;
+  let fail = true;
+  h.repository.add = async (items) => {
+    await add(items.slice(0, 1));
+    if (fail) {
+      fail = false;
+      throw new Error('simulated partial remote write');
+    }
+    return add(items.slice(1));
+  };
+  assert.equal((await h.feature.reconcile({ forceRemote: true })).state, 'failed');
+  assert.equal(h.storageData.size, 0);
+  assert.equal(h.repository.remote.movies.length, 1);
+  assert.equal((await h.feature.reconcile({ forceRemote: true })).state, 'complete');
+  assert.equal(h.repository.remote.movies.length, 2);
+  assert.equal(h.feature.getState().baseline_count, 2);
+});
+
+test('startup performs the initial Like reconcile when Lampa is visible', async () => {
+  const remote = { movies: [{ ids: { simkl_id: 88, tmdb: 'startup-1' }, title: 'Startup Movie', year: 2022 }] };
+  const h = setup({ remote, visible: true });
+  await h.feature.start();
+  assert.ok(h.cards.some((card) => String(card.ids?.simkl_id) === '88'));
+  assert.equal(h.feature.getState().initialized, true);
+  h.feature.stop();
+});
+
+test('Favorite event payloads distinguish Like from Watch Later and tolerate add/remove event types', async () => {
+  const h = setup();
+  await h.feature.reconcile({ forceRemote: true });
+  h.feature.start();
+  const card = { id: 'event-1', source: 'tmdb', type: 'movie', title: 'Event Movie', year: 2022 };
+  h.context.remember(card, { catalog: 'movies', source: 'tmdb', mediaFormat: 'movie' });
+  await h.favorites.add(card, 'like');
+  await h.emitEvent('add', card, 'wath');
+  await h.emitEvent('add', card, 'like');
+  assert.ok(h.repository.remote.movies.some((item) => item.ids.tmdb === 'event-1'));
+  h.feature.stop();
 });
 
 test('account switch during a pending snapshot aborts without saving another account baseline', async () => {

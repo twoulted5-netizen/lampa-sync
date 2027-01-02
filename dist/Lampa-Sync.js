@@ -1,7 +1,7 @@
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.7-alpha.1
+ * @version 0.1.7-alpha.2
  */
 (() => {
   var __create = Object.create;
@@ -1817,7 +1817,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.7-alpha.1",
+    version: "0.1.7-alpha.2",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -3558,9 +3558,15 @@
   function normalizeLampaCard(card, context = {}) {
     if (!card || typeof card !== "object") throw new TypeError("Lampa card must be an object");
     const mediaFormat = normalizeMediaFormat(card, context);
-    const catalog = normalizeCatalog(context.catalog || card.lampa_sync_catalog || card.catalog || card.category || (String(card.type || "").toLowerCase() === "anime" ? "anime" : ""));
+    const explicitCatalog = normalizeCatalog(context.catalog || card.lampa_sync_catalog || card.catalog || card.category || (String(card.type || "").toLowerCase() === "anime" ? "anime" : ""));
+    const catalog = explicitCatalog !== "unknown" ? explicitCatalog : mediaFormat === "movie" ? "movies" : mediaFormat === "tv" ? "shows" : "unknown";
     const source = String(context.source || card.source || card._source || "unknown");
-    const ids = normalizeIds(card.ids || {});
+    const ids = normalizeIds({
+      ...card.ids || {},
+      ...card.tmdb_id !== null && typeof card.tmdb_id !== "undefined" && card.tmdb_id !== "" ? { tmdb: card.tmdb_id } : {},
+      ...card.imdb_id !== null && typeof card.imdb_id !== "undefined" && card.imdb_id !== "" ? { imdb: card.imdb_id } : {},
+      ...card.tvdb_id !== null && typeof card.tvdb_id !== "undefined" && card.tvdb_id !== "" ? { tvdb: card.tvdb_id } : {}
+    });
     const sourceName = source.toLowerCase();
     if (!ids.tmdb && ["tmdb", "cub"].includes(sourceName) && card.id !== null && typeof card.id !== "undefined" && card.id !== "") {
       ids.tmdb = String(card.id);
@@ -7210,16 +7216,16 @@
           const remote = scoped.find((row) => row.identity === match.candidate);
           return { ...entry, identity: remote.identity, key: remote.key, canonical: remote, card: entry.card };
         }
-        if (match.state === "ambiguous") return { ...entry, unresolved: "ambiguous:" + (match.method || "identity") };
+        if (match.state === "ambiguous") return { ...entry, identity: result.identity, unresolved: "ambiguous:" + (match.method || "identity") };
         const otherCollections = [...new Set(unique.map((row) => row.identity.provider.collection).filter((value) => value !== result.identity.provider.collection))];
         for (const collection of otherCollections) {
           const peers = unique.filter((row) => row.identity.provider.collection === collection);
           const alternateTarget = { ...result.identity, provider: { ...result.identity.provider, collection } };
           const alternateMatch = resolveMediaIdentity(alternateTarget, peers.map((row) => row.identity));
-          if (alternateMatch.state === "resolved" || alternateMatch.state === "ambiguous") return { ...entry, unresolved: "catalog-mismatch" };
+          if (alternateMatch.state === "resolved" || alternateMatch.state === "ambiguous") return { ...entry, identity: result.identity, unresolved: "catalog-mismatch" };
         }
         const supported = Object.fromEntries(Object.entries(result.identity.externalIds || {}).filter(([name]) => SUPPORTED_IDS.has(name)));
-        if (!Object.keys(supported).length) return { ...entry, unresolved: "not-found:" + (match.method || "identity") };
+        if (!Object.keys(supported).length) return { ...entry, identity: result.identity, unresolved: "not-found:" + (match.method || "identity") };
         const fallback = { ...result.identity, externalIds: supported };
         return { ...entry, identity: fallback, key: key(fallback), fallback: true, card: entry.card };
       });
@@ -7312,29 +7318,52 @@
         else if (localChanged && hasLocal !== hasRemote) (hasLocal ? toAddRemote : toRemoveRemote).push(local.get(k) || remoteRows.get(k));
         else if (remoteChanged && hasLocal !== hasRemote) (hasRemote ? toAddLocal : toRemoveLocal).push(hasRemote ? remoteRows.get(k) : local.get(k));
       }
-      if (unresolved.length || conflicts.length) {
-        report("warn", "reconcile_unresolved", { unresolved: unresolved.length, conflicts: conflicts.length });
-        return { state: conflicts.length ? "conflict" : "unresolved", unresolved: [...unresolved, ...conflicts] };
+      const blockedKeys = new Set(conflicts.map((row) => row.key).filter(Boolean));
+      for (const row of unresolved) {
+        if (!row.identity) continue;
+        const ids = row.identity.externalIds || {};
+        for (const candidate of remoteCanonical) {
+          if (!candidate.identity || candidate.identity.provider.collection === row.identity.provider.collection) continue;
+          const sameProviderId = row.identity.provider.id && candidate.identity.provider.id && row.identity.provider.id === candidate.identity.provider.id;
+          const sameExternalId = Object.entries(ids).some(([name, value]) => {
+            var _a;
+            return ((_a = candidate.identity.externalIds) == null ? void 0 : _a[name]) && String(candidate.identity.externalIds[name]) === String(value);
+          });
+          if (sameProviderId || sameExternalId) blockedKeys.add(candidate.key);
+        }
       }
+      const blocked = [...unresolved, ...conflicts];
+      if (blocked.length) {
+        report("warn", "reconcile_partial", { unresolved: unresolved.length, conflicts: conflicts.length });
+      }
+      const allowed = (row) => row && !row.unresolved && !blockedKeys.has(row.key);
+      const filterRows = (rows2) => rows2.filter(allowed);
+      const safeToAddRemote = filterRows(toAddRemote);
+      const safeToRemoveRemote = filterRows(toRemoveRemote);
+      const safeToAddLocal = filterRows(toAddLocal);
+      const safeToRemoveLocal = filterRows(toRemoveLocal);
       for (const method of ["add", "remove"]) {
-        const rows2 = method === "add" ? toAddRemote : toRemoveRemote;
+        const rows2 = method === "add" ? safeToAddRemote : safeToRemoveRemote;
         const batch = rows2.filter((row) => row == null ? void 0 : row.identity).map((row) => ({ collection: row.identity.provider.collection, body: body(row.identity, row.normalized || row.item), animeType: row.identity.animeType || null }));
         if (batch.length) {
           await repository[method](batch);
           assertAccount(expected);
         }
       }
-      await importRows(toAddLocal.filter(Boolean), expected);
-      await removeRows(toRemoveLocal.filter((row) => row == null ? void 0 : row.card), expected);
-      const changed = toAddRemote.length || toRemoveRemote.length || toAddLocal.length || toRemoveLocal.length;
+      await importRows(safeToAddLocal.filter(Boolean), expected);
+      await removeRows(safeToRemoveLocal.filter((row) => row == null ? void 0 : row.card), expected);
+      const changed = safeToAddRemote.length || safeToRemoveRemote.length || safeToAddLocal.length || safeToRemoveLocal.length;
       const verified = changed ? await readRemote(expected) : remote;
       const afterLocal = mapRows(canonicalLocal(verified, verified));
       const afterRemote = mapRows(canonicalRemoteRows(verified));
-      if (afterLocal.size !== afterRemote.size || [...afterLocal.keys()].some((k) => !afterRemote.has(k))) return { state: "verification-failed", unresolved };
+      const verifiedUnresolved = canonicalRemoteRows(verified).some((row) => row.unresolved) || canonicalLocal(verified, verified).some((row) => row.unresolved);
+      const comparableLocal = [...afterLocal.keys()].filter((k) => afterRemote.has(k));
+      if (!verifiedUnresolved && (afterLocal.size !== afterRemote.size || [...afterLocal.keys()].some((k) => !afterRemote.has(k)))) return { state: "verification-failed", unresolved: blocked };
       const nextBaseline = {};
-      for (const k of afterLocal.keys()) nextBaseline[k] = true;
+      for (const k of comparableLocal) nextBaseline[k] = true;
       save({ initialized: true, remote_activity: old.remote_activity, baseline: nextBaseline, remote: verified, checked_at: new Date(now()).toISOString() }, expected);
-      return { state: "complete", addedRemote: toAddRemote.length, removedRemote: toRemoveRemote.length, imported: toAddLocal.length, removedLocal: toRemoveLocal.length };
+      const safeChanges = safeToAddRemote.length + safeToRemoveRemote.length + safeToAddLocal.length + safeToRemoveLocal.length;
+      return { state: blocked.length || verifiedUnresolved ? safeChanges ? "partial" : conflicts.length ? "conflict" : "unresolved" : "complete", unresolved: blocked, addedRemote: safeToAddRemote.length, removedRemote: safeToRemoveRemote.length, imported: safeToAddLocal.length, removedLocal: safeToRemoveLocal.length };
     }
     async function reconcile({ forceRemote = false } = {}) {
       const expected = account();
@@ -7383,7 +7412,10 @@
     let pendingUserChange = false;
     let pendingUserChangeAt = 0;
     function onFavoriteEvent(event) {
-      if (internalWrites || (event == null ? void 0 : event.where) !== "like") return;
+      if (internalWrites) return;
+      const eventType = String((event == null ? void 0 : event.type) || "").toLowerCase();
+      const where = String((event == null ? void 0 : event.where) || (event == null ? void 0 : event.group) || (event == null ? void 0 : event.category) || (eventType && !["add", "remove"].includes(eventType) ? eventType : "")).toLowerCase();
+      if (where && where !== "like") return;
       pendingUserChange = true;
       pendingUserChangeAt = now();
     }
@@ -7394,7 +7426,7 @@
       pendingUserChangeAt = 0;
       if (fresh) return reconcile({ forceRemote: false });
     }
-    function start() {
+    async function start() {
       var _a, _b, _c;
       if (started) return;
       started = true;
@@ -7406,10 +7438,10 @@
         unbindEvents();
         unbindState();
       };
-      if (!((_b = root == null ? void 0 : root.document) == null ? void 0 : _b.hidden)) poll();
+      if (!((_b = root == null ? void 0 : root.document) == null ? void 0 : _b.hidden)) await poll();
       if ((_c = root == null ? void 0 : root.document) == null ? void 0 : _c.addEventListener) {
         visibilityHandler = () => {
-          if (!root.document.hidden) poll();
+          if (!root.document.hidden) void poll();
         };
         root.document.addEventListener("visibilitychange", visibilityHandler);
       }

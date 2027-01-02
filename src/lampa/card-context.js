@@ -46,10 +46,22 @@ export function normalizeLampaCard(card, context = {}) {
   if (!card || typeof card !== 'object') throw new TypeError('Lampa card must be an object');
 
   const mediaFormat = normalizeMediaFormat(card, context);
-  const catalog = normalizeCatalog(context.catalog || card.lampa_sync_catalog || card.catalog || card.category || (String(card.type || '').toLowerCase() === 'anime' ? 'anime' : ''));
+  const explicitCatalog = normalizeCatalog(context.catalog || card.lampa_sync_catalog || card.catalog || card.category ||
+    (String(card.type || '').toLowerCase() === 'anime' ? 'anime' : ''));
+  // Favorite cards are persisted independently of the card-context WeakMap.
+  // A native movie/tv format is sufficient to recover its Simkl collection;
+  // an anime card still needs an explicit anime marker because anime TV and
+  // movie records can otherwise be indistinguishable from ordinary media.
+  const catalog = explicitCatalog !== 'unknown' ? explicitCatalog :
+    mediaFormat === 'movie' ? 'movies' : mediaFormat === 'tv' ? 'shows' : 'unknown';
   const source = String(context.source || card.source || card._source || 'unknown');
 
-  const ids = normalizeIds(card.ids || {});
+  const ids = normalizeIds({
+    ...(card.ids || {}),
+    ...(card.tmdb_id !== null && typeof card.tmdb_id !== 'undefined' && card.tmdb_id !== '' ? { tmdb: card.tmdb_id } : {}),
+    ...(card.imdb_id !== null && typeof card.imdb_id !== 'undefined' && card.imdb_id !== '' ? { imdb: card.imdb_id } : {}),
+    ...(card.tvdb_id !== null && typeof card.tvdb_id !== 'undefined' && card.tvdb_id !== '' ? { tvdb: card.tvdb_id } : {})
+  });
   const sourceName = source.toLowerCase();
   if (!ids.tmdb && ['tmdb', 'cub'].includes(sourceName) && card.id !== null && typeof card.id !== 'undefined' && card.id !== '') {
     ids.tmdb = String(card.id);
