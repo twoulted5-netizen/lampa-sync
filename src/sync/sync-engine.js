@@ -199,7 +199,7 @@ export function createSyncEngine({ provider, modules = [], activity = null, play
           if (playback?.onEvent) unsubscribePlayback = playback.onEvent(onPlaybackEvent);
           for (const module of registered.values()) { currentModule = module; await module.start({ ...context, provider: activeProvider }); startedModules.push(module); log('info', 'feature_started', { id: module.id, provider: activeProvider.id }); }
           started = true;
-          startupTimer = setTimer(() => { startupTimer = null; if (!lastCycleAt) void requestSync(); }, startupDelayMs);
+          startupTimer = setTimer(() => { startupTimer = null; if (!lastCycleAt) void requestSync({ refreshActivities: true }); }, startupDelayMs);
           if (activity?.onChange) unsubscribeActivity = activity.onChange(onActivityChange);
           if (root?.document?.addEventListener) { visibilityHandler = onVisibilityChange; root.document.addEventListener('visibilitychange', visibilityHandler); }
         } catch (error) {
