@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLampaActivityAdapter } from '../src/lampa/activity-adapter.js';
 
-test('Lampa activity adapter reports transitions into and out of Watch Later', () => {
+test('Lampa activity adapter reports generic component and type transitions', () => {
   let active = { component: 'main' };
   let timerCallback = null;
   let timerRemoved = null;
@@ -21,17 +21,24 @@ test('Lampa activity adapter reports transitions into and out of Watch Later', (
   const adapter = createLampaActivityAdapter({ Lampa });
   const unsubscribe = adapter.onChange((change) => changes.push(change));
 
-  assert.equal(changes.length, 0);
+  assert.deepEqual(changes, [{ current: { component: 'main', type: null }, previous: null, initial: true }]);
   active = { component: 'favorite', type: 'wath' };
   timerCallback();
-  assert.deepEqual(changes, [{ watchLaterActive: true }]);
+  assert.deepEqual(changes, [
+    { current: { component: 'main', type: null }, previous: null, initial: true },
+    { current: { component: 'favorite', type: 'wath' }, previous: { component: 'main', type: null }, initial: false }
+  ]);
 
   timerCallback();
-  assert.equal(changes.length, 1);
+  assert.equal(changes.length, 2);
+
+  active = { component: 'favorite', type: 'custom' };
+  timerCallback();
+  assert.deepEqual(changes[2], { current: { component: 'favorite', type: 'custom' }, previous: { component: 'favorite', type: 'wath' }, initial: false });
 
   active = { component: 'full' };
   timerCallback();
-  assert.deepEqual(changes[1], { watchLaterActive: false });
+  assert.deepEqual(changes[3], { current: { component: 'full', type: null }, previous: { component: 'favorite', type: 'custom' }, initial: false });
 
   unsubscribe();
   assert.equal(timerRemoved, timerCallback);
@@ -58,7 +65,7 @@ test('Lampa activity adapter refreshes only the active Watch Later view', () => 
   ]]);
 });
 
-test('Lampa activity adapter reports the initial Later view and tolerates a missing Timer API', () => {
+test('Lampa activity adapter reports the initial generic activity and tolerates a missing Timer API', () => {
   const changes = [];
   const Lampa = {
     Activity: { active: () => ({ component: 'favorite', type: 'wath' }) },
@@ -67,6 +74,6 @@ test('Lampa activity adapter reports the initial Later view and tolerates a miss
   const adapter = createLampaActivityAdapter({ Lampa });
   const unsubscribe = adapter.onChange((change) => changes.push(change));
 
-  assert.deepEqual(changes, [{ watchLaterActive: true, initial: true }]);
+  assert.deepEqual(changes, [{ current: { component: 'favorite', type: 'wath' }, previous: null, initial: true }]);
   unsubscribe();
 });

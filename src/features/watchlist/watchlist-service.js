@@ -1013,7 +1013,7 @@ export function createWatchlistService({
   }
 
   return Object.freeze({
-    id: 'watchlist-sync',
+    id: 'watchlist-service',
     start,
     stop,
     resolveCard,

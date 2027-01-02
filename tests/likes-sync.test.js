@@ -265,7 +265,7 @@ test('failed remote mutation never advances baseline and retry converges without
   assert.equal(h.feature.getState().baseline_count, 2);
 });
 
-test('Likes start only binds local Favorite events; scheduled polling is owned by Watch Later', async () => {
+test('Likes start only binds local Favorite events; remote polling is owned by the shared Sync Engine', async () => {
   const remote = { movies: [{ ids: { simkl_id: 88, tmdb: 'startup-1' }, title: 'Startup Movie', year: 2022 }] };
   const h = setup({ remote, visible: true });
   await h.feature.start();

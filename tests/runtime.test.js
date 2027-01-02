@@ -12,6 +12,25 @@ import { accountStatusDescription, rateLimitDescription, SETTINGS_COMPONENT_ICON
 import { nextSimklQuotaResetAt } from '../src/infrastructure/simkl-rate-limit.js';
 import { SIMKL_STATUS_ICONS, simklStatusSvg } from '../src/ui/status-icons.js';
 
+test('WatchlistSync start and stop are lifecycle-only and create no scheduler', async () => {
+  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
+  let timerCalls = 0;
+  let listenerCalls = 0;
+  const feature = createWatchlistSyncFeature({
+    library: { getAccountId: () => '101', getCollections: async () => ({ movies: [], shows: [], anime: [] }) },
+    watchlist: { getLocalState: () => ({ account_id: '101', links: {} }), saveLocalState() {}, importFromProvider: async () => ({ state: 'already-present' }) },
+    favorites: { get: () => [], on() { listenerCalls += 1; return () => {}; } },
+    mediaResolver: { resolve: async () => null },
+    activity: { onChange() { listenerCalls += 1; return () => {}; } },
+    storage: { get: (_key, fallback) => fallback, set() {} },
+    setTimer() { timerCalls += 1; return timerCalls; }
+  });
+  feature.start();
+  feature.stop();
+  assert.equal(timerCalls, 0);
+  assert.equal(listenerCalls, 0);
+});
+
 function fakeStorage(initial = {}) {
   const data = new Map(Object.entries(initial));
   return {
@@ -678,7 +697,7 @@ test('Runtime exposes Simkl quota headers received during an existing account re
   await runtime.stop();
 });
 
-test('Runtime device authorization refreshes Watch Later through the shared activity refresh', async () => {
+test('Runtime device authorization refreshes shared sync participants through the coordinator', async () => {
   const { createRuntime } = await import('../src/runtime/create-runtime.js');
   const native = fakeStorage({ lampa_sync_simkl_client_id: 'test-client' });
   const requests = [];
@@ -720,7 +739,7 @@ test('Runtime device authorization refreshes Watch Later through the shared acti
   await new Promise((resolve) => setImmediate(resolve));
 
   assert.equal(requests.filter((path) => path === '/sync/activities').length, 1,
-    'authorization should use the shared Watch Later refresh rather than a standalone Likes poll');
+    'authorization should use the shared participant refresh rather than a standalone Likes poll');
   await runtime.stop();
 });
 
@@ -2152,35 +2171,7 @@ test('Watchlist Sync imports only Simkl Plan to Watch entries and persists remot
   feature.stop();
 });
 
-test('Watchlist Sync defers provider list reads while playback is active', async () => {
-  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
-  const playback = createFakePlayback();
-  let calls = 0;
-  const feature = createWatchlistSyncFeature({
-    library: { getAccountId: () => '101', getCollections: async () => { calls += 1; return { movies: [], shows: [], anime: [] }; } },
-    watchlist: { getLocalState: () => ({ account_id: '101', links: {} }), saveLocalState() {}, importFromProvider: async () => ({ state: 'already-present' }) },
-    favorites: { get: () => [] },
-    mediaResolver: { resolve: async () => null },
-    playback,
-    storage: createStorageAdapter(fakeStorage({})),
-    setTimer: () => 1,
-    clearTimer() {},
-    setRepeater: () => 2,
-    clearRepeater() {}
-  });
-  feature.start();
-
-  playback.emit({ type: 'player:start' });
-  const deferred = await feature.poll();
-  assert.equal(deferred.state, 'deferred-playback');
-  assert.equal(calls, 0);
-
-  playback.emit({ type: 'player:close' });
-  const completed = await feature.poll();
-  assert.equal(completed.state, 'complete');
-  assert.equal(calls, 1);
-  feature.stop();
-});
+// Superseded by coordinator-level playback deferral coverage in sync-engine.test.js.
 
 test('Watchlist Sync removes linked Later cards when Simkl status leaves Plan to Watch', async () => {
   const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
@@ -2346,26 +2337,6 @@ test('Request Governor enforces Simkl 10 GET/s and 1 POST/s limits in one sequen
   assert.equal(posts[1][1] - posts[0][1], 1000);
 });
 
-test('Watchlist Sync does not create a periodic background polling timer', async () => {
-  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
-  const playback = createFakePlayback();
-  let timeoutCount = 0;
-  const feature = createWatchlistSyncFeature({
-    library: { getAccountId: () => '', getCollections: async () => ({ movies: [], shows: [], anime: [] }) },
-    watchlist: { getLocalState: () => ({ account_id: '', links: {} }), saveLocalState() {}, importFromProvider: async () => ({ state: 'already-present' }) },
-    favorites: { get: () => [] },
-    mediaResolver: { resolve: async () => null },
-    playback,
-    storage: createStorageAdapter(fakeStorage({})),
-    setTimer: () => { timeoutCount += 1; return timeoutCount; },
-    clearTimer() {},
-    setRepeater: () => { throw new Error('periodic timers are not allowed'); },
-    clearRepeater() {}
-  });
-  feature.start();
-  assert.equal(timeoutCount, 1);
-  feature.stop();
-});
 
 
 test('Watchlist batch upload sends at most one add-to-list POST per collection and verifies links', async () => {
@@ -4067,289 +4038,13 @@ test('Simkl library refreshes activities on Later entry without discarding cache
   assert.equal(native.data.get('lampa_sync_watchlist_cache_v1').movies.length, 1);
 });
 
-test('Opening Lampa Later triggers a fresh reconciliation and refreshes the visible list after import', async () => {
-  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
-  const playback = createFakePlayback();
-  const card = { id: 100, media_type: 'movie', title: 'Beethoven', year: 1991, ids: { tmdb: 100 } };
-  const entry = { status: 'plantowatch', movie: { title: 'Beethoven', year: 1991, ids: { simkl: 500, tmdb: 100 } } };
-  let activityListener = null;
-  let listRefreshes = 0;
-  let optionsSeen = null;
-  const imported = [];
-  let auxiliaryPolls = 0;
-  const saved = { account_id: '101', links: {}, initial_sync_completed_at: '' };
-  const feature = createWatchlistSyncFeature({
-    library: {
-      getAccountId: () => '101',
-      async getCollections(collections, options) {
-        optionsSeen = { collections, ...options };
-        return { movies: [entry], shows: [], anime: [] };
-      }
-    },
-    watchlist: {
-      getLocalState: () => structuredClone(saved),
-      saveLocalState() {},
-        importFromProvider: async (item, collection, resolve) => {
-        imported.push({ item, collection, card: await resolve() });
-        return { state: 'imported', card };
-      }
-    },
-    favorites: { get: () => [] },
-    mediaResolver: { resolve: async () => card },
-    auxiliaryPoll: async () => { auxiliaryPolls += 1; },
-    activity: {
-      onChange(listener) { activityListener = listener; return () => { activityListener = null; }; },
-      refreshWatchLater() { listRefreshes += 1; return true; }
-    },
-    playback,
-    storage: createStorageAdapter(fakeStorage({})),
-    setTimer: () => 1,
-    clearTimer() {},
-    setRepeater: () => 2,
-    clearRepeater() {}
-  });
-  feature.start();
 
-  const result = await activityListener({ watchLaterActive: true });
 
-  assert.equal(result.state, 'complete');
-  assert.equal(auxiliaryPolls, 1);
-  assert.equal(optionsSeen.refreshActivities, true);
-  assert.equal(optionsSeen.forceFull, false);
-  assert.deepEqual(optionsSeen.collections, ['shows', 'movies', 'anime']);
-  assert.equal(imported.length, 1);
-  assert.equal(imported[0].collection, 'movies');
-  assert.equal(imported[0].card, card);
-  assert.equal(listRefreshes, 1);
-  feature.stop();
-  assert.equal(activityListener, null);
-});
 
-test('Watchlist polling isolates auxiliary Like failures and still completes its own reconciliation', async () => {
-  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
-  const playback = createFakePlayback();
-  let libraryCalls = 0;
-  let saved = { account_id: '101', links: {} };
-  const feature = createWatchlistSyncFeature({
-    library: {
-      getAccountId: () => '101',
-      async getCollections() { libraryCalls += 1; return { movies: [], shows: [], anime: [] }; }
-    },
-    watchlist: {
-      getLocalState: () => structuredClone(saved),
-      saveLocalState: (value) => { saved = structuredClone(value); },
-      importFromProvider: async () => ({ state: 'already-present' })
-    },
-    favorites: { get: () => [] },
-    mediaResolver: { resolve: async () => null },
-    auxiliaryPoll: async () => { throw new Error('Like endpoint failed'); },
-    playback,
-    storage: createStorageAdapter(fakeStorage({}))
-  });
 
-  feature.start();
-  const report = await feature.poll();
-  assert.equal(report.state, 'complete');
-  assert.equal(libraryCalls, 1);
-  feature.stop();
-});
 
-test('Transient auxiliary Like failures use the shared bounded retry and rerun Likes', async () => {
-  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
-  const playback = createFakePlayback();
-  const timers = new Map();
-  let timerId = 0;
-  let auxiliaryCalls = 0;
-  const saved = { account_id: '101', links: {}, last_remote_sync_at: '' };
-  const feature = createWatchlistSyncFeature({
-    library: {
-      getAccountId: () => '101',
-      async getCollections() { return { movies: [], shows: [], anime: [] }; }
-    },
-    watchlist: {
-      getLocalState: () => structuredClone(saved),
-      saveLocalState(value) { Object.assign(saved, value); },
-      importFromProvider: async () => ({ state: 'already-present' })
-    },
-    favorites: { get: () => [] },
-    mediaResolver: { resolve: async () => null },
-    auxiliaryPoll: async () => {
-      auxiliaryCalls += 1;
-      if (auxiliaryCalls === 1) {
-        const error = new Error('temporary Likes network failure');
-        error.status = 503;
-        return { state: 'failed', error };
-      }
-      return { state: 'complete' };
-    },
-    playback,
-    storage: createStorageAdapter(fakeStorage({})),
-    setTimer(fn, delay) { const id = ++timerId; timers.set(id, { fn, delay }); return id; },
-    clearTimer(id) { timers.delete(id); }
-  });
 
-  feature.start();
-  const first = await feature.poll();
-  assert.equal(first.state, 'complete');
-  assert.equal(auxiliaryCalls, 1);
-  assert.equal(feature.getState().pendingPoll, true);
-  const retry = [...timers.entries()].find(([, timer]) => timer.delay === 15_000);
-  assert.ok(retry, 'a transient auxiliary failure must schedule the first bounded retry');
-
-  timers.delete(retry[0]);
-  await retry[1].fn();
-  assert.equal(auxiliaryCalls, 2, 'the shared retry must invoke the auxiliary poll again');
-  assert.equal(feature.getState().pendingPoll, false);
-  assert.notEqual(saved.last_remote_sync_at, '', 'Watch Later reconciliation must still checkpoint');
-  feature.stop();
-});
-
-test('Rate-limited auxiliary Like failures do not schedule a short retry', async () => {
-  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
-  const playback = createFakePlayback();
-  const timers = new Map();
-  let timerId = 0;
-  const feature = createWatchlistSyncFeature({
-    library: {
-      getAccountId: () => '101',
-      async getCollections() { return { movies: [], shows: [], anime: [] }; }
-    },
-    watchlist: {
-      getLocalState: () => ({ account_id: '101', links: {} }),
-      saveLocalState() {},
-      importFromProvider: async () => ({ state: 'already-present' })
-    },
-    favorites: { get: () => [] },
-    mediaResolver: { resolve: async () => null },
-    auxiliaryPoll: async () => {
-      const error = new Error('Simkl quota reached');
-      error.status = 429;
-      error.apiCode = 'user_limit_exceeded';
-      return { state: 'failed', error };
-    },
-    playback,
-    storage: createStorageAdapter(fakeStorage({})),
-    setTimer(fn, delay) { const id = ++timerId; timers.set(id, { fn, delay }); return id; },
-    clearTimer(id) { timers.delete(id); }
-  });
-
-  feature.start();
-  const result = await feature.poll();
-  assert.equal(result.state, 'complete');
-  assert.equal(feature.getState().pendingPoll, false);
-  assert.equal([...timers.values()].some((timer) => timer.delay === 15_000), false);
-  feature.stop();
-});
-
-test('Later stays synchronized with a low-frequency refresh while its screen remains open', async () => {
-  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
-  const playback = createFakePlayback();
-  const timers = new Map();
-  let timerId = 0;
-  let activityListener = null;
-  let collectionReads = 0;
-  const saved = { account_id: '101', links: {}, initial_sync_completed_at: '' };
-  const feature = createWatchlistSyncFeature({
-    library: {
-      getAccountId: () => '101',
-      async getCollections() { collectionReads += 1; return { movies: [], shows: [], anime: [] }; }
-    },
-    watchlist: {
-      getLocalState: () => structuredClone(saved),
-      saveLocalState() {},
-      async importFromProvider() { return { state: 'already-present' }; }
-    },
-    favorites: { get: () => [] },
-    mediaResolver: { resolve: async () => null },
-    activity: {
-      onChange(listener) { activityListener = listener; return () => { activityListener = null; }; }
-    },
-    playback,
-    storage: createStorageAdapter(fakeStorage({})),
-    focusIntervalMs: 60_000,
-    setTimer(fn, delay) { const id = ++timerId; timers.set(id, { fn, delay }); return id; },
-    clearTimer(id) { timers.delete(id); }
-  });
-  feature.start();
-
-  await activityListener({ watchLaterActive: true });
-  assert.equal(collectionReads, 1);
-  assert.equal(feature.getState().laterViewActive, true);
-  let refresh = [...timers.entries()].find(([, timer]) => timer.delay === 60_000);
-  assert.ok(refresh, 'an active Later screen should schedule a throttled refresh');
-  timers.delete(refresh[0]);
-  await refresh[1].fn();
-  assert.equal(collectionReads, 2);
-  assert.ok([...timers.values()].some((timer) => timer.delay === 60_000), 'refresh should reschedule while Later remains active');
-
-  await activityListener({ watchLaterActive: false });
-  assert.equal(feature.getState().laterViewActive, false);
-  assert.equal([...timers.values()].some((timer) => timer.delay === 60_000), false, 'leaving Later must stop the active-view refresh timer');
-  feature.stop();
-});
-
-test('Later reconciliation retries a transient Beethoven resolver failure with bounded backoff', async () => {
-  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
-  const playback = createFakePlayback();
-  const timers = new Map();
-  let timerId = 0;
-  let activityListener = null;
-  let resolveCalls = 0;
-  let importCalls = 0;
-  const card = { id: 100, media_type: 'movie', title: 'Beethoven', year: 1991, ids: { tmdb: 100 } };
-  const entry = { status: 'plantowatch', movie: { title: 'Beethoven', year: 1991, ids: { simkl: 500, tmdb: 100 } } };
-  const saved = { account_id: '101', links: {}, initial_sync_completed_at: '' };
-  const feature = createWatchlistSyncFeature({
-    library: {
-      getAccountId: () => '101',
-      async getCollections() { return { movies: [entry], shows: [], anime: [] }; }
-    },
-    watchlist: {
-      getLocalState: () => structuredClone(saved),
-      saveLocalState() {},
-      async importFromProvider(_item, _collection, resolve) {
-        importCalls += 1;
-        const resolved = await resolve();
-        return { state: 'imported', card: resolved };
-      }
-    },
-    favorites: { get: () => [] },
-    mediaResolver: {
-      async resolve() {
-        resolveCalls += 1;
-        if (resolveCalls === 1) throw new Error('TMDB temporarily unavailable');
-        return card;
-      }
-    },
-    activity: {
-      onChange(listener) { activityListener = listener; return () => { activityListener = null; }; },
-      refreshWatchLater() {}
-    },
-    playback,
-    storage: createStorageAdapter(fakeStorage({})),
-    setTimer(fn, delay) { const id = ++timerId; timers.set(id, { fn, delay }); return id; },
-    clearTimer(id) { timers.delete(id); }
-  });
-  feature.start();
-
-  const first = await activityListener({ watchLaterActive: true });
-  assert.equal(first.state, 'complete');
-  assert.equal(first.failures.length, 1);
-  assert.equal(feature.getState().pendingPoll, true);
-  const retry = [...timers.entries()].find(([, timer]) => timer.delay === 15_000);
-  assert.ok(retry, 'a transient resolver failure must schedule the first bounded retry');
-  timers.delete(retry[0]);
-  retry[1].fn();
-  await new Promise((resolve) => setImmediate(resolve));
-  await new Promise((resolve) => setImmediate(resolve));
-
-  assert.equal(resolveCalls, 2);
-  assert.equal(importCalls, 2);
-  assert.equal(feature.getState().pendingPoll, false);
-  feature.stop();
-});
-
-test('Confirmed Simkl scrobble stop notifies Later sync after API success', async () => {
+test('Confirmed Simkl scrobble stop invokes its configured shared sync callback after API success', async () => {
   const { createScrobblingFeature } = await import('../src/features/scrobbling/scrobbling.js');
   const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
   const playback = createFakePlayback();
@@ -4395,60 +4090,6 @@ test('Confirmed Simkl scrobble stop notifies Later sync after API success', asyn
 });
 
 
-test('Later entry refresh is retained when playback is active and runs after player close', async () => {
-  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
-  const playback = createFakePlayback();
-  const timers = new Map();
-  let timerId = 0;
-  let activityListener = null;
-  const libraryCalls = [];
-  const feature = createWatchlistSyncFeature({
-    library: {
-      getAccountId: () => '101',
-      async getCollections(collections, options) {
-        libraryCalls.push({ collections, options });
-        return { movies: [], shows: [], anime: [] };
-      }
-    },
-    watchlist: {
-      getLocalState: () => ({ account_id: '101', links: {} }),
-      saveLocalState() {},
-        importFromProvider: async () => ({ state: 'already-present' })
-    },
-    favorites: { get: () => [] },
-    mediaResolver: { resolve: async () => null },
-    activity: {
-      onChange(listener) { activityListener = listener; return () => { activityListener = null; }; },
-      refreshWatchLater() { return true; }
-    },
-    playback,
-    storage: createStorageAdapter(fakeStorage({})),
-    setTimer(fn, delay) {
-      const id = ++timerId;
-      timers.set(id, { fn, delay });
-      return id;
-    },
-    clearTimer(id) { timers.delete(id); }
-  });
-  feature.start();
-  playback.emit({ type: 'player:start' });
-
-  const deferred = await activityListener({ watchLaterActive: true });
-  assert.equal(deferred.state, 'deferred-playback');
-  assert.equal(libraryCalls.length, 0);
-  assert.equal(feature.getState().queuedPoll.refreshActivities, true);
-
-  playback.emit({ type: 'player:close' });
-  const resume = [...timers.entries()].find(([, timer]) => timer.delay === 1000);
-  assert.ok(resume, 'player close must schedule a deferred reconciliation');
-  timers.delete(resume[0]);
-  await resume[1].fn();
-  await new Promise((resolve) => setImmediate(resolve));
-
-  assert.equal(libraryCalls.length, 1);
-  assert.equal(libraryCalls[0].options.refreshActivities, true);
-  feature.stop();
-});
 
 
 test('Watchlist infers Movies collection from plural media_type when no Simkl entry exists', async () => {
