@@ -74,3 +74,67 @@ test('Sync Engine defers requests while playback is active', async () => {
   assert.deepEqual(await engine.poll(), { state: 'deferred-playback' });
   await engine.stop();
 });
+
+test('Sync Engine uses distinct lifecycle and participant identities and normalizes Set targets', async () => {
+  const time = clock();
+  const calls = [];
+  const make = (id, participantId, participant = true) => ({
+    id, ...(participantId ? { syncParticipantId: participantId } : {}), start() {}, stop() {},
+    ...(participant ? { async poll() { calls.push(id); return { state: 'complete' }; } } : {})
+  });
+  const engine = createSyncEngine({
+    provider: provider(),
+    modules: [make('watchlist-service', null, false), make('watchlist-sync-engine', 'watchlist-sync'), make('likes-sync')],
+    now: time.now, setTimer: time.setTimer, clearTimer: time.clearTimer
+  });
+  assert.deepEqual(engine.listModules(), ['watchlist-service', 'watchlist-sync-engine', 'likes-sync']);
+  assert.deepEqual(engine.listParticipants(), ['watchlist-sync', 'likes-sync']);
+  await engine.start();
+  await engine.poll({ targets: new Set(['watchlist-sync']) });
+  assert.deepEqual(calls, ['watchlist-sync-engine']);
+  await engine.stop();
+});
+
+test('Sync Engine retries only transient failed participants and suppresses quota retries', async () => {
+  const time = clock();
+  let watchCalls = 0;
+  let likesCalls = 0;
+  const watch = { id: 'watchlist-sync-engine', syncParticipantId: 'watchlist-sync', start() {}, stop() {}, async poll() { watchCalls += 1; return { state: 'failed', status: 503 }; }, shouldRetry: (result) => result.status >= 500 };
+  const likes = { id: 'likes-sync', start() {}, stop() {}, async poll() { likesCalls += 1; return { state: 'complete' }; } };
+  const engine = createSyncEngine({ provider: provider(), modules: [watch, likes], startupDelayMs: 999_999, now: time.now, setTimer: time.setTimer, clearTimer: time.clearTimer });
+  await engine.start();
+  await engine.poll();
+  assert.equal(watchCalls, 1);
+  assert.equal(likesCalls, 1);
+  await time.advance(RETRY_DELAYS_MS[0]);
+  assert.equal(watchCalls, 2);
+  assert.equal(likesCalls, 1);
+  await engine.stop();
+
+  const quota = { id: 'watchlist-sync-engine', syncParticipantId: 'watchlist-sync', start() {}, stop() {}, async poll() { return { state: 'failed', status: 429, code: 'user_limit_exceeded' }; }, shouldRetry: () => false };
+  const quotaEngine = createSyncEngine({ provider: provider(), modules: [quota], now: time.now, setTimer: time.setTimer, clearTimer: time.clearTimer });
+  await quotaEngine.start();
+  await quotaEngine.poll();
+  assert.equal(quotaEngine.getState().retrying.length, 0);
+  await quotaEngine.stop();
+});
+
+test('Sync Engine does not own playback lifecycle and clears deferred resume on stop', async () => {
+  const time = clock();
+  const listeners = [];
+  let starts = 0;
+  let stops = 0;
+  const engine = createSyncEngine({
+    provider: provider(), modules: [{ id: 'likes-sync', start() {}, stop() {}, async poll() { return { state: 'complete' }; } }],
+    playback: { start() { starts += 1; }, stop() { stops += 1; }, onEvent(listener) { listeners.push(listener); return () => {}; } },
+    now: time.now, setTimer: time.setTimer, clearTimer: time.clearTimer
+  });
+  await engine.start();
+  assert.equal(starts, 0);
+  listeners[0]({ type: 'player:start' });
+  assert.equal((await engine.poll()).state, 'deferred-playback');
+  listeners[0]({ type: 'player:close' });
+  await engine.stop();
+  await time.advance(1_000);
+  assert.equal(stops, 0);
+});

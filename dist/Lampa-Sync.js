@@ -1,7 +1,7 @@
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.7-alpha.4
+ * @version 0.1.7-alpha.5
  */
 (() => {
   var __create = Object.create;
@@ -1817,7 +1817,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.7-alpha.4",
+    version: "0.1.7-alpha.5",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -2692,22 +2692,27 @@
 
   // src/lampa/activity-adapter.js
   function createLampaActivityAdapter({ Lampa, intervalMs = 1e3 } = {}) {
-    function isWatchLaterActive() {
+    function current() {
       var _a;
       try {
-        if (typeof ((_a = Lampa == null ? void 0 : Lampa.Activity) == null ? void 0 : _a.active) !== "function") return false;
+        if (typeof ((_a = Lampa == null ? void 0 : Lampa.Activity) == null ? void 0 : _a.active) !== "function") return null;
         const active = Lampa.Activity.active();
-        return Boolean(active && active.component === "favorite" && active.type === "wath");
+        if (!active || typeof active !== "object") return null;
+        return { component: active.component || null, type: active.type || null };
       } catch {
-        return false;
+        return null;
       }
+    }
+    function isWatchLaterActive() {
+      const active = current();
+      return Boolean(active && active.component === "favorite" && active.type === "wath");
     }
     function onChange(listener) {
       if (typeof listener !== "function") throw new TypeError("Activity listener must be a function");
       const timer = Lampa.Timer;
-      let previous = isWatchLaterActive();
+      let previous = current();
       let active = true;
-      if (previous) listener({ watchLaterActive: true, initial: true });
+      if (previous) listener({ current: previous, previous: null, initial: true });
       if (typeof (timer == null ? void 0 : timer.add) !== "function" || typeof (timer == null ? void 0 : timer.remove) !== "function") {
         return () => {
           active = false;
@@ -2715,10 +2720,11 @@
       }
       const check = () => {
         if (!active) return;
-        const current = isWatchLaterActive();
-        if (current === previous) return;
-        previous = current;
-        listener({ watchLaterActive: current });
+        const next = current();
+        if ((next == null ? void 0 : next.component) === (previous == null ? void 0 : previous.component) && (next == null ? void 0 : next.type) === (previous == null ? void 0 : previous.type)) return;
+        const before = previous;
+        previous = next;
+        listener({ current: next, previous: before, initial: false });
       };
       timer.add(intervalMs, check);
       return () => {
@@ -2742,6 +2748,7 @@
     }
     return Object.freeze({
       isWatchLaterActive,
+      current,
       onChange,
       refreshWatchLater
     });
@@ -5687,7 +5694,7 @@
       unsubscribeRemove = null;
     }
     return Object.freeze({
-      id: "watchlist-sync",
+      id: "watchlist-service",
       start,
       stop,
       resolveCard,
@@ -5710,27 +5717,7 @@
 
   // src/features/watchlist/watchlist-sync.js
   var COLLECTIONS3 = ["shows", "movies", "anime"];
-  var FOCUS_REFRESH_MS = 15 * 60 * 1e3;
-  var RETRY_DELAYS_MS = [15e3, 3e4, 6e4, 12e4, 24e4];
   var INITIAL_SYNC_REVISION = 6;
-  function errorDetails(error) {
-    return {
-      status: Number(error == null ? void 0 : error.status) || 0,
-      code: String((error == null ? void 0 : error.apiCode) || (error == null ? void 0 : error.code) || "").toLowerCase(),
-      message: String((error == null ? void 0 : error.message) || "").toLowerCase()
-    };
-  }
-  function isRateLimited(error) {
-    const details = errorDetails(error);
-    return details.status === 429 || /(?:user_limit_exceeded|rate[_ -]?limited|rate[_ -]?limit|quota)/i.test(
-      details.code + " " + details.message
-    );
-  }
-  function isTransient2(error) {
-    if (isRateLimited(error)) return false;
-    const status = errorDetails(error).status;
-    return status === 0 || status === 408 || status === 425 || status >= 500;
-  }
   function canonicalSimklId2(ids) {
     var _a, _b;
     const value = (_b = (_a = ids == null ? void 0 : ids.simkl) != null ? _a : ids == null ? void 0 : ids.simkl_id) != null ? _b : null;
@@ -5761,68 +5748,22 @@
     favorites,
     mediaResolver,
     activity = null,
-    playback,
     storage,
-    auxiliaryPoll = null,
     logger = null,
-    root = typeof window !== "undefined" ? window : null,
-    now = () => Date.now(),
-    setTimer = setTimeout,
-    clearTimer = clearTimeout,
-    focusIntervalMs = FOCUS_REFRESH_MS
+    now = () => Date.now()
   } = {}) {
     if (!library || typeof library.getCollections !== "function") throw new TypeError("Simkl library repository is required");
     if (!watchlist || typeof watchlist.importFromProvider !== "function") throw new TypeError("Watchlist service is required");
     if (!favorites || typeof favorites.get !== "function") throw new TypeError("Lampa Favorites adapter is required");
     if (!mediaResolver || typeof mediaResolver.resolve !== "function") throw new TypeError("Lampa media resolver is required");
-    if (activity && typeof activity.onChange !== "function") throw new TypeError("Lampa activity adapter is invalid");
-    if (!playback || typeof playback.onEvent !== "function") throw new TypeError("Shared playback adapter is required");
     if (!storage || typeof storage.get !== "function") throw new TypeError("Storage adapter is required");
-    if (auxiliaryPoll !== null && typeof auxiliaryPoll !== "function") throw new TypeError("Auxiliary poll callback is invalid");
     let started = false;
-    let playerActive = false;
-    let pendingPoll = false;
     let pollPromise = null;
-    let trailingPollOptions = null;
-    let startupTimer = null;
-    let resumeTimer = null;
-    let laterRefreshTimer = null;
-    let laterViewActive = false;
-    let unsubscribePlayback = null;
-    let unsubscribeActivity = null;
-    let visibilityHandler = null;
     let lastPollAt = 0;
     let lastReport = null;
-    let retryAttempt = 0;
     function log(level, event, details = {}) {
       var _a;
       (_a = logger == null ? void 0 : logger[level]) == null ? void 0 : _a.call(logger, "watchlist_sync." + event, details);
-    }
-    function queuePollOptions(options = {}) {
-      if (!trailingPollOptions) trailingPollOptions = { forceFull: false, refreshActivities: false };
-      trailingPollOptions.forceFull = trailingPollOptions.forceFull || options.forceFull === true;
-      trailingPollOptions.refreshActivities = trailingPollOptions.refreshActivities || options.refreshActivities === true;
-    }
-    function schedulePoll(options = {}, delayMs = 0) {
-      if (resumeTimer !== null) clearTimer(resumeTimer);
-      resumeTimer = setTimer(() => {
-        resumeTimer = null;
-        return poll(options);
-      }, delayMs);
-    }
-    function scheduleLaterRefresh() {
-      if (laterRefreshTimer !== null) clearTimer(laterRefreshTimer);
-      laterRefreshTimer = null;
-      if (!started || !laterViewActive) return;
-      laterRefreshTimer = setTimer(async () => {
-        var _a;
-        laterRefreshTimer = null;
-        if (!started || !laterViewActive) return;
-        if (!((_a = root == null ? void 0 : root.document) == null ? void 0 : _a.hidden) && accountId()) {
-          await poll({ refreshActivities: true });
-        }
-        scheduleLaterRefresh();
-      }, focusIntervalMs);
     }
     function accountId() {
       try {
@@ -5845,7 +5786,7 @@
       return collection + ":" + external2 + ":" + normalizedTitle((media == null ? void 0 : media.title) || (media == null ? void 0 : media.name)) + ":" + String((media == null ? void 0 : media.year) || "");
     }
     async function reconcileCollections(itemsByCollection) {
-      var _a, _b, _c, _d, _e, _f, _g, _h, _i;
+      var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j;
       const report = {
         imported: 0,
         alreadyPresent: 0,
@@ -5870,19 +5811,23 @@
               const result = await watchlist.removeMissingLink(key2);
               if (result.state === "removed" || result.state === "already-absent") report.removed += 1;
               else if (result.state === "collision") report.collisions.push({ collection, key: key2, reason: "local-id-collision" });
+              else if (result.state === "failed") report.failures.push({ collection, key: key2, status: Number(result.status) || 0, code: String(result.code || ""), message: String(result.message || "watchlist removal failed").slice(0, 180) });
             } catch (error) {
-              report.failures.push({ collection, key: key2, message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180) });
+              report.failures.push({ collection, key: key2, status: Number(error == null ? void 0 : error.status) || 0, code: String((error == null ? void 0 : error.apiCode) || (error == null ? void 0 : error.code) || ""), message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180) });
             }
           } else if (matched.status !== "plantowatch") {
             try {
               const result = await watchlist.removeFromProvider(matched, collection);
               if (result.state === "removed" || result.state === "already-absent") report.removed += 1;
               else if (result.state === "collision") report.collisions.push({ collection, key: key2, reason: "local-id-collision" });
+              else if (result.state === "failed") report.failures.push({ collection, key: key2, status: Number(result.status) || 0, code: String(result.code || ""), message: String(result.message || "provider removal failed").slice(0, 180) });
             } catch (error) {
               report.failures.push({
                 collection,
                 key: key2,
                 simklId: canonicalSimklId2(((_b = mediaFromEntry2(matched)) == null ? void 0 : _b.ids) || "") || null,
+                status: Number(error == null ? void 0 : error.status) || 0,
+                code: String((error == null ? void 0 : error.apiCode) || (error == null ? void 0 : error.code) || ""),
                 message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180)
               });
             }
@@ -5906,16 +5851,25 @@
                 existing: result.existing,
                 incoming: result.incoming
               });
-            } else report.unresolved.push({
+            } else if (result.state === "failed") report.failures.push({
               collection,
               simklId: canonicalSimklId2(((_f = mediaFromEntry2(entry)) == null ? void 0 : _f.ids) || "") || null,
-              title: ((_g = mediaFromEntry2(entry)) == null ? void 0 : _g.title) || ((_h = mediaFromEntry2(entry)) == null ? void 0 : _h.name) || "",
+              status: Number(result.status) || 0,
+              code: String(result.code || ""),
+              message: String(result.message || "watchlist import failed").slice(0, 180)
+            });
+            else report.unresolved.push({
+              collection,
+              simklId: canonicalSimklId2(((_g = mediaFromEntry2(entry)) == null ? void 0 : _g.ids) || "") || null,
+              title: ((_h = mediaFromEntry2(entry)) == null ? void 0 : _h.title) || ((_i = mediaFromEntry2(entry)) == null ? void 0 : _i.name) || "",
               state: result.state
             });
           } catch (error) {
             report.failures.push({
               collection,
-              simklId: canonicalSimklId2(((_i = mediaFromEntry2(entry)) == null ? void 0 : _i.ids) || "") || null,
+              simklId: canonicalSimklId2(((_j = mediaFromEntry2(entry)) == null ? void 0 : _j.ids) || "") || null,
+              status: Number(error == null ? void 0 : error.status) || 0,
+              code: String((error == null ? void 0 : error.apiCode) || (error == null ? void 0 : error.code) || ""),
               message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180)
             });
           }
@@ -5924,53 +5878,19 @@
       return report;
     }
     async function poll({ forceFull = false, refreshActivities = false } = {}) {
-      if (!started && !forceFull) return { state: "stopped" };
+      if (!started) return { state: "stopped" };
       if (!accountId()) return { state: "disconnected" };
-      if (refreshActivities) retryAttempt = 0;
-      if (playerActive) {
-        pendingPoll = true;
-        if (forceFull || refreshActivities) queuePollOptions({ forceFull, refreshActivities });
-        return { state: "deferred-playback" };
-      }
-      if (pollPromise) {
-        if (forceFull || refreshActivities) queuePollOptions({ forceFull, refreshActivities });
-        return pollPromise;
-      }
+      if (pollPromise) return pollPromise;
       const task = (async () => {
         var _a;
         let items;
         let libraryError = null;
-        let auxiliaryRetry = false;
         try {
           items = await library.getCollections(COLLECTIONS3, { forceFull, refreshActivities });
         } catch (error) {
           libraryError = error;
         }
-        if (auxiliaryPoll) {
-          try {
-            const result = await auxiliaryPoll();
-            if ((result == null ? void 0 : result.state) === "failed") {
-              const error = result.error || result;
-              auxiliaryRetry = isTransient2(error);
-              log("warn", "auxiliary_poll_failed", {
-                status: errorDetails(error).status,
-                code: errorDetails(error).code,
-                retryable: auxiliaryRetry,
-                message: String((error == null ? void 0 : error.message) || result.message || "unknown").slice(0, 180)
-              });
-            }
-          } catch (error) {
-            auxiliaryRetry = isTransient2(error);
-            log("warn", "auxiliary_poll_failed", {
-              status: errorDetails(error).status,
-              code: errorDetails(error).code,
-              retryable: auxiliaryRetry,
-              message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180)
-            });
-          }
-        }
         if (libraryError) {
-          libraryError.auxiliaryRetry = auxiliaryRetry;
           throw libraryError;
         }
         if (!accountId()) return { state: "account-changed" };
@@ -5999,15 +5919,12 @@
           unresolved: report.unresolved.length,
           failures: report.failures.length
         });
-        pendingPoll = auxiliaryRetry || report.unresolved.length > 0 || report.failures.length > 0;
-        if (!pendingPoll) retryAttempt = 0;
         return { state: "complete", ...report };
       })();
       pollPromise = task;
       try {
         return await task;
       } catch (error) {
-        pendingPoll = (error == null ? void 0 : error.auxiliaryRetry) === true || !isRateLimited(error);
         log("warn", "poll_failed", {
           status: Number(error == null ? void 0 : error.status) || 0,
           code: String((error == null ? void 0 : error.apiCode) || (error == null ? void 0 : error.code) || ""),
@@ -6021,15 +5938,6 @@
         };
       } finally {
         if (pollPromise === task) pollPromise = null;
-        if (trailingPollOptions && started && !playerActive && resumeTimer === null) {
-          const options = trailingPollOptions;
-          trailingPollOptions = null;
-          schedulePoll(options);
-        } else if (pendingPoll && started && !playerActive && resumeTimer === null && retryAttempt < RETRY_DELAYS_MS.length) {
-          const delay = RETRY_DELAYS_MS[retryAttempt++];
-          log("warn", "poll_retry_scheduled", { attempt: retryAttempt, delayMs: delay });
-          schedulePoll({}, delay);
-        }
       }
     }
     async function runInitialSync({ decisions = {} } = {}) {
@@ -6129,86 +6037,46 @@
       });
       return { state: "complete", completedAt, ...report };
     }
-    function onPlaybackEvent(event) {
-      if (event.type === "player:start") {
-        playerActive = true;
-        return;
-      }
-      if (event.type === "player:destroy" || event.type === "player:close" || event.type === "player:external") {
-        playerActive = false;
-        if (pendingPoll || trailingPollOptions) {
-          pendingPoll = false;
-          const options = trailingPollOptions || {};
-          trailingPollOptions = null;
-          schedulePoll(options, 1e3);
-        }
-      }
-    }
-    function onVisibilityChange() {
-      var _a;
-      const visible = !((_a = root == null ? void 0 : root.document) == null ? void 0 : _a.hidden);
-      if (!visible || !accountId()) return;
-      if (!lastPollAt || now() - lastPollAt >= focusIntervalMs) poll();
-    }
     function start() {
-      var _a, _b;
       if (started) return;
       started = true;
-      unsubscribePlayback = playback.onEvent(onPlaybackEvent);
-      unsubscribeActivity = ((_a = activity == null ? void 0 : activity.onChange) == null ? void 0 : _a.call(activity, (change) => {
-        laterViewActive = (change == null ? void 0 : change.watchLaterActive) === true;
-        scheduleLaterRefresh();
-        if (!laterViewActive) return;
-        log("info", "later_view_opened", { refreshActivities: true, initial: change.initial === true });
-        return poll({ refreshActivities: true });
-      })) || null;
-      playback.start();
-      startupTimer = setTimer(() => {
-        startupTimer = null;
-        if (!lastPollAt) poll();
-      }, 5e3);
-      if ((_b = root == null ? void 0 : root.document) == null ? void 0 : _b.addEventListener) {
-        visibilityHandler = onVisibilityChange;
-        root.document.addEventListener("visibilitychange", visibilityHandler);
-      }
     }
     function stop() {
-      var _a;
       if (!started) return;
-      if (startupTimer !== null) clearTimer(startupTimer);
-      if (resumeTimer !== null) clearTimer(resumeTimer);
-      if (laterRefreshTimer !== null) clearTimer(laterRefreshTimer);
-      startupTimer = null;
-      resumeTimer = null;
-      laterRefreshTimer = null;
-      laterViewActive = false;
-      if (((_a = root == null ? void 0 : root.document) == null ? void 0 : _a.removeEventListener) && visibilityHandler) {
-        root.document.removeEventListener("visibilitychange", visibilityHandler);
-      }
-      visibilityHandler = null;
-      unsubscribePlayback == null ? void 0 : unsubscribePlayback();
-      unsubscribePlayback = null;
-      unsubscribeActivity == null ? void 0 : unsubscribeActivity();
-      unsubscribeActivity = null;
-      trailingPollOptions = null;
       started = false;
     }
     return Object.freeze({
       id: "watchlist-sync-engine",
+      syncParticipantId: "watchlist-sync",
+      syncOrder: 0,
       start,
       stop,
       poll,
       runInitialSync,
       getState: () => ({
         started,
-        playerActive,
-        laterViewActive,
-        pendingPoll,
-        queuedPoll: trailingPollOptions ? { ...trailingPollOptions } : null,
+        queuedPoll: null,
         lastPollAt,
         polling: Boolean(pollPromise),
-        lastReport
-      })
+        lastReport,
+        last_successful_poll_at: lastPollAt ? new Date(lastPollAt).toISOString() : null
+      }),
+      shouldRetry(result) {
+        var _a, _b, _c, _d, _e, _f;
+        if (!result || result.state === "disconnected" || result.state === "stopped") return false;
+        if (result.state === "failed") {
+          const status = Number(result.status || ((_a = result.error) == null ? void 0 : _a.status)) || 0;
+          const code = String(result.code || ((_b = result.error) == null ? void 0 : _b.apiCode) || ((_c = result.error) == null ? void 0 : _c.code) || "");
+          const message = String(result.message || ((_d = result.error) == null ? void 0 : _d.message) || "");
+          return status !== 429 && !/(user_limit_exceeded|rate[_ -]?limited|quota)/i.test(code + " " + message) && (status === 0 || status === 408 || status === 425 || status >= 500);
+        }
+        if (((_e = result.collisions) == null ? void 0 : _e.length) || ((_f = result.unresolved) == null ? void 0 : _f.length)) return false;
+        return Array.isArray(result.failures) && result.failures.some((failure) => {
+          const status = Number(failure == null ? void 0 : failure.status) || 0;
+          const signature = String((failure == null ? void 0 : failure.code) || "") + " " + String((failure == null ? void 0 : failure.message) || "");
+          return !/(user_limit_exceeded|rate[_ -]?limited|quota)/i.test(signature) && (status === 0 || status === 408 || status === 425 || status >= 500);
+        });
+      }
     });
   }
 
@@ -7176,6 +7044,12 @@
     const type = String(value || "").toLowerCase();
     return type === "movie" || type === "tv";
   }
+  function retryableError(error) {
+    const status = Number(error == null ? void 0 : error.status) || 0;
+    const text = String((error == null ? void 0 : error.apiCode) || (error == null ? void 0 : error.code) || (error == null ? void 0 : error.message) || "");
+    if (status === 429 || /user_limit_exceeded|rate[_ -]?limited|quota/i.test(text)) return false;
+    return status === 0 || status === 408 || status === 425 || status >= 500;
+  }
   function remoteEntry(item, collection) {
     const media = { ...item };
     delete media._collection;
@@ -7498,7 +7372,9 @@
       unsubscribe = null;
       started = false;
     }
-    return Object.freeze({ id: "likes-sync", start, stop, poll, reconcile, getState: () => {
+    return Object.freeze({ id: "likes-sync", syncOrder: 10, start, stop, poll, reconcile, shouldRetry(result) {
+      return (result == null ? void 0 : result.state) === "failed" && retryableError(result.error || result);
+    }, getState: () => {
       const current = state();
       return {
         started,
@@ -8292,30 +8168,167 @@
   }
 
   // src/sync/sync-engine.js
-  function createSyncEngine({ provider, modules = [], logger = null } = {}) {
+  var RETRY_DELAYS_MS = [15e3, 3e4, 6e4, 12e4, 24e4];
+  var ACTIVE_LIST_REFRESH_MS = 15 * 60 * 1e3;
+  function isSupportedListActivity(activity) {
+    return String((activity == null ? void 0 : activity.component) || "").toLowerCase() === "favorite";
+  }
+  function normalizeFailure(error) {
+    return { state: "failed", status: Number(error == null ? void 0 : error.status) || 0, code: String((error == null ? void 0 : error.apiCode) || (error == null ? void 0 : error.code) || ""), message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180), error };
+  }
+  function createSyncEngine({ provider, modules = [], activity = null, playback = null, root = typeof window !== "undefined" ? window : null, logger = null, now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout, startupDelayMs = 5e3, activeListRefreshMs = ACTIVE_LIST_REFRESH_MS } = {}) {
     const activeProvider = assertProvider(provider);
     const registered = /* @__PURE__ */ new Map();
     const startedModules = [];
-    let started = false;
-    let transition = null;
+    const participants = [];
+    let started = false, transition = null, startupTimer = null, activeListTimer = null, retryTimer = null, playbackResumeTimer = null;
+    let visibilityHandler = null, unsubscribeActivity = null, unsubscribePlayback = null, playbackActive = false;
+    let lastCycleAt = 0, cyclePromise = null, trailing = null;
+    const retryState = /* @__PURE__ */ new Map();
     for (const module of modules) {
-      if (!module || typeof module.id !== "string" || typeof module.start !== "function") {
-        throw new TypeError("Every feature module must expose id and start()");
-      }
+      if (!module || typeof module.id !== "string" || typeof module.start !== "function") throw new TypeError("Every feature module must expose id and start()");
       if (registered.has(module.id)) throw new Error("Duplicate feature module: " + module.id);
       registered.set(module.id, module);
+      if (typeof module.poll === "function") {
+        const participantId2 = module.syncParticipantId || module.id;
+        if (participants.some((participant) => (participant.syncParticipantId || participant.id) === participantId2)) {
+          throw new Error("Duplicate sync participant: " + participantId2);
+        }
+        participants.push(module);
+      }
+    }
+    participants.sort((left, right) => (Number(left.syncOrder) || 0) - (Number(right.syncOrder) || 0));
+    function log(level, event, details = {}) {
+      var _a;
+      (_a = logger == null ? void 0 : logger[level]) == null ? void 0 : _a.call(logger, "sync_engine." + event, details);
+    }
+    function isVisible() {
+      var _a;
+      return !((_a = root == null ? void 0 : root.document) == null ? void 0 : _a.hidden);
+    }
+    function currentActivity() {
+      return typeof (activity == null ? void 0 : activity.current) === "function" ? activity.current() : (activity == null ? void 0 : activity.current) || null;
+    }
+    function participantId(participant) {
+      return (participant == null ? void 0 : participant.syncParticipantId) || (participant == null ? void 0 : participant.id);
+    }
+    function mergeOptions(left = {}, right = {}) {
+      left = left || {};
+      right = right || {};
+      return { forceFull: left.forceFull === true || right.forceFull === true, refreshActivities: left.refreshActivities === true || right.refreshActivities === true, targets: /* @__PURE__ */ new Set([...left.targets || [], ...right.targets || []]) };
+    }
+    function normalizeRequest(options = {}) {
+      if (typeof options === "string" || Array.isArray(options) || options instanceof Set) options = { targets: options };
+      const targets = options.target || options.participant || options.participants || options.targets;
+      const values = targets instanceof Set ? [...targets] : Array.isArray(targets) ? targets : targets ? [targets] : [];
+      return { forceFull: options.forceFull === true, refreshActivities: options.refreshActivities === true, targets: new Set(values.map((value) => typeof value === "string" ? value : participantId(value)).filter(Boolean)) };
+    }
+    function scheduleRetry() {
+      if (retryTimer !== null) clearTimer(retryTimer);
+      retryTimer = null;
+      const due = [...retryState.values()].sort((a, b) => a.dueAt - b.dueAt)[0];
+      if (!due || !started) return;
+      retryTimer = setTimer(() => {
+        retryTimer = null;
+        const targets = [...retryState.entries()].filter(([, state]) => state.dueAt <= now()).map(([id]) => id);
+        if (!targets.length) return scheduleRetry();
+        void requestSync({ targets });
+      }, Math.max(0, due.dueAt - now()));
+    }
+    function scheduleParticipantRetry(participant) {
+      const id = participantId(participant);
+      const previous = retryState.get(id), attempt = (previous == null ? void 0 : previous.attempt) || 0;
+      if (attempt >= RETRY_DELAYS_MS.length) return;
+      retryState.set(id, { attempt: attempt + 1, dueAt: now() + RETRY_DELAYS_MS[attempt] });
+      log("warn", "participant_retry_scheduled", { id, attempt: attempt + 1, delayMs: RETRY_DELAYS_MS[attempt] });
+      scheduleRetry();
+    }
+    async function runCycle(options) {
+      var _a;
+      const results = [], targeted = options.targets.size > 0;
+      for (const participant of participants) {
+        if (targeted && !options.targets.has(participantId(participant))) continue;
+        let result;
+        try {
+          result = await participant.poll({ forceFull: options.forceFull, refreshActivities: options.refreshActivities });
+        } catch (error) {
+          result = normalizeFailure(error);
+        }
+        const id = participantId(participant);
+        results.push({ id, result });
+        if (((_a = participant.shouldRetry) == null ? void 0 : _a.call(participant, result)) === true) scheduleParticipantRetry(participant);
+        else retryState.delete(id);
+      }
+      if (!targeted) lastCycleAt = now();
+      return { state: "complete", results, at: lastCycleAt };
+    }
+    function requestSync(options = {}) {
+      const normalized = normalizeRequest(options);
+      if (!started) return Promise.resolve({ state: "stopped" });
+      if (playbackActive) {
+        trailing = mergeOptions(trailing, normalized);
+        return Promise.resolve({ state: "deferred-playback" });
+      }
+      if (cyclePromise) {
+        trailing = mergeOptions(trailing, normalized);
+        return cyclePromise;
+      }
+      cyclePromise = runCycle(normalized).finally(() => {
+        cyclePromise = null;
+        if (trailing && started && !playbackActive) {
+          const next = trailing;
+          trailing = null;
+          void requestSync(next);
+        }
+        scheduleRetry();
+      });
+      return cyclePromise;
+    }
+    function scheduleActiveRefresh() {
+      if (activeListTimer !== null) clearTimer(activeListTimer);
+      activeListTimer = null;
+      if (!started || !isSupportedListActivity(currentActivity())) return;
+      activeListTimer = setTimer(async () => {
+        activeListTimer = null;
+        if (!started || !isSupportedListActivity(currentActivity())) return;
+        if (isVisible()) await requestSync({ refreshActivities: true });
+        scheduleActiveRefresh();
+      }, activeListRefreshMs);
+    }
+    function onActivityChange(change) {
+      const current = (change == null ? void 0 : change.current) || null, previous = (change == null ? void 0 : change.previous) || null;
+      scheduleActiveRefresh();
+      if (!isSupportedListActivity(current)) return;
+      const entered = !isSupportedListActivity(previous) || current.component !== previous.component || current.type !== previous.type || (change == null ? void 0 : change.initial) === true;
+      if (entered) void requestSync({ refreshActivities: true });
+    }
+    function onPlaybackEvent(event) {
+      if ((event == null ? void 0 : event.type) === "player:start") playbackActive = true;
+      if (!["player:destroy", "player:close", "player:external"].includes(event == null ? void 0 : event.type)) return;
+      playbackActive = false;
+      if (trailing) {
+        const next = trailing;
+        trailing = null;
+        if (playbackResumeTimer !== null) clearTimer(playbackResumeTimer);
+        playbackResumeTimer = setTimer(() => {
+          playbackResumeTimer = null;
+          if (started) void requestSync(next);
+        }, 1e3);
+      }
+    }
+    function onVisibilityChange() {
+      if (isVisible() && (!lastCycleAt || now() - lastCycleAt >= activeListRefreshMs)) void requestSync({ refreshActivities: true });
+      if (isVisible()) scheduleActiveRefresh();
     }
     async function stopStartedModules() {
-      var _a, _b;
       const errors = [];
       for (const module of startedModules.splice(0).reverse()) {
         if (typeof module.stop !== "function") continue;
         try {
           await module.stop();
-          (_a = logger == null ? void 0 : logger.info) == null ? void 0 : _a.call(logger, "feature_stopped", { id: module.id, provider: activeProvider.id });
+          log("info", "feature_stopped", { id: module.id, provider: activeProvider.id });
         } catch (error) {
           errors.push({ id: module.id, message: (error == null ? void 0 : error.message) || "unknown" });
-          (_b = logger == null ? void 0 : logger.error) == null ? void 0 : _b.call(logger, "feature_stop_failed", { id: module.id, message: (error == null ? void 0 : error.message) || "unknown" });
         }
       }
       started = false;
@@ -8323,26 +8336,37 @@
     }
     return Object.freeze({
       provider: activeProvider,
+      requestSync,
+      poll: requestSync,
       async start(context = {}) {
         if (started) return;
         if (transition) return transition;
         transition = (async () => {
-          var _a, _b, _c;
+          var _a;
           let currentModule = null;
           try {
+            if (playback == null ? void 0 : playback.onEvent) unsubscribePlayback = playback.onEvent(onPlaybackEvent);
             for (const module of registered.values()) {
               currentModule = module;
               await module.start({ ...context, provider: activeProvider });
               startedModules.push(module);
-              (_a = logger == null ? void 0 : logger.info) == null ? void 0 : _a.call(logger, "feature_started", { id: module.id, provider: activeProvider.id });
+              log("info", "feature_started", { id: module.id, provider: activeProvider.id });
             }
             started = true;
-          } catch (error) {
-            (_b = logger == null ? void 0 : logger.error) == null ? void 0 : _b.call(logger, "feature_start_failed", { id: (currentModule == null ? void 0 : currentModule.id) || "unknown", message: (error == null ? void 0 : error.message) || "unknown" });
-            const cleanupErrors = await stopStartedModules();
-            if (cleanupErrors.length) {
-              (_c = logger == null ? void 0 : logger.error) == null ? void 0 : _c.call(logger, "feature_start_cleanup_failed", { count: cleanupErrors.length });
+            startupTimer = setTimer(() => {
+              startupTimer = null;
+              if (!lastCycleAt) void requestSync();
+            }, startupDelayMs);
+            if (activity == null ? void 0 : activity.onChange) unsubscribeActivity = activity.onChange(onActivityChange);
+            if ((_a = root == null ? void 0 : root.document) == null ? void 0 : _a.addEventListener) {
+              visibilityHandler = onVisibilityChange;
+              root.document.addEventListener("visibilitychange", visibilityHandler);
             }
+          } catch (error) {
+            log("error", "feature_start_failed", { id: (currentModule == null ? void 0 : currentModule.id) || "unknown", message: (error == null ? void 0 : error.message) || "unknown" });
+            await stopStartedModules();
+            unsubscribePlayback == null ? void 0 : unsubscribePlayback();
+            unsubscribePlayback = null;
             throw error;
           } finally {
             transition = null;
@@ -8351,9 +8375,24 @@
         return transition;
       },
       async stop() {
+        var _a;
         if (transition) await transition;
         if (!started && !startedModules.length) return;
+        if (startupTimer !== null) clearTimer(startupTimer);
+        if (activeListTimer !== null) clearTimer(activeListTimer);
+        if (retryTimer !== null) clearTimer(retryTimer);
+        if (playbackResumeTimer !== null) clearTimer(playbackResumeTimer);
+        startupTimer = activeListTimer = retryTimer = playbackResumeTimer = null;
+        unsubscribeActivity == null ? void 0 : unsubscribeActivity();
+        unsubscribeActivity = null;
+        if (((_a = root == null ? void 0 : root.document) == null ? void 0 : _a.removeEventListener) && visibilityHandler) root.document.removeEventListener("visibilitychange", visibilityHandler);
+        visibilityHandler = null;
+        unsubscribePlayback == null ? void 0 : unsubscribePlayback();
+        unsubscribePlayback = null;
         const errors = await stopStartedModules();
+        trailing = null;
+        retryState.clear();
+        playbackActive = false;
         if (errors.length) {
           const error = new Error("One or more feature modules failed to stop");
           error.code = "FEATURE_STOP_FAILED";
@@ -8364,11 +8403,17 @@
       listModules() {
         return [...registered.keys()];
       },
+      listParticipants() {
+        return participants.map(participantId);
+      },
       isStarted() {
         return started;
       },
       getStartedModules() {
         return startedModules.map((module) => module.id);
+      },
+      getState() {
+        return { started, lastCycleAt, playbackActive, retrying: [...retryState.keys()] };
       }
     });
   }
@@ -8517,11 +8562,8 @@
       favorites,
       mediaResolver,
       activity,
-      playback,
       storage,
-      auxiliaryPoll: () => likesSync.poll(),
-      logger: runtimeLogger,
-      root
+      logger: runtimeLogger
     });
     const likesSync = createLikesSyncFeature({
       provider,
@@ -8542,9 +8584,16 @@
       playback,
       playbackNormalizer,
       logger: runtimeLogger,
-      onScrobbleStop: () => watchlistSync.poll({ refreshActivities: true })
+      onScrobbleStop: () => syncEngine.poll({ refreshActivities: true })
     });
-    const syncEngine = createSyncEngine({ provider, modules: [scrobbling, watchlist, watchlistSync, likesSync, watchlistUI], logger: runtimeLogger });
+    const syncEngine = createSyncEngine({
+      provider,
+      modules: [scrobbling, watchlist, watchlistSync, likesSync, watchlistUI],
+      activity,
+      playback,
+      root,
+      logger: runtimeLogger
+    });
     let started = false;
     let startupState = "not-started";
     let authRestoreState = "not-attempted";
@@ -8622,7 +8671,7 @@
         await auth.exchangeDeviceCode(deviceCode);
         await refreshAccountStatus();
         (_b = settingsUI == null ? void 0 : settingsUI.updateAccount) == null ? void 0 : _b.call(settingsUI);
-        void watchlistSync.poll({ refreshActivities: true });
+        void syncEngine.poll({ refreshActivities: true });
         return api.getState();
       },
       refreshAccountStatus,
@@ -8630,7 +8679,7 @@
         return watchlistSync.runInitialSync(options);
       },
       retryWatchlistSync() {
-        return watchlistSync.poll({ forceFull: true });
+        return syncEngine.poll({ target: "watchlist-sync", forceFull: true, refreshActivities: true });
       },
       disconnect() {
         var _a2;

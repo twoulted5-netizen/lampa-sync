@@ -55,18 +55,11 @@ export function createWatchlistSyncFeature({
 
   let started = false;
   let pollPromise = null;
-  let trailingPollOptions = null;
   let lastPollAt = 0;
   let lastReport = null;
 
   function log(level, event, details = {}) {
     logger?.[level]?.('watchlist_sync.' + event, details);
-  }
-
-  function queuePollOptions(options = {}) {
-    if (!trailingPollOptions) trailingPollOptions = { forceFull: false, refreshActivities: false };
-    trailingPollOptions.forceFull = trailingPollOptions.forceFull || options.forceFull === true;
-    trailingPollOptions.refreshActivities = trailingPollOptions.refreshActivities || options.refreshActivities === true;
   }
 
   function accountId() {
@@ -115,6 +108,7 @@ export function createWatchlistSyncFeature({
             const result = await watchlist.removeMissingLink(key);
             if (result.state === 'removed' || result.state === 'already-absent') report.removed += 1;
             else if (result.state === 'collision') report.collisions.push({ collection, key, reason: 'local-id-collision' });
+            else if (result.state === 'failed') report.failures.push({ collection, key, status: Number(result.status) || 0, code: String(result.code || ''), message: String(result.message || 'watchlist removal failed').slice(0, 180) });
           } catch (error) {
             report.failures.push({ collection, key, status: Number(error?.status) || 0, code: String(error?.apiCode || error?.code || ''), message: String(error?.message || 'unknown').slice(0, 180) });
           }
@@ -123,6 +117,7 @@ export function createWatchlistSyncFeature({
             const result = await watchlist.removeFromProvider(matched, collection);
             if (result.state === 'removed' || result.state === 'already-absent') report.removed += 1;
             else if (result.state === 'collision') report.collisions.push({ collection, key, reason: 'local-id-collision' });
+            else if (result.state === 'failed') report.failures.push({ collection, key, status: Number(result.status) || 0, code: String(result.code || ''), message: String(result.message || 'provider removal failed').slice(0, 180) });
           } catch (error) {
             report.failures.push({
               collection,
@@ -154,7 +149,14 @@ export function createWatchlistSyncFeature({
               existing: result.existing,
               incoming: result.incoming
             });
-          } else report.unresolved.push({
+          } else if (result.state === 'failed') report.failures.push({
+            collection,
+            simklId: canonicalSimklId(mediaFromEntry(entry)?.ids || '') || null,
+            status: Number(result.status) || 0,
+            code: String(result.code || ''),
+            message: String(result.message || 'watchlist import failed').slice(0, 180)
+          });
+          else report.unresolved.push({
             collection,
             simklId: canonicalSimklId(mediaFromEntry(entry)?.ids || '') || null,
             title: mediaFromEntry(entry)?.title || mediaFromEntry(entry)?.name || '',
@@ -177,10 +179,7 @@ export function createWatchlistSyncFeature({
   async function poll({ forceFull = false, refreshActivities = false } = {}) {
     if (!started) return { state: 'stopped' };
     if (!accountId()) return { state: 'disconnected' };
-    if (pollPromise) {
-      if (forceFull || refreshActivities) queuePollOptions({ forceFull, refreshActivities });
-      return pollPromise;
-    }
+    if (pollPromise) return pollPromise;
 
     const task = (async () => {
       let items;
@@ -238,11 +237,6 @@ export function createWatchlistSyncFeature({
       };
     } finally {
       if (pollPromise === task) pollPromise = null;
-      if (trailingPollOptions && started) {
-        const options = trailingPollOptions;
-        trailingPollOptions = null;
-        void poll(options);
-      }
     }
   }
 
@@ -355,12 +349,12 @@ export function createWatchlistSyncFeature({
 
   function stop() {
     if (!started) return;
-    trailingPollOptions = null;
     started = false;
   }
 
   return Object.freeze({
-    id: 'watchlist-sync',
+    id: 'watchlist-sync-engine',
+    syncParticipantId: 'watchlist-sync',
     syncOrder: 0,
     start,
     stop,
@@ -368,7 +362,7 @@ export function createWatchlistSyncFeature({
     runInitialSync,
     getState: () => ({
       started,
-      queuedPoll: trailingPollOptions ? { ...trailingPollOptions } : null,
+      queuedPoll: null,
       lastPollAt,
       polling: Boolean(pollPromise),
       lastReport,
@@ -379,12 +373,17 @@ export function createWatchlistSyncFeature({
       if (result.state === 'failed') {
         const status = Number(result.status || result.error?.status) || 0;
         const code = String(result.code || result.error?.apiCode || result.error?.code || '');
-        return status !== 429 && !/(user_limit_exceeded|rate[_ -]?limited|quota)/i.test(code) &&
+        const message = String(result.message || result.error?.message || '');
+        return status !== 429 && !/(user_limit_exceeded|rate[_ -]?limited|quota)/i.test(code + ' ' + message) &&
           (status === 0 || status === 408 || status === 425 || status >= 500);
       }
-      return Array.isArray(result.failures) && result.failures.some((failure) =>
-        Number(failure?.status) === 0 || Number(failure?.status) === 408 ||
-        Number(failure?.status) === 425 || Number(failure?.status) >= 500);
+      if (result.collisions?.length || result.unresolved?.length) return false;
+      return Array.isArray(result.failures) && result.failures.some((failure) => {
+        const status = Number(failure?.status) || 0;
+        const signature = String(failure?.code || '') + ' ' + String(failure?.message || '');
+        return !/(user_limit_exceeded|rate[_ -]?limited|quota)/i.test(signature) &&
+          (status === 0 || status === 408 || status === 425 || status >= 500);
+      });
     }
   });
 }
