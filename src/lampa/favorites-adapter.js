@@ -27,6 +27,12 @@ export function createFavoritesAdapter(Lampa) {
       const events = String(type).split(',').map((value) => value.trim()).filter(Boolean);
       events.forEach((eventName) => source.follow(eventName, listener));
       return () => events.forEach((eventName) => source.remove?.(eventName, listener));
+    },
+    onStateChange(listener) {
+      const source = Lampa?.Listener;
+      if (!source?.follow || typeof listener !== 'function') return () => {};
+      source.follow('state:changed', listener);
+      return () => source.remove?.('state:changed', listener);
     }
   });
 }
