@@ -1,7 +1,7 @@
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.7-alpha.2
+ * @version 0.1.7-alpha.3
  */
 (() => {
   var __create = Object.create;
@@ -1817,7 +1817,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.7-alpha.2",
+    version: "0.1.7-alpha.3",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -3536,7 +3536,7 @@
       if (format === "anime") return "anime";
       return "";
     };
-    return canonical(card.media_type) || canonical(context.mediaFormat) || canonical(card.type) || (card.first_air_date && !card.release_date ? "tv" : card.release_date && !card.first_air_date ? "movie" : "unknown");
+    return canonical(card.media_type) || canonical(context.mediaFormat) || canonical(card.type) || (card.number_of_seasons || card.first_air_date ? "tv" : card.release_date && !card.first_air_date ? "movie" : "unknown");
   }
   function normalizeIds(ids = {}) {
     const result = {};

@@ -19,7 +19,7 @@ function normalizeMediaFormat(card, context) {
   return canonical(card.media_type) ||
     canonical(context.mediaFormat) ||
     canonical(card.type) ||
-    (card.first_air_date && !card.release_date ? 'tv' :
+    (card.number_of_seasons || card.first_air_date ? 'tv' :
       card.release_date && !card.first_air_date ? 'movie' : 'unknown');
 }
 

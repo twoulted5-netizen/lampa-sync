@@ -73,6 +73,25 @@ test('favorites repository batches all media types in one add and one remove req
   assert.equal(calls[1].path, '/lists/favorites/remove');
 });
 
+test('favorites repository accepts the first TV favorite and returns the remote Shows list', async () => {
+  const calls = [];
+  const repo = createSimklFavoritesRepository({ provider: provider(async (method, path, body) => {
+    calls.push({ method, path, body });
+    return addResponse({ added: 1, lists: { tv: { id: 42, media_type: 'tv' } } });
+  }) });
+
+  const result = await repo.add([{ collection: 'shows', body: { title: 'Persisted Show', ids: { tmdb: 'show-12' } } }]);
+
+  assert.equal(result.added, 1);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].path, '/lists/favorites');
+  assert.deepEqual(calls[0].body.movies, []);
+  assert.deepEqual(calls[0].body.anime, []);
+  assert.deepEqual(calls[0].body.shows, [{ title: 'Persisted Show', ids: { tmdb: 'show-12' } }]);
+  assert.deepEqual(result.lists.tv, { id: 42, media_type: 'tv' });
+});
+
 test('favorites repository rejects not_found and wrong_type add responses and malformed remove responses', async () => {
   for (const response of [
     { movies: [] },
