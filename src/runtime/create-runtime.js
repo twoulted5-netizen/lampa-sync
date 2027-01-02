@@ -149,18 +149,24 @@ export function createRuntime({
     })
   });
   const watchlistSync = createWatchlistSyncFeature({
-    library, watchlist, favorites, mediaResolver, activity, playback, storage,
-    auxiliaryPoll: () => likesSync.poll(),
-    logger: runtimeLogger, root
+    library, watchlist, favorites, mediaResolver, activity, storage,
+    logger: runtimeLogger
   });
   const likesSync = createLikesSyncFeature({
     provider, repository: likesRepository, favorites, cardContext, mediaResolver, storage, logger: runtimeLogger, root
   });
   const scrobbling = createScrobblingFeature({
     Lampa, provider, library, storage, cardContext, playback, playbackNormalizer, logger: runtimeLogger,
-    onScrobbleStop: () => watchlistSync.poll({ refreshActivities: true })
+    onScrobbleStop: () => syncEngine.poll({ refreshActivities: true })
   });
-  const syncEngine = createSyncEngine({ provider, modules: [scrobbling, watchlist, watchlistSync, likesSync, watchlistUI], logger: runtimeLogger });
+  const syncEngine = createSyncEngine({
+    provider,
+    modules: [scrobbling, watchlist, watchlistSync, likesSync, watchlistUI],
+    activity,
+    playback,
+    root,
+    logger: runtimeLogger
+  });
 
   let started = false;
   let startupState = 'not-started';
@@ -247,7 +253,7 @@ export function createRuntime({
       await auth.exchangeDeviceCode(deviceCode);
       await refreshAccountStatus();
       settingsUI?.updateAccount?.();
-      void watchlistSync.poll({ refreshActivities: true });
+      void syncEngine.poll({ refreshActivities: true });
       return api.getState();
     },
 
@@ -258,7 +264,7 @@ export function createRuntime({
     },
 
     retryWatchlistSync() {
-      return watchlistSync.poll({ forceFull: true });
+      return syncEngine.poll({ target: 'watchlist-sync', forceFull: true, refreshActivities: true });
     },
 
     disconnect() {

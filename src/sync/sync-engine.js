@@ -1,82 +1,123 @@
 import { assertProvider } from '../providers/contracts.js';
 
-export function createSyncEngine({ provider, modules = [], logger = null } = {}) {
+export const RETRY_DELAYS_MS = [15_000, 30_000, 60_000, 120_000, 240_000];
+const ACTIVE_LIST_REFRESH_MS = 15 * 60 * 1000;
+
+function isSupportedListActivity(activity) { return String(activity?.component || '').toLowerCase() === 'favorite'; }
+function normalizeFailure(error) { return { state: 'failed', status: Number(error?.status) || 0, code: String(error?.apiCode || error?.code || ''), message: String(error?.message || 'unknown').slice(0, 180), error }; }
+
+export function createSyncEngine({ provider, modules = [], activity = null, playback = null, root = typeof window !== 'undefined' ? window : null, logger = null, now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout, startupDelayMs = 5_000, activeListRefreshMs = ACTIVE_LIST_REFRESH_MS } = {}) {
   const activeProvider = assertProvider(provider);
   const registered = new Map();
   const startedModules = [];
-  let started = false;
-  let transition = null;
+  const participants = [];
+  let started = false, transition = null, startupTimer = null, activeListTimer = null, retryTimer = null;
+  let visibilityHandler = null, unsubscribeActivity = null, unsubscribePlayback = null, playbackActive = false;
+  let lastCycleAt = 0, cyclePromise = null, trailing = null;
+  const retryState = new Map();
 
   for (const module of modules) {
-    if (!module || typeof module.id !== 'string' || typeof module.start !== 'function') {
-      throw new TypeError('Every feature module must expose id and start()');
-    }
+    if (!module || typeof module.id !== 'string' || typeof module.start !== 'function') throw new TypeError('Every feature module must expose id and start()');
     if (registered.has(module.id)) throw new Error('Duplicate feature module: ' + module.id);
     registered.set(module.id, module);
+    if (typeof module.poll === 'function') participants.push(module);
   }
-
+  participants.sort((left, right) => (Number(left.syncOrder) || 0) - (Number(right.syncOrder) || 0));
+  function log(level, event, details = {}) { logger?.[level]?.('sync_engine.' + event, details); }
+  function isVisible() { return !root?.document?.hidden; }
+  function currentActivity() { return typeof activity?.current === 'function' ? activity.current() : activity?.current || null; }
+  function mergeOptions(left = {}, right = {}) { left = left || {}; right = right || {}; return { forceFull: left.forceFull === true || right.forceFull === true, refreshActivities: left.refreshActivities === true || right.refreshActivities === true, targets: new Set([...(left.targets || []), ...(right.targets || [])]) }; }
+  function normalizeRequest(options = {}) { const targets = options.target || options.participant || options.participants || options.targets; const values = targets ? (Array.isArray(targets) ? targets : [targets]) : []; return { forceFull: options.forceFull === true, refreshActivities: options.refreshActivities === true, targets: new Set(values.map((value) => typeof value === 'string' ? value : value?.id).filter(Boolean)) }; }
+  function scheduleRetry() {
+    if (retryTimer !== null) clearTimer(retryTimer);
+    retryTimer = null;
+    const due = [...retryState.values()].sort((a, b) => a.dueAt - b.dueAt)[0];
+    if (!due || !started) return;
+    retryTimer = setTimer(() => { retryTimer = null; const targets = [...retryState.entries()].filter(([, state]) => state.dueAt <= now()).map(([id]) => id); if (!targets.length) return scheduleRetry(); void requestSync({ targets }); }, Math.max(0, due.dueAt - now()));
+  }
+  function scheduleParticipantRetry(participant) {
+    const previous = retryState.get(participant.id), attempt = previous?.attempt || 0;
+    if (attempt >= RETRY_DELAYS_MS.length) return;
+    retryState.set(participant.id, { attempt: attempt + 1, dueAt: now() + RETRY_DELAYS_MS[attempt] });
+    log('warn', 'participant_retry_scheduled', { id: participant.id, attempt: attempt + 1, delayMs: RETRY_DELAYS_MS[attempt] });
+    scheduleRetry();
+  }
+  async function runCycle(options) {
+    const results = [], targeted = options.targets.size > 0;
+    for (const participant of participants) {
+      if (targeted && !options.targets.has(participant.id)) continue;
+      let result;
+      try { result = await participant.poll({ forceFull: options.forceFull, refreshActivities: options.refreshActivities }); }
+      catch (error) { result = normalizeFailure(error); }
+      results.push({ id: participant.id, result });
+      if (participant.shouldRetry?.(result) === true) scheduleParticipantRetry(participant);
+      else retryState.delete(participant.id);
+    }
+    lastCycleAt = now();
+    return { state: 'complete', results, at: lastCycleAt };
+  }
+  function requestSync(options = {}) {
+    const normalized = normalizeRequest(options);
+    if (!started) return Promise.resolve({ state: 'stopped' });
+    if (playbackActive) { trailing = mergeOptions(trailing, normalized); return Promise.resolve({ state: 'deferred-playback' }); }
+    if (cyclePromise) { trailing = mergeOptions(trailing, normalized); return cyclePromise; }
+    cyclePromise = runCycle(normalized).finally(() => { cyclePromise = null; if (trailing && started && !playbackActive) { const next = trailing; trailing = null; void requestSync(next); } });
+    return cyclePromise;
+  }
+  function scheduleActiveRefresh() {
+    if (activeListTimer !== null) clearTimer(activeListTimer);
+    activeListTimer = null;
+    if (!started || !isSupportedListActivity(currentActivity())) return;
+    activeListTimer = setTimer(async () => { activeListTimer = null; if (started && isVisible() && isSupportedListActivity(currentActivity())) { await requestSync({ refreshActivities: true }); scheduleActiveRefresh(); } }, activeListRefreshMs);
+  }
+  function onActivityChange(change) {
+    const current = change?.current || null, previous = change?.previous || null;
+    scheduleActiveRefresh();
+    if (!isSupportedListActivity(current)) return;
+    const entered = !isSupportedListActivity(previous) || current.component !== previous.component || current.type !== previous.type || change?.initial === true;
+    if (entered) void requestSync({ refreshActivities: true });
+  }
+  function onPlaybackEvent(event) {
+    if (event?.type === 'player:start') playbackActive = true;
+    if (!['player:destroy', 'player:close', 'player:external'].includes(event?.type)) return;
+    playbackActive = false;
+    if (trailing) { const next = trailing; trailing = null; setTimer(() => { void requestSync(next); }, 1_000); }
+  }
+  function onVisibilityChange() { if (isVisible() && (!lastCycleAt || now() - lastCycleAt >= activeListRefreshMs)) void requestSync({ refreshActivities: true }); }
   async function stopStartedModules() {
     const errors = [];
-    for (const module of startedModules.splice(0).reverse()) {
-      if (typeof module.stop !== 'function') continue;
-      try {
-        await module.stop();
-        logger?.info?.('feature_stopped', { id: module.id, provider: activeProvider.id });
-      } catch (error) {
-        errors.push({ id: module.id, message: error?.message || 'unknown' });
-        logger?.error?.('feature_stop_failed', { id: module.id, message: error?.message || 'unknown' });
-      }
-    }
+    for (const module of startedModules.splice(0).reverse()) { if (typeof module.stop !== 'function') continue; try { await module.stop(); log('info', 'feature_stopped', { id: module.id, provider: activeProvider.id }); } catch (error) { errors.push({ id: module.id, message: error?.message || 'unknown' }); } }
     started = false;
     return errors;
   }
-
   return Object.freeze({
-    provider: activeProvider,
-
+    provider: activeProvider, requestSync, poll: requestSync,
     async start(context = {}) {
-      if (started) return;
-      if (transition) return transition;
-
+      if (started) return; if (transition) return transition;
       transition = (async () => {
         let currentModule = null;
         try {
-          for (const module of registered.values()) {
-            currentModule = module;
-            await module.start({ ...context, provider: activeProvider });
-            startedModules.push(module);
-            logger?.info?.('feature_started', { id: module.id, provider: activeProvider.id });
-          }
+          if (playback?.onEvent) unsubscribePlayback = playback.onEvent(onPlaybackEvent);
+          playback?.start?.();
+          for (const module of registered.values()) { currentModule = module; await module.start({ ...context, provider: activeProvider }); startedModules.push(module); log('info', 'feature_started', { id: module.id, provider: activeProvider.id }); }
           started = true;
-        } catch (error) {
-          logger?.error?.('feature_start_failed', { id: currentModule?.id || 'unknown', message: error?.message || 'unknown' });
-          const cleanupErrors = await stopStartedModules();
-          if (cleanupErrors.length) {
-            logger?.error?.('feature_start_cleanup_failed', { count: cleanupErrors.length });
-          }
-          throw error;
-        } finally {
-          transition = null;
-        }
+          startupTimer = setTimer(() => { startupTimer = null; if (!lastCycleAt) void requestSync(); }, startupDelayMs);
+          if (activity?.onChange) unsubscribeActivity = activity.onChange(onActivityChange);
+          if (root?.document?.addEventListener) { visibilityHandler = onVisibilityChange; root.document.addEventListener('visibilitychange', visibilityHandler); }
+        } catch (error) { log('error', 'feature_start_failed', { id: currentModule?.id || 'unknown', message: error?.message || 'unknown' }); await stopStartedModules(); unsubscribePlayback?.(); unsubscribePlayback = null; playback?.stop?.(); throw error; }
+        finally { transition = null; }
       })();
-
       return transition;
     },
-
     async stop() {
-      if (transition) await transition;
-      if (!started && !startedModules.length) return;
-      const errors = await stopStartedModules();
-      if (errors.length) {
-        const error = new Error('One or more feature modules failed to stop');
-        error.code = 'FEATURE_STOP_FAILED';
-        error.failures = errors;
-        throw error;
-      }
+      if (transition) await transition; if (!started && !startedModules.length) return;
+      if (startupTimer !== null) clearTimer(startupTimer); if (activeListTimer !== null) clearTimer(activeListTimer); if (retryTimer !== null) clearTimer(retryTimer);
+      startupTimer = activeListTimer = retryTimer = null; unsubscribeActivity?.(); unsubscribeActivity = null;
+      if (root?.document?.removeEventListener && visibilityHandler) root.document.removeEventListener('visibilitychange', visibilityHandler);
+      visibilityHandler = null; unsubscribePlayback?.(); unsubscribePlayback = null;
+      const errors = await stopStartedModules(); playback?.stop?.(); trailing = null; retryState.clear(); playbackActive = false;
+      if (errors.length) { const error = new Error('One or more feature modules failed to stop'); error.code = 'FEATURE_STOP_FAILED'; error.failures = errors; throw error; }
     },
-
-    listModules() { return [...registered.keys()]; },
-    isStarted() { return started; },
-    getStartedModules() { return startedModules.map((module) => module.id); }
+    listModules() { return [...registered.keys()]; }, listParticipants() { return participants.map((module) => module.id); }, isStarted() { return started; }, getStartedModules() { return startedModules.map((module) => module.id); }, getState() { return { started, lastCycleAt, playbackActive, retrying: [...retryState.keys()] }; }
   });
 }

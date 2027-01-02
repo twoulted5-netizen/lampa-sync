@@ -1,30 +1,37 @@
 export function createLampaActivityAdapter({ Lampa, intervalMs = 1000 } = {}) {
-  function isWatchLaterActive() {
+  function current() {
     try {
-      if (typeof Lampa?.Activity?.active !== 'function') return false;
+      if (typeof Lampa?.Activity?.active !== 'function') return null;
       const active = Lampa.Activity.active();
-      return Boolean(active && active.component === 'favorite' && active.type === 'wath');
+      if (!active || typeof active !== 'object') return null;
+      return { component: active.component || null, type: active.type || null };
     } catch {
-      return false;
+      return null;
     }
+  }
+
+  function isWatchLaterActive() {
+    const active = current();
+    return Boolean(active && active.component === 'favorite' && active.type === 'wath');
   }
 
   function onChange(listener) {
     if (typeof listener !== 'function') throw new TypeError('Activity listener must be a function');
 
     const timer = Lampa.Timer;
-    let previous = isWatchLaterActive();
+    let previous = current();
     let active = true;
-    if (previous) listener({ watchLaterActive: true, initial: true });
+    if (previous) listener({ current: previous, previous: null, initial: true });
     if (typeof timer?.add !== 'function' || typeof timer?.remove !== 'function') {
       return () => { active = false; };
     }
     const check = () => {
       if (!active) return;
-      const current = isWatchLaterActive();
-      if (current === previous) return;
-      previous = current;
-      listener({ watchLaterActive: current });
+      const next = current();
+      if (next?.component === previous?.component && next?.type === previous?.type) return;
+      const before = previous;
+      previous = next;
+      listener({ current: next, previous: before, initial: false });
     };
 
     timer.add(intervalMs, check);
@@ -48,6 +55,7 @@ export function createLampaActivityAdapter({ Lampa, intervalMs = 1000 } = {}) {
 
   return Object.freeze({
     isWatchLaterActive,
+    current,
     onChange,
     refreshWatchLater
   });

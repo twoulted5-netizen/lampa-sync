@@ -10,6 +10,12 @@ function titleOf(item) { return String(item?.title || item?.name || '').trim(); 
 function yearOf(item) { return Number.parseInt(item?.year || item?.release_date?.slice?.(0, 4) || item?.first_air_date?.slice?.(0, 4), 10) || null; }
 function external(ids) { return Object.fromEntries(Object.entries(ids || {}).filter(([name, value]) => SUPPORTED_IDS.has(name.toLowerCase()) && value !== null && typeof value !== 'undefined' && value !== '').map(([name, value]) => [name.toLowerCase(), String(value)])); }
 function validAnimeType(value) { const type = String(value || '').toLowerCase(); return type === 'movie' || type === 'tv'; }
+function retryableError(error) {
+  const status = Number(error?.status) || 0;
+  const text = String(error?.apiCode || error?.code || error?.message || '');
+  if (status === 429 || /user_limit_exceeded|rate[_ -]?limited|quota/i.test(text)) return false;
+  return status === 0 || status === 408 || status === 425 || status >= 500;
+}
 function remoteEntry(item, collection) { const media = { ...item }; delete media._collection; delete media._provider_media_type; const key = collection === 'movies' ? 'movie' : collection === 'shows' ? 'show' : 'anime'; return { [key]: media, ...(collection === 'anime' ? { anime_type: item.anime_type } : {}) }; }
 function remoteIdentity(item, collection) {
   if (collection === 'anime' && !validAnimeType(item.anime_type)) return null;
@@ -166,7 +172,9 @@ export function createLikesSyncFeature({ provider, repository, favorites, cardCo
   }
   function start() { if (started) return; started = true; const unbindEvents = favorites.on?.('add,remove', onFavoriteEvent) || (() => {}); const unbindState = typeof favorites.onStateChange === 'function' ? favorites.onStateChange(onStateChange) : (() => {}); unsubscribe = () => { unbindEvents(); unbindState(); }; }
   function stop() { unsubscribe?.(); unsubscribe = null; started = false; }
-  return Object.freeze({ id: 'likes-sync', start, stop, poll, reconcile, getState: () => {
+  return Object.freeze({ id: 'likes-sync', syncOrder: 10, start, stop, poll, reconcile, shouldRetry(result) {
+    return result?.state === 'failed' && retryableError(result.error || result);
+  }, getState: () => {
     const current = state();
     return {
       started,
