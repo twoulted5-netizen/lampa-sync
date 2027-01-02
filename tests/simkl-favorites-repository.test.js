@@ -127,14 +127,18 @@ test('favorites repository chunks mutations at the documented 1000-item limit', 
 
 test('favorites repository shares the library activity reader and checks account changes during snapshots', async () => {
   let sharedActivityCalls = 0;
+  const sharedActivityForces = [];
   let providerCalls = 0;
   const repo = createSimklFavoritesRepository({
     provider: provider(async () => { providerCalls += 1; return { lists: [] }; }),
-    activitiesProvider: { getActivities: async () => { sharedActivityCalls += 1; return { custom_lists: { lists: { favorites: 't1' } } }; } }
+    activitiesProvider: { getActivities: async (force) => { sharedActivityCalls += 1; sharedActivityForces.push(force); return { custom_lists: { lists: { favorites: 't1' } } }; } }
   });
   const activities = await repo.getActivities();
   assert.equal(activities.custom_lists.lists.favorites, 't1');
   assert.equal(sharedActivityCalls, 1);
+  assert.deepEqual(sharedActivityForces, [false]);
+  await repo.getActivities(true);
+  assert.deepEqual(sharedActivityForces, [false, true]);
   assert.equal(providerCalls, 0);
 
   let account = 'acct-1';
@@ -145,4 +149,16 @@ test('favorites repository shares the library activity reader and checks account
     }, () => account)
   });
   await assert.rejects(() => changing.getSnapshot(), { code: 'ACCOUNT_CONTEXT_CHANGED' });
+});
+
+test('favorites repository direct activity fallback bypasses cache when forced', async () => {
+  const calls = [];
+  const repo = createSimklFavoritesRepository({
+    provider: provider(async (_method, _path, _body, options) => { calls.push(options); return { custom_lists: { lists: { favorites: 't1' } } }; })
+  });
+
+  await repo.getActivities();
+  await repo.getActivities(true);
+  assert.equal(calls[0].cacheTtlMs, 20_000);
+  assert.equal(calls[1].cacheTtlMs, 0);
 });
