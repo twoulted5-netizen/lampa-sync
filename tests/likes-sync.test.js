@@ -236,6 +236,62 @@ test('persisted Lampa movie and TV cards recover collection without transient co
   assert.deepEqual(h.repository.remote.anime, []);
 });
 
+test('persisted clearCard-shaped TV uses a unique remote TMDB ID and removes a remotely deleted Show', async () => {
+  const h = setup({
+    local: [{ id: 'tv-123', source: 'tmdb', name: 'Título localizado', number_of_seasons: 3, first_air_date: '2021-04-01' }],
+    rememberLocal: false
+  });
+  h.storageData.set('lampa_sync_likes_sync_v1', {
+    account_id: 'acct-1',
+    initialized: true,
+    remote_activity: 'activity-0',
+    baseline: { 'shows:77': true },
+    remote: { shows: [{ ids: { simkl_id: 77, tmdb: 'tv-123' }, title: 'Original title', year: 2020 }], movies: [], anime: [] }
+  });
+  const adds = [];
+  const originalAdd = h.repository.add;
+  h.repository.add = async (items) => { adds.push(items); return originalAdd(items); };
+
+  const result = await h.feature.poll({ refreshActivities: true });
+
+  assert.equal(result.state, 'complete');
+  assert.equal(h.cards.length, 0);
+  assert.deepEqual(adds, []);
+  assert.deepEqual(h.repository.remote.shows, []);
+});
+
+test('duplicate remote Show external IDs remain unresolved and are never uploaded', async () => {
+  const h = setup({
+    local: [{ id: 'tv-duplicate', source: 'tmdb', name: 'Localized duplicate', number_of_seasons: 2, first_air_date: '2021-01-01' }],
+    remote: { shows: [
+      { ids: { simkl_id: 81, tmdb: 'tv-duplicate' }, title: 'First row', year: 2021 },
+      { ids: { simkl_id: 82, tmdb: 'tv-duplicate' }, title: 'Second row', year: 2021 }
+    ] },
+    rememberLocal: false
+  });
+  h.storageData.set('lampa_sync_likes_sync_v1', {
+    account_id: 'acct-1', initialized: true, remote_activity: 'activity-0',
+    baseline: { 'shows:81': true, 'shows:82': true },
+    remote: { shows: [
+      { ids: { simkl_id: 81, tmdb: 'tv-duplicate' }, title: 'First row', year: 2021 },
+      { ids: { simkl_id: 82, tmdb: 'tv-duplicate' }, title: 'Second row', year: 2021 }
+    ], movies: [], anime: [] }
+  });
+  const adds = [];
+  const removes = [];
+  h.repository.add = async (items) => { adds.push(items); return { ok: true }; };
+  h.repository.remove = async (items) => { removes.push(items); return { ok: true }; };
+
+  const result = await h.feature.poll({ refreshActivities: true });
+
+  assert.equal(result.state, 'unresolved');
+  assert.equal(result.unresolved.some((row) => row.unresolved === 'ambiguous:external-id'), true);
+  assert.deepEqual(adds, []);
+  assert.deepEqual(removes, []);
+  assert.equal(h.repository.remote.shows.length, 2);
+  assert.equal(h.cards.length, 1);
+});
+
 test('one unresolved favorite does not block unrelated safe reconciliation', async () => {
   const safe = { id: 'safe-1', source: 'tmdb', type: 'movie', title: 'Safe Movie', year: 2020 };
   const unknown = { id: 'unknown-1', title: 'Unknown Catalog', year: 2020 };

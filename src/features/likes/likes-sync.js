@@ -57,6 +57,19 @@ export function createLikesSyncFeature({ provider, repository, favorites, cardCo
         return { ...entry, identity: result.identity, key: key(result.identity), card: entry.card };
       }
       const scoped = unique.filter((row) => row.identity.provider.collection === result.identity.provider.collection);
+      if (result.identity.provider.collection === 'shows') {
+        const exactExternalMatches = scoped.filter((row) => Object.entries(result.identity.externalIds || {}).some(([namespace, value]) =>
+          ['tmdb', 'tvdb'].includes(namespace) && row.identity.externalIds?.[namespace] !== null &&
+          typeof row.identity.externalIds?.[namespace] !== 'undefined' &&
+          String(row.identity.externalIds[namespace]).trim() === String(value).trim()));
+        if (exactExternalMatches.length === 1) {
+          const remote = exactExternalMatches[0];
+          return { ...entry, identity: remote.identity, key: remote.key, canonical: remote, card: entry.card };
+        }
+        if (exactExternalMatches.length > 1) {
+          return { ...entry, identity: result.identity, unresolved: 'ambiguous:external-id' };
+        }
+      }
       const match = resolveMediaIdentity(result.identity, scoped.map((row) => row.identity));
       if (match.state === 'resolved') {
         const remote = scoped.find((row) => row.identity === match.candidate);
@@ -108,7 +121,18 @@ export function createLikesSyncFeature({ provider, repository, favorites, cardCo
         if (!row.identity) continue;
         const ids = row.identity.externalIds || {};
         for (const candidate of remoteCanonical) {
-          if (!candidate.identity || candidate.identity.provider.collection === row.identity.provider.collection) continue;
+          if (!candidate.identity) continue;
+          const sameShowsExternalId = row.identity.provider.collection === 'shows' &&
+            candidate.identity.provider.collection === 'shows' &&
+            Object.entries(ids).some(([name, value]) => ['tmdb', 'tvdb'].includes(name) &&
+              candidate.identity.externalIds?.[name] !== null &&
+              typeof candidate.identity.externalIds?.[name] !== 'undefined' &&
+              String(candidate.identity.externalIds[name]).trim() === String(value).trim());
+          if (sameShowsExternalId) {
+            blockedKeys.add(candidate.key);
+            continue;
+          }
+          if (candidate.identity.provider.collection === row.identity.provider.collection) continue;
           const sameProviderId = row.identity.provider.id && candidate.identity.provider.id &&
             row.identity.provider.id === candidate.identity.provider.id;
           const sameExternalId = Object.entries(ids).some(([name, value]) =>

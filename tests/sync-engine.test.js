@@ -44,6 +44,10 @@ test('Sync Engine coordinates ordered participants and central startup schedulin
   await time.advance(5_000);
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(calls.map(([id]) => id), ['watchlist-sync', 'likes-sync']);
+  assert.deepEqual(calls.map(([, options]) => options), [
+    { forceFull: false, refreshActivities: true },
+    { forceFull: false, refreshActivities: true }
+  ]);
 
   activity.value = { component: 'favorite', type: 'like' };
   activityListeners[0]({ current: activity.value, previous: { component: 'main', type: null } });

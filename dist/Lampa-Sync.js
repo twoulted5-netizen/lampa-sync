@@ -1,7 +1,7 @@
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.7-alpha.6
+ * @version 0.1.7-alpha.7
  */
 (() => {
   var __create = Object.create;
@@ -1817,7 +1817,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.7-alpha.6",
+    version: "0.1.7-alpha.7",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -7139,6 +7139,19 @@
           return { ...entry, identity: result.identity, key: key(result.identity), card: entry.card };
         }
         const scoped = unique.filter((row) => row.identity.provider.collection === result.identity.provider.collection);
+        if (result.identity.provider.collection === "shows") {
+          const exactExternalMatches = scoped.filter((row) => Object.entries(result.identity.externalIds || {}).some(([namespace, value]) => {
+            var _a, _b;
+            return ["tmdb", "tvdb"].includes(namespace) && ((_a = row.identity.externalIds) == null ? void 0 : _a[namespace]) !== null && typeof ((_b = row.identity.externalIds) == null ? void 0 : _b[namespace]) !== "undefined" && String(row.identity.externalIds[namespace]).trim() === String(value).trim();
+          }));
+          if (exactExternalMatches.length === 1) {
+            const remote = exactExternalMatches[0];
+            return { ...entry, identity: remote.identity, key: remote.key, canonical: remote, card: entry.card };
+          }
+          if (exactExternalMatches.length > 1) {
+            return { ...entry, identity: result.identity, unresolved: "ambiguous:external-id" };
+          }
+        }
         const match = resolveMediaIdentity(result.identity, scoped.map((row) => row.identity));
         if (match.state === "resolved") {
           const remote = scoped.find((row) => row.identity === match.candidate);
@@ -7251,7 +7264,16 @@
         if (!row.identity) continue;
         const ids = row.identity.externalIds || {};
         for (const candidate of remoteCanonical) {
-          if (!candidate.identity || candidate.identity.provider.collection === row.identity.provider.collection) continue;
+          if (!candidate.identity) continue;
+          const sameShowsExternalId = row.identity.provider.collection === "shows" && candidate.identity.provider.collection === "shows" && Object.entries(ids).some(([name, value]) => {
+            var _a, _b;
+            return ["tmdb", "tvdb"].includes(name) && ((_a = candidate.identity.externalIds) == null ? void 0 : _a[name]) !== null && typeof ((_b = candidate.identity.externalIds) == null ? void 0 : _b[name]) !== "undefined" && String(candidate.identity.externalIds[name]).trim() === String(value).trim();
+          });
+          if (sameShowsExternalId) {
+            blockedKeys.add(candidate.key);
+            continue;
+          }
+          if (candidate.identity.provider.collection === row.identity.provider.collection) continue;
           const sameProviderId = row.identity.provider.id && candidate.identity.provider.id && row.identity.provider.id === candidate.identity.provider.id;
           const sameExternalId = Object.entries(ids).some(([name, value]) => {
             var _a;
@@ -8419,7 +8441,7 @@
             started = true;
             startupTimer = setTimer(() => {
               startupTimer = null;
-              if (!lastCycleAt) void requestSync();
+              if (!lastCycleAt) void requestSync({ refreshActivities: true });
             }, startupDelayMs);
             if (activity == null ? void 0 : activity.onChange) unsubscribeActivity = activity.onChange(onActivityChange);
             if ((_a = root == null ? void 0 : root.document) == null ? void 0 : _a.addEventListener) {
