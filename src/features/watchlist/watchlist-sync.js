@@ -10,6 +10,27 @@ function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function errorDetails(error) {
+  return {
+    status: Number(error?.status) || 0,
+    code: String(error?.apiCode || error?.code || '').toLowerCase(),
+    message: String(error?.message || '').toLowerCase()
+  };
+}
+
+function isRateLimited(error) {
+  const details = errorDetails(error);
+  return details.status === 429 || /(?:user_limit_exceeded|rate[_ -]?limited|rate[_ -]?limit|quota)/i.test(
+    details.code + ' ' + details.message
+  );
+}
+
+function isTransient(error) {
+  if (isRateLimited(error)) return false;
+  const status = errorDetails(error).status;
+  return status === 0 || status === 408 || status === 425 || status >= 500;
+}
+
 function canonicalSimklId(ids) {
   const value = ids?.simkl ?? ids?.simkl_id ?? null;
   return value === null || typeof value === 'undefined' || value === '' ? '' : String(value);
@@ -230,6 +251,7 @@ export function createWatchlistSyncFeature({
     const task = (async () => {
       let items;
       let libraryError = null;
+      let auxiliaryRetry = false;
       try {
         items = await library.getCollections(COLLECTIONS, { forceFull, refreshActivities });
       } catch (error) {
@@ -238,14 +260,31 @@ export function createWatchlistSyncFeature({
 
       if (auxiliaryPoll) {
         try {
-          await auxiliaryPoll();
+          const result = await auxiliaryPoll();
+          if (result?.state === 'failed') {
+            const error = result.error || result;
+            auxiliaryRetry = isTransient(error);
+            log('warn', 'auxiliary_poll_failed', {
+              status: errorDetails(error).status,
+              code: errorDetails(error).code,
+              retryable: auxiliaryRetry,
+              message: String(error?.message || result.message || 'unknown').slice(0, 180)
+            });
+          }
         } catch (error) {
+          auxiliaryRetry = isTransient(error);
           log('warn', 'auxiliary_poll_failed', {
+            status: errorDetails(error).status,
+            code: errorDetails(error).code,
+            retryable: auxiliaryRetry,
             message: String(error?.message || 'unknown').slice(0, 180)
           });
         }
       }
-      if (libraryError) throw libraryError;
+      if (libraryError) {
+        libraryError.auxiliaryRetry = auxiliaryRetry;
+        throw libraryError;
+      }
       if (!accountId()) return { state: 'account-changed' };
       const report = await reconcileCollections(items);
       lastPollAt = now();
@@ -273,7 +312,7 @@ export function createWatchlistSyncFeature({
       });
       // Collisions require an identity decision; transient resolver/API failures
       // are retried with bounded backoff instead of waiting for another UI event.
-      pendingPoll = report.unresolved.length > 0 || report.failures.length > 0;
+      pendingPoll = auxiliaryRetry || report.unresolved.length > 0 || report.failures.length > 0;
       if (!pendingPoll) retryAttempt = 0;
       return { state: 'complete', ...report };
     })();
@@ -282,7 +321,7 @@ export function createWatchlistSyncFeature({
     try {
       return await task;
     } catch (error) {
-      pendingPoll = true;
+      pendingPoll = error?.auxiliaryRetry === true || !isRateLimited(error);
       log('warn', 'poll_failed', {
         status: Number(error?.status) || 0,
         code: String(error?.apiCode || error?.code || ''),

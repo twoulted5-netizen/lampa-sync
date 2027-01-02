@@ -247,7 +247,7 @@ export function createRuntime({
       await auth.exchangeDeviceCode(deviceCode);
       await refreshAccountStatus();
       settingsUI?.updateAccount?.();
-      void likesSync.poll();
+      void watchlistSync.poll({ refreshActivities: true });
       return api.getState();
     },
 

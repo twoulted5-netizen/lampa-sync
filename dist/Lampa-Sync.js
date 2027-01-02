@@ -5713,6 +5713,24 @@
   var FOCUS_REFRESH_MS = 15 * 60 * 1e3;
   var RETRY_DELAYS_MS = [15e3, 3e4, 6e4, 12e4, 24e4];
   var INITIAL_SYNC_REVISION = 6;
+  function errorDetails(error) {
+    return {
+      status: Number(error == null ? void 0 : error.status) || 0,
+      code: String((error == null ? void 0 : error.apiCode) || (error == null ? void 0 : error.code) || "").toLowerCase(),
+      message: String((error == null ? void 0 : error.message) || "").toLowerCase()
+    };
+  }
+  function isRateLimited(error) {
+    const details = errorDetails(error);
+    return details.status === 429 || /(?:user_limit_exceeded|rate[_ -]?limited|rate[_ -]?limit|quota)/i.test(
+      details.code + " " + details.message
+    );
+  }
+  function isTransient2(error) {
+    if (isRateLimited(error)) return false;
+    const status = errorDetails(error).status;
+    return status === 0 || status === 408 || status === 425 || status >= 500;
+  }
   function canonicalSimklId2(ids) {
     var _a, _b;
     const value = (_b = (_a = ids == null ? void 0 : ids.simkl) != null ? _a : ids == null ? void 0 : ids.simkl_id) != null ? _b : null;
@@ -5922,6 +5940,7 @@
         var _a;
         let items;
         let libraryError = null;
+        let auxiliaryRetry = false;
         try {
           items = await library.getCollections(COLLECTIONS3, { forceFull, refreshActivities });
         } catch (error) {
@@ -5929,14 +5948,31 @@
         }
         if (auxiliaryPoll) {
           try {
-            await auxiliaryPoll();
+            const result = await auxiliaryPoll();
+            if ((result == null ? void 0 : result.state) === "failed") {
+              const error = result.error || result;
+              auxiliaryRetry = isTransient2(error);
+              log("warn", "auxiliary_poll_failed", {
+                status: errorDetails(error).status,
+                code: errorDetails(error).code,
+                retryable: auxiliaryRetry,
+                message: String((error == null ? void 0 : error.message) || result.message || "unknown").slice(0, 180)
+              });
+            }
           } catch (error) {
+            auxiliaryRetry = isTransient2(error);
             log("warn", "auxiliary_poll_failed", {
+              status: errorDetails(error).status,
+              code: errorDetails(error).code,
+              retryable: auxiliaryRetry,
               message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180)
             });
           }
         }
-        if (libraryError) throw libraryError;
+        if (libraryError) {
+          libraryError.auxiliaryRetry = auxiliaryRetry;
+          throw libraryError;
+        }
         if (!accountId()) return { state: "account-changed" };
         const report = await reconcileCollections(items);
         lastPollAt = now();
@@ -5963,7 +5999,7 @@
           unresolved: report.unresolved.length,
           failures: report.failures.length
         });
-        pendingPoll = report.unresolved.length > 0 || report.failures.length > 0;
+        pendingPoll = auxiliaryRetry || report.unresolved.length > 0 || report.failures.length > 0;
         if (!pendingPoll) retryAttempt = 0;
         return { state: "complete", ...report };
       })();
@@ -5971,7 +6007,7 @@
       try {
         return await task;
       } catch (error) {
-        pendingPoll = true;
+        pendingPoll = (error == null ? void 0 : error.auxiliaryRetry) === true || !isRateLimited(error);
         log("warn", "poll_failed", {
           status: Number(error == null ? void 0 : error.status) || 0,
           code: String((error == null ? void 0 : error.apiCode) || (error == null ? void 0 : error.code) || ""),
@@ -8586,7 +8622,7 @@
         await auth.exchangeDeviceCode(deviceCode);
         await refreshAccountStatus();
         (_b = settingsUI == null ? void 0 : settingsUI.updateAccount) == null ? void 0 : _b.call(settingsUI);
-        void likesSync.poll();
+        void watchlistSync.poll({ refreshActivities: true });
         return api.getState();
       },
       refreshAccountStatus,
