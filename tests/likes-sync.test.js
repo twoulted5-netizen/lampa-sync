@@ -214,13 +214,14 @@ test('a cross-collection identity is unresolved rather than duplicated into the 
 });
 
 test('persisted Lampa movie and TV cards recover collection without transient context', async () => {
-  const movie = { id: 'movie-11', source: 'tmdb', type: 'movie', title: 'Persisted Movie', release_date: '2020-04-01' };
-  const show = { id: 'show-12', source: 'tmdb', media_type: 'tv', name: 'Persisted Show', first_air_date: '2021-05-01' };
+  const movie = { id: 'movie-11', source: 'tmdb', title: 'Persisted Movie', release_date: '2020-04-01' };
+  const show = { id: 'show-12', source: 'tmdb', name: 'Persisted Show', number_of_seasons: 2 };
   const h = setup({ local: [movie, show], rememberLocal: false });
   const result = await h.feature.reconcile({ forceRemote: true });
   assert.equal(result.state, 'complete');
   assert.deepEqual(h.repository.remote.movies.map((item) => item.ids.tmdb), ['movie-11']);
   assert.deepEqual(h.repository.remote.shows.map((item) => item.ids.tmdb), ['show-12']);
+  assert.deepEqual(h.repository.remote.anime, []);
 });
 
 test('one unresolved favorite does not block unrelated safe reconciliation', async () => {
