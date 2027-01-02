@@ -13,7 +13,7 @@ function validAnimeType(value) { const type = String(value || '').toLowerCase();
 function retryableError(error) {
   const status = Number(error?.status) || 0;
   const text = String(error?.apiCode || error?.code || error?.message || '');
-  if (status === 429 || /user_limit_exceeded|rate[_ -]?limited|quota/i.test(text)) return false;
+  if (status === 429 || /user_limit_exceeded|rate[_ -]?limit(?:ed)?|quota/i.test(text)) return false;
   return status === 0 || status === 408 || status === 425 || status >= 500;
 }
 function remoteEntry(item, collection) { const media = { ...item }; delete media._collection; delete media._provider_media_type; const key = collection === 'movies' ? 'movie' : collection === 'shows' ? 'show' : 'anime'; return { [key]: media, ...(collection === 'anime' ? { anime_type: item.anime_type } : {}) }; }

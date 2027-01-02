@@ -13,7 +13,7 @@ export function createSyncEngine({ provider, modules = [], activity = null, play
   const participants = [];
   let started = false, transition = null, startupTimer = null, activeListTimer = null, retryTimer = null, playbackResumeTimer = null;
   let visibilityHandler = null, unsubscribeActivity = null, unsubscribePlayback = null, playbackActive = false;
-  let lastCycleAt = 0, cyclePromise = null, trailing = null;
+  let lastCycleAt = 0, cyclePromise = null, cycleOptions = null, trailing = null;
   const retryState = new Map();
 
   for (const module of modules) {
@@ -33,7 +33,28 @@ export function createSyncEngine({ provider, modules = [], activity = null, play
   function isVisible() { return !root?.document?.hidden; }
   function currentActivity() { return typeof activity?.current === 'function' ? activity.current() : activity?.current || null; }
   function participantId(participant) { return participant?.syncParticipantId || participant?.id; }
-  function mergeOptions(left = {}, right = {}) { left = left || {}; right = right || {}; return { forceFull: left.forceFull === true || right.forceFull === true, refreshActivities: left.refreshActivities === true || right.refreshActivities === true, targets: new Set([...(left.targets || []), ...(right.targets || [])]) }; }
+  function mergeOptions(left = {}, right = {}) {
+    if (left === null) {
+      return {
+        forceFull: right?.forceFull === true,
+        refreshActivities: right?.refreshActivities === true,
+        targets: new Set(right?.targets || [])
+      };
+    }
+    right = right || {};
+    const leftTargets = new Set(left.targets || []);
+    const rightTargets = new Set(right.targets || []);
+    // An empty target set is the shared/full cycle. It must dominate any
+    // targeted request being coalesced with it.
+    const targets = !leftTargets.size || !rightTargets.size
+      ? new Set()
+      : new Set([...leftTargets, ...rightTargets]);
+    return {
+      forceFull: left.forceFull === true || right.forceFull === true,
+      refreshActivities: left.refreshActivities === true || right.refreshActivities === true,
+      targets
+    };
+  }
   function normalizeRequest(options = {}) {
     if (typeof options === 'string' || Array.isArray(options) || options instanceof Set) options = { targets: options };
     const targets = options.target || options.participant || options.participants || options.targets;
@@ -50,7 +71,11 @@ export function createSyncEngine({ provider, modules = [], activity = null, play
   function scheduleParticipantRetry(participant) {
     const id = participantId(participant);
     const previous = retryState.get(id), attempt = previous?.attempt || 0;
-    if (attempt >= RETRY_DELAYS_MS.length) return;
+    if (attempt >= RETRY_DELAYS_MS.length) {
+      retryState.delete(id);
+      scheduleRetry();
+      return;
+    }
     retryState.set(id, { attempt: attempt + 1, dueAt: now() + RETRY_DELAYS_MS[attempt] });
     log('warn', 'participant_retry_scheduled', { id, attempt: attempt + 1, delayMs: RETRY_DELAYS_MS[attempt] });
     scheduleRetry();
@@ -74,8 +99,17 @@ export function createSyncEngine({ provider, modules = [], activity = null, play
     const normalized = normalizeRequest(options);
     if (!started) return Promise.resolve({ state: 'stopped' });
     if (playbackActive) { trailing = mergeOptions(trailing, normalized); return Promise.resolve({ state: 'deferred-playback' }); }
-    if (cyclePromise) { trailing = mergeOptions(trailing, normalized); return cyclePromise; }
-    cyclePromise = runCycle(normalized).finally(() => { cyclePromise = null; if (trailing && started && !playbackActive) { const next = trailing; trailing = null; void requestSync(next); } scheduleRetry(); });
+    if (cyclePromise) {
+      trailing = mergeOptions(mergeOptions(cycleOptions, trailing), normalized);
+      return cyclePromise;
+    }
+    cycleOptions = normalized;
+    cyclePromise = runCycle(normalized).finally(() => {
+      cyclePromise = null;
+      cycleOptions = null;
+      if (trailing && started && !playbackActive) { const next = trailing; trailing = null; void requestSync(next); }
+      scheduleRetry();
+    });
     return cyclePromise;
   }
   function scheduleActiveRefresh() {

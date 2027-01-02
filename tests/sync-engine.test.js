@@ -138,3 +138,133 @@ test('Sync Engine does not own playback lifecycle and clears deferred resume on 
   await time.advance(1_000);
   assert.equal(stops, 0);
 });
+
+test('Sync Engine coalesces targeted requests by participant and preserves flags', async () => {
+  const time = clock();
+  const calls = [];
+  let release;
+  const blocked = new Promise((resolve) => { release = resolve; });
+  const make = (id) => ({
+    id, start() {}, stop() {},
+    async poll(options) { calls.push([id, options]); if (calls.length === 1) await blocked; return { state: 'complete' }; }
+  });
+  const engine = createSyncEngine({ provider: provider(), modules: [make('watchlist-sync'), make('likes-sync')],
+    now: time.now, setTimer: time.setTimer, clearTimer: time.clearTimer, startupDelayMs: 999_999 });
+  await engine.start();
+  const first = engine.poll({ targets: 'watchlist-sync' });
+  const second = engine.poll({ targets: new Set(['likes-sync']), forceFull: true, refreshActivities: true });
+  release();
+  await Promise.all([first, second]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls.map(([id]) => id), ['watchlist-sync', 'watchlist-sync', 'likes-sync']);
+  assert.deepEqual(calls.slice(1).map(([, options]) => options), [
+    { forceFull: true, refreshActivities: true },
+    { forceFull: true, refreshActivities: true }
+  ]);
+  await engine.stop();
+});
+
+test('A full request dominates a targeted request during coalescing', async () => {
+  const time = clock();
+  const calls = [];
+  let release;
+  const blocked = new Promise((resolve) => { release = resolve; });
+  const make = (id) => ({ id, start() {}, stop() {}, async poll(options) {
+    calls.push([id, options]);
+    if (calls.length === 1) await blocked;
+    return { state: 'complete' };
+  } });
+  const engine = createSyncEngine({ provider: provider(), modules: [make('watchlist-sync'), make('likes-sync')],
+    now: time.now, setTimer: time.setTimer, clearTimer: time.clearTimer, startupDelayMs: 999_999 });
+  await engine.start();
+  const full = engine.poll({ refreshActivities: true });
+  const targeted = engine.poll({ targets: 'likes-sync' });
+  release();
+  await Promise.all([full, targeted]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls.map(([id]) => id), ['watchlist-sync', 'likes-sync', 'watchlist-sync', 'likes-sync']);
+  await engine.stop();
+});
+
+test('Sync Engine runs the bounded retry sequence and removes exhausted state', async () => {
+  const time = clock();
+  let calls = 0;
+  const participant = {
+    id: 'watchlist-sync', start() {}, stop() {},
+    async poll() { calls += 1; return { state: 'failed', status: 503 }; },
+    shouldRetry(result) { return result.status >= 500; }
+  };
+  const engine = createSyncEngine({ provider: provider(), modules: [participant], startupDelayMs: 999_999,
+    now: time.now, setTimer: time.setTimer, clearTimer: time.clearTimer });
+  await engine.start();
+  await engine.poll();
+  for (const delay of RETRY_DELAYS_MS) {
+    const retryTimer = [...time.timers.values()].find((timer) => timer.delay === delay);
+    assert.ok(retryTimer);
+    await time.advance(delay);
+  }
+  assert.equal(calls, RETRY_DELAYS_MS.length + 1);
+  assert.deepEqual(engine.getState().retrying, []);
+  await engine.stop();
+  assert.equal(time.timers.size, 0);
+});
+
+test('Only mature participant retries run and the central timer re-arms for later work', async () => {
+  const time = clock();
+  const calls = [];
+  const attempts = { watchlist: 0, likes: 0 };
+  const participant = (id) => ({
+    id, start() {}, stop() {},
+    async poll() {
+      attempts[id] += 1;
+      calls.push([id, time.now()]);
+      return attempts[id] === 1 ? { state: 'failed', status: 503 } : { state: 'complete' };
+    },
+    shouldRetry(result) { return result.status >= 500; }
+  });
+  const engine = createSyncEngine({ provider: provider(), modules: [participant('watchlist'), participant('likes')],
+    startupDelayMs: 999_999, now: time.now, setTimer: time.setTimer, clearTimer: time.clearTimer });
+  await engine.start();
+  await engine.poll({ targets: 'watchlist' });
+  await time.advance(1_000);
+  await engine.poll({ targets: 'likes' });
+  await time.advance(RETRY_DELAYS_MS[0] - 1_000);
+  assert.deepEqual(calls.slice(-1).map(([id]) => id), ['watchlist']);
+  assert.equal([...time.timers.values()].some((timer) => timer.delay === 1_000), true);
+  await time.advance(999);
+  assert.equal(calls.at(-1)[0], 'watchlist');
+  await time.advance(1);
+  assert.equal(calls.at(-1)[0], 'likes');
+  assert.deepEqual(engine.getState().retrying, []);
+  await engine.stop();
+});
+
+test('Activity transitions and active refresh are feature-agnostic', async () => {
+  const time = clock();
+  const listeners = [];
+  const calls = [];
+  const document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+  const root = { document };
+  const activity = {
+    value: { component: 'main', type: null }, current() { return this.value; },
+    onChange(listener) { listeners.push(listener); return () => listeners.splice(listeners.indexOf(listener), 1); }
+  };
+  const modules = ['watchlist-sync', 'likes-sync'].map((id) => ({ id, start() {}, stop() {}, async poll(options) { calls.push([id, options]); return { state: 'complete' }; } }));
+  const engine = createSyncEngine({ provider: provider(), modules, activity, root, activeListRefreshMs: 900_000,
+    startupDelayMs: 999_999, now: time.now, setTimer: time.setTimer, clearTimer: time.clearTimer });
+  await engine.start();
+  for (const type of ['like', 'wath', 'future']) {
+    const previous = activity.value;
+    activity.value = { component: 'favorite', type };
+    listeners[0]({ current: activity.value, previous, initial: false });
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.equal(calls.length, 6);
+  assert.equal([...time.timers.values()].filter((timer) => timer.delay === 900_000).length, 1);
+  await time.advance(900_000);
+  assert.equal(calls.length, 8);
+  activity.value = { component: 'main', type: null };
+  listeners[0]({ current: activity.value, previous: { component: 'favorite', type: 'future' }, initial: false });
+  assert.equal([...time.timers.values()].some((timer) => timer.delay === 900_000), false);
+  await engine.stop();
+});

@@ -374,14 +374,14 @@ export function createWatchlistSyncFeature({
         const status = Number(result.status || result.error?.status) || 0;
         const code = String(result.code || result.error?.apiCode || result.error?.code || '');
         const message = String(result.message || result.error?.message || '');
-        return status !== 429 && !/(user_limit_exceeded|rate[_ -]?limited|quota)/i.test(code + ' ' + message) &&
+        return status !== 429 && !/(user_limit_exceeded|rate[_ -]?limit(?:ed)?|quota)/i.test(code + ' ' + message) &&
           (status === 0 || status === 408 || status === 425 || status >= 500);
       }
       if (result.collisions?.length || result.unresolved?.length) return false;
       return Array.isArray(result.failures) && result.failures.some((failure) => {
         const status = Number(failure?.status) || 0;
         const signature = String(failure?.code || '') + ' ' + String(failure?.message || '');
-        return !/(user_limit_exceeded|rate[_ -]?limited|quota)/i.test(signature) &&
+        return !/(user_limit_exceeded|rate[_ -]?limit(?:ed)?|quota)/i.test(signature) &&
           (status === 0 || status === 408 || status === 425 || status >= 500);
       });
     }

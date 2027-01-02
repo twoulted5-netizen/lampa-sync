@@ -6068,13 +6068,13 @@
           const status = Number(result.status || ((_a = result.error) == null ? void 0 : _a.status)) || 0;
           const code = String(result.code || ((_b = result.error) == null ? void 0 : _b.apiCode) || ((_c = result.error) == null ? void 0 : _c.code) || "");
           const message = String(result.message || ((_d = result.error) == null ? void 0 : _d.message) || "");
-          return status !== 429 && !/(user_limit_exceeded|rate[_ -]?limited|quota)/i.test(code + " " + message) && (status === 0 || status === 408 || status === 425 || status >= 500);
+          return status !== 429 && !/(user_limit_exceeded|rate[_ -]?limit(?:ed)?|quota)/i.test(code + " " + message) && (status === 0 || status === 408 || status === 425 || status >= 500);
         }
         if (((_e = result.collisions) == null ? void 0 : _e.length) || ((_f = result.unresolved) == null ? void 0 : _f.length)) return false;
         return Array.isArray(result.failures) && result.failures.some((failure) => {
           const status = Number(failure == null ? void 0 : failure.status) || 0;
           const signature = String((failure == null ? void 0 : failure.code) || "") + " " + String((failure == null ? void 0 : failure.message) || "");
-          return !/(user_limit_exceeded|rate[_ -]?limited|quota)/i.test(signature) && (status === 0 || status === 408 || status === 425 || status >= 500);
+          return !/(user_limit_exceeded|rate[_ -]?limit(?:ed)?|quota)/i.test(signature) && (status === 0 || status === 408 || status === 425 || status >= 500);
         });
       }
     });
@@ -7047,7 +7047,7 @@
   function retryableError(error) {
     const status = Number(error == null ? void 0 : error.status) || 0;
     const text = String((error == null ? void 0 : error.apiCode) || (error == null ? void 0 : error.code) || (error == null ? void 0 : error.message) || "");
-    if (status === 429 || /user_limit_exceeded|rate[_ -]?limited|quota/i.test(text)) return false;
+    if (status === 429 || /user_limit_exceeded|rate[_ -]?limit(?:ed)?|quota/i.test(text)) return false;
     return status === 0 || status === 408 || status === 425 || status >= 500;
   }
   function remoteEntry(item, collection) {
@@ -8183,7 +8183,7 @@
     const participants = [];
     let started = false, transition = null, startupTimer = null, activeListTimer = null, retryTimer = null, playbackResumeTimer = null;
     let visibilityHandler = null, unsubscribeActivity = null, unsubscribePlayback = null, playbackActive = false;
-    let lastCycleAt = 0, cyclePromise = null, trailing = null;
+    let lastCycleAt = 0, cyclePromise = null, cycleOptions = null, trailing = null;
     const retryState = /* @__PURE__ */ new Map();
     for (const module of modules) {
       if (!module || typeof module.id !== "string" || typeof module.start !== "function") throw new TypeError("Every feature module must expose id and start()");
@@ -8213,9 +8213,22 @@
       return (participant == null ? void 0 : participant.syncParticipantId) || (participant == null ? void 0 : participant.id);
     }
     function mergeOptions(left = {}, right = {}) {
-      left = left || {};
+      if (left === null) {
+        return {
+          forceFull: (right == null ? void 0 : right.forceFull) === true,
+          refreshActivities: (right == null ? void 0 : right.refreshActivities) === true,
+          targets: new Set((right == null ? void 0 : right.targets) || [])
+        };
+      }
       right = right || {};
-      return { forceFull: left.forceFull === true || right.forceFull === true, refreshActivities: left.refreshActivities === true || right.refreshActivities === true, targets: /* @__PURE__ */ new Set([...left.targets || [], ...right.targets || []]) };
+      const leftTargets = new Set(left.targets || []);
+      const rightTargets = new Set(right.targets || []);
+      const targets = !leftTargets.size || !rightTargets.size ? /* @__PURE__ */ new Set() : /* @__PURE__ */ new Set([...leftTargets, ...rightTargets]);
+      return {
+        forceFull: left.forceFull === true || right.forceFull === true,
+        refreshActivities: left.refreshActivities === true || right.refreshActivities === true,
+        targets
+      };
     }
     function normalizeRequest(options = {}) {
       if (typeof options === "string" || Array.isArray(options) || options instanceof Set) options = { targets: options };
@@ -8238,7 +8251,11 @@
     function scheduleParticipantRetry(participant) {
       const id = participantId(participant);
       const previous = retryState.get(id), attempt = (previous == null ? void 0 : previous.attempt) || 0;
-      if (attempt >= RETRY_DELAYS_MS.length) return;
+      if (attempt >= RETRY_DELAYS_MS.length) {
+        retryState.delete(id);
+        scheduleRetry();
+        return;
+      }
       retryState.set(id, { attempt: attempt + 1, dueAt: now() + RETRY_DELAYS_MS[attempt] });
       log("warn", "participant_retry_scheduled", { id, attempt: attempt + 1, delayMs: RETRY_DELAYS_MS[attempt] });
       scheduleRetry();
@@ -8270,11 +8287,13 @@
         return Promise.resolve({ state: "deferred-playback" });
       }
       if (cyclePromise) {
-        trailing = mergeOptions(trailing, normalized);
+        trailing = mergeOptions(mergeOptions(cycleOptions, trailing), normalized);
         return cyclePromise;
       }
+      cycleOptions = normalized;
       cyclePromise = runCycle(normalized).finally(() => {
         cyclePromise = null;
+        cycleOptions = null;
         if (trailing && started && !playbackActive) {
           const next = trailing;
           trailing = null;
