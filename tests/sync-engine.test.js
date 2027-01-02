@@ -234,7 +234,7 @@ test('Sync Engine coalesces targeted requests by participant and preserves flags
     id, start() {}, stop() {},
     async poll(options) { calls.push([id, options]); if (calls.length === 1) await blocked; return { state: 'complete' }; }
   });
-  const engine = createSyncEngine({ provider: provider(), modules: [make('watchlist-sync'), make('likes-sync')],
+  const engine = createSyncEngine({ provider: provider(), modules: [make('watchlist-sync'), make('likes-sync'), make('history-sync')],
     now: time.now, setTimer: time.setTimer, clearTimer: time.clearTimer, startupDelayMs: 999_999 });
   await engine.start();
   const first = engine.poll({ targets: 'watchlist-sync' });
@@ -242,11 +242,30 @@ test('Sync Engine coalesces targeted requests by participant and preserves flags
   release();
   await Promise.all([first, second]);
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(calls.map(([id]) => id), ['watchlist-sync', 'watchlist-sync', 'likes-sync']);
-  assert.deepEqual(calls.slice(1).map(([, options]) => options), [
-    { forceFull: true, refreshActivities: true },
-    { forceFull: true, refreshActivities: true }
-  ]);
+  assert.deepEqual(calls.map(([id]) => id), ['watchlist-sync', 'likes-sync']);
+  assert.deepEqual(calls.slice(1).map(([, options]) => options), [{ forceFull: true, refreshActivities: true }]);
+  await engine.stop();
+});
+
+test('Sync Engine unions multiple targeted trailing requests without rerunning the in-flight target', async () => {
+  const time = clock();
+  const calls = [];
+  let release;
+  const blocked = new Promise((resolve) => { release = resolve; });
+  const make = (id) => ({
+    id, start() {}, stop() {},
+    async poll(options) { calls.push([id, options]); if (calls.length === 1) await blocked; return { state: 'complete' }; }
+  });
+  const engine = createSyncEngine({ provider: provider(), modules: [make('watchlist-sync'), make('likes-sync'), make('history-sync')],
+    now: time.now, setTimer: time.setTimer, clearTimer: time.clearTimer, startupDelayMs: 999_999 });
+  await engine.start();
+  const first = engine.poll({ targets: 'watchlist-sync' });
+  const likes = engine.poll({ targets: 'likes-sync' });
+  const history = engine.poll({ targets: 'history-sync' });
+  release();
+  await Promise.all([first, likes, history]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls.map(([id]) => id), ['watchlist-sync', 'likes-sync', 'history-sync']);
   await engine.stop();
 });
 
@@ -260,7 +279,7 @@ test('A full request dominates a targeted request during coalescing', async () =
     if (calls.length === 1) await blocked;
     return { state: 'complete' };
   } });
-  const engine = createSyncEngine({ provider: provider(), modules: [make('watchlist-sync'), make('likes-sync')],
+  const engine = createSyncEngine({ provider: provider(), modules: [make('watchlist-sync'), make('likes-sync'), make('history-sync')],
     now: time.now, setTimer: time.setTimer, clearTimer: time.clearTimer, startupDelayMs: 999_999 });
   await engine.start();
   const full = engine.poll({ refreshActivities: true });
@@ -268,7 +287,7 @@ test('A full request dominates a targeted request during coalescing', async () =
   release();
   await Promise.all([full, targeted]);
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(calls.map(([id]) => id), ['watchlist-sync', 'likes-sync', 'watchlist-sync', 'likes-sync']);
+  assert.deepEqual(calls.map(([id]) => id), ['watchlist-sync', 'likes-sync', 'history-sync', 'watchlist-sync', 'likes-sync', 'history-sync']);
   await engine.stop();
 });
 

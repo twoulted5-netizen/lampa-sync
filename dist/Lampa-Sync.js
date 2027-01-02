@@ -8212,15 +8212,18 @@
     function participantId(participant) {
       return (participant == null ? void 0 : participant.syncParticipantId) || (participant == null ? void 0 : participant.id);
     }
-    function mergeOptions(left = {}, right = {}) {
-      if (left === null) {
-        return {
-          forceFull: (right == null ? void 0 : right.forceFull) === true,
-          refreshActivities: (right == null ? void 0 : right.refreshActivities) === true,
-          targets: new Set((right == null ? void 0 : right.targets) || [])
-        };
-      }
-      right = right || {};
+    function mergeOptions(left, right) {
+      if (left == null && right == null) return null;
+      if (left == null) return {
+        forceFull: right.forceFull === true,
+        refreshActivities: right.refreshActivities === true,
+        targets: new Set(right.targets || [])
+      };
+      if (right == null) return {
+        forceFull: left.forceFull === true,
+        refreshActivities: left.refreshActivities === true,
+        targets: new Set(left.targets || [])
+      };
       const leftTargets = new Set(left.targets || []);
       const rightTargets = new Set(right.targets || []);
       const targets = !leftTargets.size || !rightTargets.size ? /* @__PURE__ */ new Set() : /* @__PURE__ */ new Set([...leftTargets, ...rightTargets]);
@@ -8229,6 +8232,9 @@
         refreshActivities: left.refreshActivities === true || right.refreshActivities === true,
         targets
       };
+    }
+    function mergePending(cycle, pending, incoming) {
+      return (cycle == null ? void 0 : cycle.targets.size) === 0 ? mergeOptions(mergeOptions(cycle, pending), incoming) : mergeOptions(pending, incoming);
     }
     function normalizeRequest(options = {}) {
       if (typeof options === "string" || Array.isArray(options) || options instanceof Set) options = { targets: options };
@@ -8283,11 +8289,11 @@
       const normalized = normalizeRequest(options);
       if (!started) return Promise.resolve({ state: "stopped" });
       if (playbackActive) {
-        trailing = mergeOptions(mergeOptions(cycleOptions, trailing), normalized);
+        trailing = mergePending(cycleOptions, trailing, normalized);
         return Promise.resolve({ state: "deferred-playback" });
       }
       if (cyclePromise) {
-        trailing = mergeOptions(mergeOptions(cycleOptions, trailing), normalized);
+        trailing = mergePending(cycleOptions, trailing, normalized);
         return cyclePromise;
       }
       cycleOptions = normalized;

@@ -33,15 +33,18 @@ export function createSyncEngine({ provider, modules = [], activity = null, play
   function isVisible() { return !root?.document?.hidden; }
   function currentActivity() { return typeof activity?.current === 'function' ? activity.current() : activity?.current || null; }
   function participantId(participant) { return participant?.syncParticipantId || participant?.id; }
-  function mergeOptions(left = {}, right = {}) {
-    if (left === null) {
-      return {
-        forceFull: right?.forceFull === true,
-        refreshActivities: right?.refreshActivities === true,
-        targets: new Set(right?.targets || [])
-      };
-    }
-    right = right || {};
+  function mergeOptions(left, right) {
+    if (left == null && right == null) return null;
+    if (left == null) return {
+      forceFull: right.forceFull === true,
+      refreshActivities: right.refreshActivities === true,
+      targets: new Set(right.targets || [])
+    };
+    if (right == null) return {
+      forceFull: left.forceFull === true,
+      refreshActivities: left.refreshActivities === true,
+      targets: new Set(left.targets || [])
+    };
     const leftTargets = new Set(left.targets || []);
     const rightTargets = new Set(right.targets || []);
     // An empty target set is the shared/full cycle. It must dominate any
@@ -54,6 +57,14 @@ export function createSyncEngine({ provider, modules = [], activity = null, play
       refreshActivities: left.refreshActivities === true || right.refreshActivities === true,
       targets
     };
+  }
+  function mergePending(cycle, pending, incoming) {
+    // A full in-flight cycle is an intent token that must carry through to
+    // trailing work. A targeted cycle has already covered its targets, so only
+    // new pending requests belong in the next cycle.
+    return cycle?.targets.size === 0
+      ? mergeOptions(mergeOptions(cycle, pending), incoming)
+      : mergeOptions(pending, incoming);
   }
   function normalizeRequest(options = {}) {
     if (typeof options === 'string' || Array.isArray(options) || options instanceof Set) options = { targets: options };
@@ -99,11 +110,11 @@ export function createSyncEngine({ provider, modules = [], activity = null, play
     const normalized = normalizeRequest(options);
     if (!started) return Promise.resolve({ state: 'stopped' });
     if (playbackActive) {
-      trailing = mergeOptions(mergeOptions(cycleOptions, trailing), normalized);
+      trailing = mergePending(cycleOptions, trailing, normalized);
       return Promise.resolve({ state: 'deferred-playback' });
     }
     if (cyclePromise) {
-      trailing = mergeOptions(mergeOptions(cycleOptions, trailing), normalized);
+      trailing = mergePending(cycleOptions, trailing, normalized);
       return cyclePromise;
     }
     cycleOptions = normalized;
