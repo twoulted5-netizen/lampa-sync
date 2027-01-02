@@ -1,7 +1,7 @@
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.7-alpha.3
+ * @version 0.1.7-alpha.4
  */
 (() => {
   var __create = Object.create;
@@ -1817,7 +1817,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.7-alpha.3",
+    version: "0.1.7-alpha.4",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -5745,6 +5745,7 @@
     activity = null,
     playback,
     storage,
+    auxiliaryPoll = null,
     logger = null,
     root = typeof window !== "undefined" ? window : null,
     now = () => Date.now(),
@@ -5759,6 +5760,7 @@
     if (activity && typeof activity.onChange !== "function") throw new TypeError("Lampa activity adapter is invalid");
     if (!playback || typeof playback.onEvent !== "function") throw new TypeError("Shared playback adapter is required");
     if (!storage || typeof storage.get !== "function") throw new TypeError("Storage adapter is required");
+    if (auxiliaryPoll !== null && typeof auxiliaryPoll !== "function") throw new TypeError("Auxiliary poll callback is invalid");
     let started = false;
     let playerActive = false;
     let pendingPoll = false;
@@ -5918,7 +5920,23 @@
       }
       const task = (async () => {
         var _a;
-        const items = await library.getCollections(COLLECTIONS3, { forceFull, refreshActivities });
+        let items;
+        let libraryError = null;
+        try {
+          items = await library.getCollections(COLLECTIONS3, { forceFull, refreshActivities });
+        } catch (error) {
+          libraryError = error;
+        }
+        if (auxiliaryPoll) {
+          try {
+            await auxiliaryPoll();
+          } catch (error) {
+            log("warn", "auxiliary_poll_failed", {
+              message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180)
+            });
+          }
+        }
+        if (libraryError) throw libraryError;
         if (!accountId()) return { state: "account-changed" };
         const report = await reconcileCollections(items);
         lastPollAt = now();
@@ -7136,9 +7154,9 @@
   function key(identity) {
     return identity.provider.collection + ":" + (identity.provider.id || Object.entries(identity.externalIds || {}).sort().map(([k, v]) => k + "=" + v).join("&") + ":" + identity.title.toLowerCase() + ":" + String(identity.year || ""));
   }
-  function createLikesSyncFeature({ provider, repository, favorites, cardContext, mediaResolver, storage, logger = null, root = typeof window === "undefined" ? null : window, now = () => Date.now() } = {}) {
+  function createLikesSyncFeature({ provider, repository, favorites, cardContext, mediaResolver, storage, logger = null, now = () => Date.now() } = {}) {
     if (!(provider == null ? void 0 : provider.getAccountId) || !(repository == null ? void 0 : repository.getSnapshot) || !(favorites == null ? void 0 : favorites.get) || !(cardContext == null ? void 0 : cardContext.resolve) || !(mediaResolver == null ? void 0 : mediaResolver.resolve) || !(storage == null ? void 0 : storage.get) || !(storage == null ? void 0 : storage.set)) throw new TypeError("Likes sync dependencies are required");
-    let started = false, inFlight = null, queued = false, queuedForceRemote = false, unsubscribe = null, visibilityHandler = null;
+    let started = false, inFlight = null, queued = false, queuedForceRemote = false, unsubscribe = null;
     let internalWrites = 0;
     function account() {
       return String(provider.getAccountId() || "");
@@ -7426,8 +7444,8 @@
       pendingUserChangeAt = 0;
       if (fresh) return reconcile({ forceRemote: false });
     }
-    async function start() {
-      var _a, _b, _c;
+    function start() {
+      var _a;
       if (started) return;
       started = true;
       const unbindEvents = ((_a = favorites.on) == null ? void 0 : _a.call(favorites, "add,remove", onFavoriteEvent)) || (() => {
@@ -7438,19 +7456,10 @@
         unbindEvents();
         unbindState();
       };
-      if (!((_b = root == null ? void 0 : root.document) == null ? void 0 : _b.hidden)) await poll();
-      if ((_c = root == null ? void 0 : root.document) == null ? void 0 : _c.addEventListener) {
-        visibilityHandler = () => {
-          if (!root.document.hidden) void poll();
-        };
-        root.document.addEventListener("visibilitychange", visibilityHandler);
-      }
     }
     function stop() {
       unsubscribe == null ? void 0 : unsubscribe();
       unsubscribe = null;
-      if (visibilityHandler) root.document.removeEventListener("visibilitychange", visibilityHandler);
-      visibilityHandler = null;
       started = false;
     }
     return Object.freeze({ id: "likes-sync", start, stop, poll, reconcile, getState: () => {
@@ -8474,6 +8483,7 @@
       activity,
       playback,
       storage,
+      auxiliaryPoll: () => likesSync.poll(),
       logger: runtimeLogger,
       root
     });

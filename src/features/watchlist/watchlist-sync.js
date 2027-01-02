@@ -47,6 +47,7 @@ export function createWatchlistSyncFeature({
   activity = null,
   playback,
   storage,
+  auxiliaryPoll = null,
   logger = null,
   root = typeof window !== 'undefined' ? window : null,
   now = () => Date.now(),
@@ -61,6 +62,7 @@ export function createWatchlistSyncFeature({
   if (activity && typeof activity.onChange !== 'function') throw new TypeError('Lampa activity adapter is invalid');
   if (!playback || typeof playback.onEvent !== 'function') throw new TypeError('Shared playback adapter is required');
   if (!storage || typeof storage.get !== 'function') throw new TypeError('Storage adapter is required');
+  if (auxiliaryPoll !== null && typeof auxiliaryPoll !== 'function') throw new TypeError('Auxiliary poll callback is invalid');
 
   let started = false;
   let playerActive = false;
@@ -226,7 +228,24 @@ export function createWatchlistSyncFeature({
     }
 
     const task = (async () => {
-      const items = await library.getCollections(COLLECTIONS, { forceFull, refreshActivities });
+      let items;
+      let libraryError = null;
+      try {
+        items = await library.getCollections(COLLECTIONS, { forceFull, refreshActivities });
+      } catch (error) {
+        libraryError = error;
+      }
+
+      if (auxiliaryPoll) {
+        try {
+          await auxiliaryPoll();
+        } catch (error) {
+          log('warn', 'auxiliary_poll_failed', {
+            message: String(error?.message || 'unknown').slice(0, 180)
+          });
+        }
+      }
+      if (libraryError) throw libraryError;
       if (!accountId()) return { state: 'account-changed' };
       const report = await reconcileCollections(items);
       lastPollAt = now();

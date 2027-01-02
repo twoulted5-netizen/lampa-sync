@@ -4030,6 +4030,7 @@ test('Opening Lampa Later triggers a fresh reconciliation and refreshes the visi
   let listRefreshes = 0;
   let optionsSeen = null;
   const imported = [];
+  let auxiliaryPolls = 0;
   const saved = { account_id: '101', links: {}, initial_sync_completed_at: '' };
   const feature = createWatchlistSyncFeature({
     library: {
@@ -4049,6 +4050,7 @@ test('Opening Lampa Later triggers a fresh reconciliation and refreshes the visi
     },
     favorites: { get: () => [] },
     mediaResolver: { resolve: async () => card },
+    auxiliaryPoll: async () => { auxiliaryPolls += 1; },
     activity: {
       onChange(listener) { activityListener = listener; return () => { activityListener = null; }; },
       refreshWatchLater() { listRefreshes += 1; return true; }
@@ -4065,6 +4067,7 @@ test('Opening Lampa Later triggers a fresh reconciliation and refreshes the visi
   const result = await activityListener({ watchLaterActive: true });
 
   assert.equal(result.state, 'complete');
+  assert.equal(auxiliaryPolls, 1);
   assert.equal(optionsSeen.refreshActivities, true);
   assert.equal(optionsSeen.forceFull, false);
   assert.deepEqual(optionsSeen.collections, ['shows', 'movies', 'anime']);
@@ -4074,6 +4077,35 @@ test('Opening Lampa Later triggers a fresh reconciliation and refreshes the visi
   assert.equal(listRefreshes, 1);
   feature.stop();
   assert.equal(activityListener, null);
+});
+
+test('Watchlist polling isolates auxiliary Like failures and still completes its own reconciliation', async () => {
+  const { createWatchlistSyncFeature } = await import('../src/features/watchlist/watchlist-sync.js');
+  const playback = createFakePlayback();
+  let libraryCalls = 0;
+  let saved = { account_id: '101', links: {} };
+  const feature = createWatchlistSyncFeature({
+    library: {
+      getAccountId: () => '101',
+      async getCollections() { libraryCalls += 1; return { movies: [], shows: [], anime: [] }; }
+    },
+    watchlist: {
+      getLocalState: () => structuredClone(saved),
+      saveLocalState: (value) => { saved = structuredClone(value); },
+      importFromProvider: async () => ({ state: 'already-present' })
+    },
+    favorites: { get: () => [] },
+    mediaResolver: { resolve: async () => null },
+    auxiliaryPoll: async () => { throw new Error('Like endpoint failed'); },
+    playback,
+    storage: createStorageAdapter(fakeStorage({}))
+  });
+
+  feature.start();
+  const report = await feature.poll();
+  assert.equal(report.state, 'complete');
+  assert.equal(libraryCalls, 1);
+  feature.stop();
 });
 
 test('Later stays synchronized with a low-frequency refresh while its screen remains open', async () => {

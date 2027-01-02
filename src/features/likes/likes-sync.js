@@ -17,9 +17,9 @@ function remoteIdentity(item, collection) {
 }
 function key(identity) { return identity.provider.collection + ':' + (identity.provider.id || Object.entries(identity.externalIds || {}).sort().map(([k, v]) => k + '=' + v).join('&') + ':' + identity.title.toLowerCase() + ':' + String(identity.year || '')); }
 
-export function createLikesSyncFeature({ provider, repository, favorites, cardContext, mediaResolver, storage, logger = null, root = typeof window === 'undefined' ? null : window, now = () => Date.now() } = {}) {
+export function createLikesSyncFeature({ provider, repository, favorites, cardContext, mediaResolver, storage, logger = null, now = () => Date.now() } = {}) {
   if (!provider?.getAccountId || !repository?.getSnapshot || !favorites?.get || !cardContext?.resolve || !mediaResolver?.resolve || !storage?.get || !storage?.set) throw new TypeError('Likes sync dependencies are required');
-  let started = false, inFlight = null, queued = false, queuedForceRemote = false, unsubscribe = null, visibilityHandler = null;
+  let started = false, inFlight = null, queued = false, queuedForceRemote = false, unsubscribe = null;
   let internalWrites = 0;
   function account() { return String(provider.getAccountId() || ''); }
   function assertAccount(expected) { if (account() !== expected) { const error = new Error('Simkl account changed during likes synchronization'); error.code = 'ACCOUNT_CONTEXT_CHANGED'; throw error; } }
@@ -164,8 +164,8 @@ export function createLikesSyncFeature({ provider, repository, favorites, cardCo
     pendingUserChangeAt = 0;
     if (fresh) return reconcile({ forceRemote: false });
   }
-  async function start() { if (started) return; started = true; const unbindEvents = favorites.on?.('add,remove', onFavoriteEvent) || (() => {}); const unbindState = typeof favorites.onStateChange === 'function' ? favorites.onStateChange(onStateChange) : (() => {}); unsubscribe = () => { unbindEvents(); unbindState(); }; if (!root?.document?.hidden) await poll(); if (root?.document?.addEventListener) { visibilityHandler = () => { if (!root.document.hidden) void poll(); }; root.document.addEventListener('visibilitychange', visibilityHandler); } }
-  function stop() { unsubscribe?.(); unsubscribe = null; if (visibilityHandler) root.document.removeEventListener('visibilitychange', visibilityHandler); visibilityHandler = null; started = false; }
+  function start() { if (started) return; started = true; const unbindEvents = favorites.on?.('add,remove', onFavoriteEvent) || (() => {}); const unbindState = typeof favorites.onStateChange === 'function' ? favorites.onStateChange(onStateChange) : (() => {}); unsubscribe = () => { unbindEvents(); unbindState(); }; }
+  function stop() { unsubscribe?.(); unsubscribe = null; started = false; }
   return Object.freeze({ id: 'likes-sync', start, stop, poll, reconcile, getState: () => {
     const current = state();
     return {
