@@ -8283,7 +8283,7 @@
       const normalized = normalizeRequest(options);
       if (!started) return Promise.resolve({ state: "stopped" });
       if (playbackActive) {
-        trailing = mergeOptions(trailing, normalized);
+        trailing = mergeOptions(mergeOptions(cycleOptions, trailing), normalized);
         return Promise.resolve({ state: "deferred-playback" });
       }
       if (cyclePromise) {
@@ -8353,6 +8353,45 @@
       started = false;
       return errors;
     }
+    async function cleanup({ stopModules = true } = {}) {
+      var _a;
+      for (const timer of ["startupTimer", "activeListTimer", "retryTimer", "playbackResumeTimer"]) {
+        if (timer === "startupTimer" && startupTimer !== null) clearTimer(startupTimer);
+        if (timer === "activeListTimer" && activeListTimer !== null) clearTimer(activeListTimer);
+        if (timer === "retryTimer" && retryTimer !== null) clearTimer(retryTimer);
+        if (timer === "playbackResumeTimer" && playbackResumeTimer !== null) clearTimer(playbackResumeTimer);
+      }
+      startupTimer = activeListTimer = retryTimer = playbackResumeTimer = null;
+      try {
+        unsubscribeActivity == null ? void 0 : unsubscribeActivity();
+      } catch (error) {
+        log("warn", "activity_unsubscribe_failed", { message: (error == null ? void 0 : error.message) || "unknown" });
+      }
+      unsubscribeActivity = null;
+      if (((_a = root == null ? void 0 : root.document) == null ? void 0 : _a.removeEventListener) && visibilityHandler) {
+        try {
+          root.document.removeEventListener("visibilitychange", visibilityHandler);
+        } catch (error) {
+          log("warn", "visibility_unsubscribe_failed", { message: (error == null ? void 0 : error.message) || "unknown" });
+        }
+      }
+      visibilityHandler = null;
+      try {
+        unsubscribePlayback == null ? void 0 : unsubscribePlayback();
+      } catch (error) {
+        log("warn", "playback_unsubscribe_failed", { message: (error == null ? void 0 : error.message) || "unknown" });
+      }
+      unsubscribePlayback = null;
+      trailing = null;
+      cycleOptions = null;
+      retryState.clear();
+      playbackActive = false;
+      if (!stopModules) {
+        started = false;
+        return [];
+      }
+      return stopStartedModules();
+    }
     return Object.freeze({
       provider: activeProvider,
       requestSync,
@@ -8383,9 +8422,7 @@
             }
           } catch (error) {
             log("error", "feature_start_failed", { id: (currentModule == null ? void 0 : currentModule.id) || "unknown", message: (error == null ? void 0 : error.message) || "unknown" });
-            await stopStartedModules();
-            unsubscribePlayback == null ? void 0 : unsubscribePlayback();
-            unsubscribePlayback = null;
+            await cleanup();
             throw error;
           } finally {
             transition = null;
@@ -8394,24 +8431,9 @@
         return transition;
       },
       async stop() {
-        var _a;
         if (transition) await transition;
         if (!started && !startedModules.length) return;
-        if (startupTimer !== null) clearTimer(startupTimer);
-        if (activeListTimer !== null) clearTimer(activeListTimer);
-        if (retryTimer !== null) clearTimer(retryTimer);
-        if (playbackResumeTimer !== null) clearTimer(playbackResumeTimer);
-        startupTimer = activeListTimer = retryTimer = playbackResumeTimer = null;
-        unsubscribeActivity == null ? void 0 : unsubscribeActivity();
-        unsubscribeActivity = null;
-        if (((_a = root == null ? void 0 : root.document) == null ? void 0 : _a.removeEventListener) && visibilityHandler) root.document.removeEventListener("visibilitychange", visibilityHandler);
-        visibilityHandler = null;
-        unsubscribePlayback == null ? void 0 : unsubscribePlayback();
-        unsubscribePlayback = null;
-        const errors = await stopStartedModules();
-        trailing = null;
-        retryState.clear();
-        playbackActive = false;
+        const errors = await cleanup();
         if (errors.length) {
           const error = new Error("One or more feature modules failed to stop");
           error.code = "FEATURE_STOP_FAILED";

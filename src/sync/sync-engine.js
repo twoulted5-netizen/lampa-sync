@@ -98,7 +98,10 @@ export function createSyncEngine({ provider, modules = [], activity = null, play
   function requestSync(options = {}) {
     const normalized = normalizeRequest(options);
     if (!started) return Promise.resolve({ state: 'stopped' });
-    if (playbackActive) { trailing = mergeOptions(trailing, normalized); return Promise.resolve({ state: 'deferred-playback' }); }
+    if (playbackActive) {
+      trailing = mergeOptions(mergeOptions(cycleOptions, trailing), normalized);
+      return Promise.resolve({ state: 'deferred-playback' });
+    }
     if (cyclePromise) {
       trailing = mergeOptions(mergeOptions(cycleOptions, trailing), normalized);
       return cyclePromise;
@@ -151,6 +154,30 @@ export function createSyncEngine({ provider, modules = [], activity = null, play
     started = false;
     return errors;
   }
+  async function cleanup({ stopModules = true } = {}) {
+    for (const timer of ['startupTimer', 'activeListTimer', 'retryTimer', 'playbackResumeTimer']) {
+      if (timer === 'startupTimer' && startupTimer !== null) clearTimer(startupTimer);
+      if (timer === 'activeListTimer' && activeListTimer !== null) clearTimer(activeListTimer);
+      if (timer === 'retryTimer' && retryTimer !== null) clearTimer(retryTimer);
+      if (timer === 'playbackResumeTimer' && playbackResumeTimer !== null) clearTimer(playbackResumeTimer);
+    }
+    startupTimer = activeListTimer = retryTimer = playbackResumeTimer = null;
+    try { unsubscribeActivity?.(); } catch (error) { log('warn', 'activity_unsubscribe_failed', { message: error?.message || 'unknown' }); }
+    unsubscribeActivity = null;
+    if (root?.document?.removeEventListener && visibilityHandler) {
+      try { root.document.removeEventListener('visibilitychange', visibilityHandler); }
+      catch (error) { log('warn', 'visibility_unsubscribe_failed', { message: error?.message || 'unknown' }); }
+    }
+    visibilityHandler = null;
+    try { unsubscribePlayback?.(); } catch (error) { log('warn', 'playback_unsubscribe_failed', { message: error?.message || 'unknown' }); }
+    unsubscribePlayback = null;
+    trailing = null;
+    cycleOptions = null;
+    retryState.clear();
+    playbackActive = false;
+    if (!stopModules) { started = false; return []; }
+    return stopStartedModules();
+  }
   return Object.freeze({
     provider: activeProvider, requestSync, poll: requestSync,
     async start(context = {}) {
@@ -164,18 +191,18 @@ export function createSyncEngine({ provider, modules = [], activity = null, play
           startupTimer = setTimer(() => { startupTimer = null; if (!lastCycleAt) void requestSync(); }, startupDelayMs);
           if (activity?.onChange) unsubscribeActivity = activity.onChange(onActivityChange);
           if (root?.document?.addEventListener) { visibilityHandler = onVisibilityChange; root.document.addEventListener('visibilitychange', visibilityHandler); }
-        } catch (error) { log('error', 'feature_start_failed', { id: currentModule?.id || 'unknown', message: error?.message || 'unknown' }); await stopStartedModules(); unsubscribePlayback?.(); unsubscribePlayback = null; throw error; }
+        } catch (error) {
+          log('error', 'feature_start_failed', { id: currentModule?.id || 'unknown', message: error?.message || 'unknown' });
+          await cleanup();
+          throw error;
+        }
         finally { transition = null; }
       })();
       return transition;
     },
     async stop() {
       if (transition) await transition; if (!started && !startedModules.length) return;
-      if (startupTimer !== null) clearTimer(startupTimer); if (activeListTimer !== null) clearTimer(activeListTimer); if (retryTimer !== null) clearTimer(retryTimer); if (playbackResumeTimer !== null) clearTimer(playbackResumeTimer);
-      startupTimer = activeListTimer = retryTimer = playbackResumeTimer = null; unsubscribeActivity?.(); unsubscribeActivity = null;
-      if (root?.document?.removeEventListener && visibilityHandler) root.document.removeEventListener('visibilitychange', visibilityHandler);
-      visibilityHandler = null; unsubscribePlayback?.(); unsubscribePlayback = null;
-      const errors = await stopStartedModules(); trailing = null; retryState.clear(); playbackActive = false;
+      const errors = await cleanup();
       if (errors.length) { const error = new Error('One or more feature modules failed to stop'); error.code = 'FEATURE_STOP_FAILED'; error.failures = errors; throw error; }
     },
     listModules() { return [...registered.keys()]; }, listParticipants() { return participants.map(participantId); }, isStarted() { return started; }, getStartedModules() { return startedModules.map((module) => module.id); }, getState() { return { started, lastCycleAt, playbackActive, retrying: [...retryState.keys()] }; }

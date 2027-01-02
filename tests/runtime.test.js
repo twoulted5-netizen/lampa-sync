@@ -697,7 +697,7 @@ test('Runtime exposes Simkl quota headers received during an existing account re
   await runtime.stop();
 });
 
-test('Runtime device authorization refreshes Watch Later through the shared activity refresh', async () => {
+test('Runtime device authorization refreshes shared sync participants through the coordinator', async () => {
   const { createRuntime } = await import('../src/runtime/create-runtime.js');
   const native = fakeStorage({ lampa_sync_simkl_client_id: 'test-client' });
   const requests = [];
@@ -739,7 +739,7 @@ test('Runtime device authorization refreshes Watch Later through the shared acti
   await new Promise((resolve) => setImmediate(resolve));
 
   assert.equal(requests.filter((path) => path === '/sync/activities').length, 1,
-    'authorization should use the shared Watch Later refresh rather than a standalone Likes poll');
+    'authorization should use the shared participant refresh rather than a standalone Likes poll');
   await runtime.stop();
 });
 
@@ -4044,7 +4044,7 @@ test('Simkl library refreshes activities on Later entry without discarding cache
 
 
 
-test('Confirmed Simkl scrobble stop notifies Later sync after API success', async () => {
+test('Confirmed Simkl scrobble stop invokes its configured shared sync callback after API success', async () => {
   const { createScrobblingFeature } = await import('../src/features/scrobbling/scrobbling.js');
   const { createCardContextAdapter } = await import('../src/lampa/card-context.js');
   const playback = createFakePlayback();
