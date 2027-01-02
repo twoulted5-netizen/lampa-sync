@@ -149,7 +149,9 @@ export function createRuntime({
     })
   });
   const watchlistSync = createWatchlistSyncFeature({
-    library, watchlist, favorites, mediaResolver, activity, playback, storage, logger: runtimeLogger, root
+    library, watchlist, favorites, mediaResolver, activity, playback, storage,
+    auxiliaryPoll: () => likesSync.poll(),
+    logger: runtimeLogger, root
   });
   const likesSync = createLikesSyncFeature({
     provider, repository: likesRepository, favorites, cardContext, mediaResolver, storage, logger: runtimeLogger, root
@@ -245,7 +247,7 @@ export function createRuntime({
       await auth.exchangeDeviceCode(deviceCode);
       await refreshAccountStatus();
       settingsUI?.updateAccount?.();
-      void likesSync.poll();
+      void watchlistSync.poll({ refreshActivities: true });
       return api.getState();
     },
 

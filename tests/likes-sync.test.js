@@ -106,7 +106,14 @@ function setup({ remote = {}, local = [], stateDelay = 0, account = 'acct-1', re
     }
   };
   const storageData = new Map();
-  const root = { document: { hidden: !visible } };
+  const visibilityListeners = new Set();
+  const root = {
+    document: {
+      hidden: !visible,
+      addEventListener: (name, listener) => { if (name === 'visibilitychange') visibilityListeners.add(listener); },
+      removeEventListener: (name, listener) => { if (name === 'visibilitychange') visibilityListeners.delete(listener); }
+    }
+  };
   const feature = createLikesSyncFeature({
     provider, repository, favorites, cardContext: context, mediaResolver,
     storage: { get: (key, fallback) => storageData.has(key) ? storageData.get(key) : fallback, set: (key, value) => storageData.set(key, structuredClone(value)) },
@@ -118,6 +125,7 @@ function setup({ remote = {}, local = [], stateDelay = 0, account = 'acct-1', re
     setAccount: (value) => { accountId = value; },
     getSnapshotCalls: () => snapshotCalls,
     getActivityCalls: () => activityCalls,
+    visibilityListeners,
     emitEvent,
     emitState
   };
@@ -257,12 +265,13 @@ test('failed remote mutation never advances baseline and retry converges without
   assert.equal(h.feature.getState().baseline_count, 2);
 });
 
-test('startup performs the initial Like reconcile when Lampa is visible', async () => {
+test('Likes start only binds local Favorite events; scheduled polling is owned by Watch Later', async () => {
   const remote = { movies: [{ ids: { simkl_id: 88, tmdb: 'startup-1' }, title: 'Startup Movie', year: 2022 }] };
   const h = setup({ remote, visible: true });
   await h.feature.start();
-  assert.ok(h.cards.some((card) => String(card.ids?.simkl_id) === '88'));
-  assert.equal(h.feature.getState().initialized, true);
+  assert.equal(h.cards.some((card) => String(card.ids?.simkl_id) === '88'), false);
+  assert.equal(h.feature.getState().initialized, false);
+  assert.equal(h.visibilityListeners.size, 0);
   h.feature.stop();
 });
 
