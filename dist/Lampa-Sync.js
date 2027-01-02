@@ -1,7 +1,7 @@
 /*
  * @name Lampa Sync
  * @description Lampa client integration for Simkl AUTH V2, playback scrobbling and Watchlist synchronization.
- * @version 0.1.6-alpha.28
+ * @version 0.1.6-alpha.29
  */
 (() => {
   var __create = Object.create;
@@ -25,9 +25,9 @@
   };
   var __copyProps = (to, from, except, desc) => {
     if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+      for (let key2 of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key2) && key2 !== except)
+          __defProp(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc(from, key2)) || desc.enumerable });
     }
     return to;
   };
@@ -1642,21 +1642,21 @@
             var _map = {};
             var _size = 0;
             var _this2 = {};
-            _this2.add = function(key) {
-              if (_this2.contains(key)) {
-                throw "dup key:" + key;
+            _this2.add = function(key2) {
+              if (_this2.contains(key2)) {
+                throw "dup key:" + key2;
               }
-              _map[key] = _size;
+              _map[key2] = _size;
               _size += 1;
             };
             _this2.size = function() {
               return _size;
             };
-            _this2.indexOf = function(key) {
-              return _map[key];
+            _this2.indexOf = function(key2) {
+              return _map[key2];
             };
-            _this2.contains = function(key) {
-              return typeof _map[key] != "undefined";
+            _this2.contains = function(key2) {
+              return typeof _map[key2] != "undefined";
             };
             return _this2;
           };
@@ -1772,10 +1772,10 @@
     if (!nativeStorage || typeof nativeStorage.get !== "function" || typeof nativeStorage.set !== "function") {
       throw new TypeError("Lampa.Storage.get and Lampa.Storage.set are required");
     }
-    function get(key, fallback = null) {
+    function get(key2, fallback = null) {
       if (browserStorage && typeof browserStorage.getItem === "function") {
         try {
-          const raw = browserStorage.getItem(key);
+          const raw = browserStorage.getItem(key2);
           if (raw !== null) {
             const value2 = parseStoredValue(raw);
             return value2 === MISSING ? fallback : value2;
@@ -1783,30 +1783,30 @@
         } catch {
         }
       }
-      const value = nativeStorage.get(key, MISSING);
+      const value = nativeStorage.get(key2, MISSING);
       return isMissing(value) ? fallback : value;
     }
     return {
       get,
-      has(key) {
-        return !isMissing(get(key, MISSING));
+      has(key2) {
+        return !isMissing(get(key2, MISSING));
       },
-      set(key, value) {
-        nativeStorage.set(key, value);
+      set(key2, value) {
+        nativeStorage.set(key2, value);
         return value;
       },
-      remove(key) {
+      remove(key2) {
         if (browserStorage && typeof browserStorage.removeItem === "function") {
           try {
-            nativeStorage.set(key, null);
-            browserStorage.removeItem(key);
-            return browserStorage.getItem(key) === null;
+            nativeStorage.set(key2, null);
+            browserStorage.removeItem(key2);
+            return browserStorage.getItem(key2) === null;
           } catch {
             return false;
           }
         }
         if (typeof nativeStorage.removeKey === "function") {
-          nativeStorage.removeKey(key);
+          nativeStorage.removeKey(key2);
           return true;
         }
         return false;
@@ -1817,7 +1817,7 @@
   // package.json
   var package_default = {
     name: "lampa-sync",
-    version: "0.1.6-alpha.28",
+    version: "0.1.6-alpha.29",
     private: true,
     description: "Modular Lampa client with provider adapters and synchronization modules",
     type: "module",
@@ -1929,7 +1929,7 @@
     function oauthPost(path, values) {
       const url = new URL(String(path || ""), baseUrl.replace(/\/$/, "") + "/");
       const body = Object.keys(values || {}).map(
-        (key) => encodeURIComponent(key) + "=" + encodeURIComponent(String(values[key]))
+        (key2) => encodeURIComponent(key2) + "=" + encodeURIComponent(String(values[key2]))
       ).join("&");
       return send(url.toString(), {
         method: "POST",
@@ -2141,7 +2141,7 @@
     function invalidate({ providerId, accountId, cacheKey = null }) {
       const scope = scopeKey(providerId, accountId);
       if (cacheKey) cache.delete(scope + ":cache:" + cacheKey);
-      else for (const key of cache.keys()) if (key.startsWith(scope + ":cache:")) cache.delete(key);
+      else for (const key2 of cache.keys()) if (key2.startsWith(scope + ":cache:")) cache.delete(key2);
     }
     function getCooldown(providerId, accountId) {
       const scope = scopeKey(providerId, accountId);
@@ -2590,6 +2590,16 @@
           var _a;
           return (_a = source.remove) == null ? void 0 : _a.call(source, eventName, listener);
         });
+      },
+      onStateChange(listener) {
+        const source = Lampa == null ? void 0 : Lampa.Listener;
+        if (!(source == null ? void 0 : source.follow) || typeof listener !== "function") return () => {
+        };
+        source.follow("state:changed", listener);
+        return () => {
+          var _a;
+          return (_a = source.remove) == null ? void 0 : _a.call(source, "state:changed", listener);
+        };
       }
     });
   }
@@ -2742,19 +2752,19 @@
     var _a, _b;
     const state = {};
     if (event && typeof event === "object") {
-      for (const key of ["current", "duration", "percent", "down", "width", "height", "fatal"]) {
-        const value = event[key];
-        if (typeof value === "number" || typeof value === "boolean") state[key] = value;
+      for (const key2 of ["current", "duration", "percent", "down", "width", "height", "fatal"]) {
+        const value = event[key2];
+        if (typeof value === "number" || typeof value === "boolean") state[key2] = value;
       }
       if (event.error) state.error = String(event.error).slice(0, 300);
       if (event.code) state.errorCode = String(event.code).slice(0, 80);
     }
     const video = (_b = (_a = Lampa == null ? void 0 : Lampa.PlayerVideo) == null ? void 0 : _a.video) == null ? void 0 : _b.call(_a);
     if (video) {
-      for (const key of ["currentTime", "duration", "paused", "ended", "seeking", "readyState", "networkState"]) {
-        const value = video[key];
-        if (typeof value === "number" && Number.isFinite(value)) state[key === "duration" ? "videoDuration" : key] = value;
-        else if (typeof value === "boolean") state[key] = value;
+      for (const key2 of ["currentTime", "duration", "paused", "ended", "seeking", "readyState", "networkState"]) {
+        const value = video[key2];
+        if (typeof value === "number" && Number.isFinite(value)) state[key2 === "duration" ? "videoDuration" : key2] = value;
+        else if (typeof value === "boolean") state[key2] = value;
       }
     }
     return state;
@@ -2965,13 +2975,13 @@
         }
       };
     }
-    function patch(owner, key, makeWrapper) {
-      if (!owner || typeof owner[key] !== "function") return;
-      const original = owner[key];
+    function patch(owner, key2, makeWrapper) {
+      if (!owner || typeof owner[key2] !== "function") return;
+      const original = owner[key2];
       const wrapped = makeWrapper(original);
-      owner[key] = wrapped;
+      owner[key2] = wrapped;
       restorers.push(() => {
-        if (owner[key] === wrapped) owner[key] = original;
+        if (owner[key2] === wrapped) owner[key2] = original;
       });
     }
     return Object.freeze({
@@ -3115,11 +3125,11 @@
         } catch {
         }
       }
-      const valuesFor = (key) => [...new Set(candidates.map((candidate) => toInteger(candidate[key])).filter((value) => value !== null))];
+      const valuesFor = (key2) => [...new Set(candidates.map((candidate) => toInteger(candidate[key2])).filter((value) => value !== null))];
       const seasons = valuesFor("season");
       const episodes = valuesFor("episode");
       const conflict = seasons.length > 1 || episodes.length > 1;
-      const best = (key) => candidates.filter((candidate) => candidate[key] !== null && typeof candidate[key] !== "undefined").sort((a, b) => (b.priority || 0) - (a.priority || 0))[0];
+      const best = (key2) => candidates.filter((candidate) => candidate[key2] !== null && typeof candidate[key2] !== "undefined").sort((a, b) => (b.priority || 0) - (a.priority || 0))[0];
       const suppressPlayerTitle = candidates.some((candidate) => candidate.suppressPlayerTitle === true);
       const titleCandidate = candidates.filter((candidate) => typeof candidate.episodeTitle === "string" && candidate.episodeTitle.trim()).sort((a, b) => (b.priority || 0) - (a.priority || 0))[0];
       const rawTitle = typeof mergedFields.title === "string" && mergedFields.title !== (card == null ? void 0 : card.title) ? mergedFields.title : null;
@@ -3488,8 +3498,8 @@
         const found = await request("find/" + encodeURIComponent(String(externalId)) + "?external_source=" + externalSource);
         const candidates2 = [];
         for (const method of methods) {
-          const rows = found == null ? void 0 : found[method + "_results"];
-          for (const item of Array.isArray(rows) ? rows : []) {
+          const rows2 = found == null ? void 0 : found[method + "_results"];
+          for (const item of Array.isArray(rows2) ? rows2 : []) {
             if (item == null ? void 0 : item.id) candidates2.push({ id: item.id, method });
           }
         }
@@ -3620,7 +3630,7 @@
       if (direct) return { state: "resolved", ...direct };
       const token = card.lampa_sync_context_token;
       if (token && byToken.has(token)) return { state: "resolved", ...byToken.get(token) };
-      const matches = cardIdentityKeys(card).flatMap((key) => byIdentity.get(key) || []);
+      const matches = cardIdentityKeys(card).flatMap((key2) => byIdentity.get(key2) || []);
       const unique = [...new Map(matches.map((entry) => [entry.source + ":" + entry.catalog, entry])).values()];
       if (unique.length === 1) return { state: "resolved", ...unique[0] };
       if (unique.length > 1) return { state: "ambiguous", catalog: "unknown" };
@@ -3661,9 +3671,9 @@
   function isObject4(value) {
     return value !== null && typeof value === "object" && !Array.isArray(value);
   }
-  function debugSnapshot(value, depth = 0, key = "") {
-    if (/(?:access|refresh)?_?token|authorization|client.?id|account.?id|password|cookie|secret/i.test(key)) return "[redacted]";
-    if (/(?:url|uri|src|stream|playlist)/i.test(key)) return "[redacted]";
+  function debugSnapshot(value, depth = 0, key2 = "") {
+    if (/(?:access|refresh)?_?token|authorization|client.?id|account.?id|password|cookie|secret/i.test(key2)) return "[redacted]";
+    if (/(?:url|uri|src|stream|playlist)/i.test(key2)) return "[redacted]";
     if (typeof value === "string") return value.replace(/https?:\/\/[^\s"'<>]+/gi, "[redacted-url]").slice(0, 320);
     if (value === null || typeof value === "undefined" || typeof value === "number" || typeof value === "boolean") return value;
     if (depth >= 5) return Array.isArray(value) ? { type: "array", length: value.length } : { type: "object", keys: Object.keys(value).slice(0, 60) };
@@ -3691,9 +3701,9 @@
       "anisearch"
     ];
     const ids = isObject4(card.ids) ? card.ids : {};
-    for (const key of allowed) {
-      if (ids[key] !== null && typeof ids[key] !== "undefined" && ids[key] !== "") {
-        result[key] = ids[key];
+    for (const key2 of allowed) {
+      if (ids[key2] !== null && typeof ids[key2] !== "undefined" && ids[key2] !== "") {
+        result[key2] = ids[key2];
       }
     }
     const direct = isObject4(card.direct_ids) ? card.direct_ids : {};
@@ -3763,7 +3773,7 @@
       "animeplanet",
       "anisearch",
       "livechart"
-    ].some((key) => ids[key] !== null && typeof ids[key] !== "undefined" && ids[key] !== "");
+    ].some((key2) => ids[key2] !== null && typeof ids[key2] !== "undefined" && ids[key2] !== "");
     const isSeries = /(^|[^a-z])(tv|show|series|scripted)([^a-z]|$)/.test(mediaType) || Boolean(card.first_air_date || card.number_of_seasons || card.number_of_episodes) || season !== null && season >= 0 || episode !== null && episode > 0;
     let show = null;
     if (isSeries) {
@@ -3841,7 +3851,7 @@
   function showIdsMatch(left, right) {
     if (!isObject4(left) || !isObject4(right)) return false;
     const keys = ["simkl", "imdb", "tmdb", "tvdb", "mal", "anidb", "anilist", "kitsu"];
-    return keys.some((key) => left[key] !== null && typeof left[key] !== "undefined" && left[key] !== "" && right[key] !== null && typeof right[key] !== "undefined" && right[key] !== "" && String(left[key]).toLowerCase() === String(right[key]).toLowerCase());
+    return keys.some((key2) => left[key2] !== null && typeof left[key2] !== "undefined" && left[key2] !== "" && right[key2] !== null && typeof right[key2] !== "undefined" && right[key2] !== "" && String(left[key2]).toLowerCase() === String(right[key2]).toLowerCase());
   }
   function createScrobblingFeature({
     Lampa,
@@ -3870,8 +3880,8 @@
     let unsubscribe = null;
     let started = false;
     let sessionSequence = 0;
-    function setting(key, fallback) {
-      return storage.get(key, fallback);
+    function setting(key2, fallback) {
+      return storage.get(key2, fallback);
     }
     function enabled() {
       const value = setting("lampa_sync_scrobble_enabled", false);
@@ -3941,8 +3951,8 @@
         videoDuration: duration,
         percent: Math.round(currentTime / duration * 1e4) / 100
       };
-      for (const key of ["paused", "ended", "seeking", "readyState", "networkState"]) {
-        if (typeof details[key] === "boolean" || typeof details[key] === "number") state[key] = details[key];
+      for (const key2 of ["paused", "ended", "seeking", "readyState", "networkState"]) {
+        if (typeof details[key2] === "boolean" || typeof details[key2] === "number") state[key2] = details[key2];
       }
       currentSession.latestVideoState = state;
     }
@@ -4350,7 +4360,7 @@
     return {
       provider: { id: simklId === null ? null : String(simklId), collection },
       externalIds: Object.fromEntries(
-        Object.entries(ids).filter(([key, value]) => key !== "simkl" && key !== "simkl_id" && value !== null && typeof value !== "undefined").map(([key, value]) => [key.toLowerCase(), String(value)])
+        Object.entries(ids).filter(([key2, value]) => key2 !== "simkl" && key2 !== "simkl_id" && value !== null && typeof value !== "undefined").map(([key2, value]) => [key2.toLowerCase(), String(value)])
       ),
       title: (media == null ? void 0 : media.title) || (media == null ? void 0 : media.name) || "",
       year: Number.parseInt(media == null ? void 0 : media.year, 10) || null,
@@ -4379,21 +4389,21 @@
     return "";
   }
   function mergeBySimklId(previous, delta, collectionHint = "") {
-    const rows = /* @__PURE__ */ new Map();
+    const rows2 = /* @__PURE__ */ new Map();
     for (const entry of Array.isArray(previous) ? previous : []) {
       const collection = collectionHint || simklEntryCollection(entry);
       const id = simklEntryIdentity(entry, collection).provider.id;
-      if (id) rows.set(id, entry);
+      if (id) rows2.set(id, entry);
     }
     for (const entry of Array.isArray(delta) ? delta : []) {
       const collection = collectionHint || simklEntryCollection(entry);
       const id = simklEntryIdentity(entry, collection).provider.id;
-      if (id) rows.set(id, entry);
+      if (id) rows2.set(id, entry);
     }
-    return [...rows.values()];
+    return [...rows2.values()];
   }
   function activityChanged(current, previous, keys) {
-    return keys.some((key) => ((current == null ? void 0 : current[key]) || null) !== ((previous == null ? void 0 : previous[key]) || null));
+    return keys.some((key2) => ((current == null ? void 0 : current[key2]) || null) !== ((previous == null ? void 0 : previous[key2]) || null));
   }
   function normalizeRows(response, collection) {
     const value = response === null ? null : response == null ? void 0 : response[collection];
@@ -4446,9 +4456,9 @@
           if (identity.animeType || !identity.provider.id || identity.year !== targetYear) return false;
           const ids = identity.externalIds || {};
           return Object.entries(targetIds).some(([namespace, value]) => {
-            const key = String(namespace).toLowerCase();
-            if (key === "simkl" || key === "simkl_id" || value === null || typeof value === "undefined" || value === "") return false;
-            const candidateValue = ids[key];
+            const key2 = String(namespace).toLowerCase();
+            if (key2 === "simkl" || key2 === "simkl_id" || value === null || typeof value === "undefined" || value === "") return false;
+            const candidateValue = ids[key2];
             return candidateValue !== null && typeof candidateValue !== "undefined" && candidateValue !== "" && String(value).toLowerCase() === String(candidateValue).toLowerCase();
           });
         });
@@ -4517,9 +4527,9 @@
       return entries.map((entry) => {
         const runtime = runtimeByEntry.get(entry);
         if (!runtime) return entry;
-        const key = entry.movie ? "movie" : entry.show ? "show" : entry.anime ? "anime" : "";
-        if (!key) return entry;
-        return { ...entry, [key]: { ...entry[key], runtime } };
+        const key2 = entry.movie ? "movie" : entry.show ? "show" : entry.anime ? "anime" : "";
+        if (!key2) return entry;
+        return { ...entry, [key2]: { ...entry[key2], runtime } };
       });
     }
     function readCache() {
@@ -4644,8 +4654,8 @@
     async function getCollection(collection, { forceFull = false, refreshActivities = false, activitiesSnapshot = null } = {}) {
       if (!COLLECTIONS.includes(collection)) throw new TypeError("Unknown Simkl collection");
       const id = accountId();
-      const key = id + ":" + collection;
-      if (inFlight.has(key)) return inFlight.get(key);
+      const key2 = id + ":" + collection;
+      if (inFlight.has(key2)) return inFlight.get(key2);
       const task = (async () => {
         const cache = readCache();
         const activities = activitiesSnapshot || await getActivities(forceFull || refreshActivities);
@@ -4656,11 +4666,11 @@
         const result = await loadDeltaCollections([collection], cache, activities, id);
         return result[collection];
       })();
-      inFlight.set(key, task);
+      inFlight.set(key2, task);
       try {
         return await task;
       } finally {
-        if (inFlight.get(key) === task) inFlight.delete(key);
+        if (inFlight.get(key2) === task) inFlight.delete(key2);
       }
     }
     async function getCollections(collections = COLLECTIONS, options = {}) {
@@ -4671,8 +4681,8 @@
         return { [unique[0]]: await getCollection(unique[0], options) };
       }
       const id = accountId();
-      const key = id + ":bulk:" + unique.slice().sort().join(",");
-      if (inFlight.has(key)) return inFlight.get(key);
+      const key2 = id + ":bulk:" + unique.slice().sort().join(",");
+      if (inFlight.has(key2)) return inFlight.get(key2);
       const task = (async () => {
         const cache = readCache();
         const activities = options.activitiesSnapshot || await getActivities(Boolean(options.forceFull || options.refreshActivities));
@@ -4683,11 +4693,11 @@
         }
         return loadDeltaCollections(unique, cache, activities, id);
       })();
-      inFlight.set(key, task);
+      inFlight.set(key2, task);
       try {
         return await task;
       } finally {
-        if (inFlight.get(key) === task) inFlight.delete(key);
+        if (inFlight.get(key2) === task) inFlight.delete(key2);
       }
     }
     function getCachedCollections() {
@@ -4741,7 +4751,7 @@
     return (entry == null ? void 0 : entry.movie) || (entry == null ? void 0 : entry.show) || (entry == null ? void 0 : entry.anime) || null;
   }
   function externalKey(ids) {
-    return Object.keys(ids || {}).sort().filter((key) => ids[key] !== null && typeof ids[key] !== "undefined" && ids[key] !== "").map((key) => key + ":" + String(ids[key])).join("|");
+    return Object.keys(ids || {}).sort().filter((key2) => ids[key2] !== null && typeof ids[key2] !== "undefined" && ids[key2] !== "").map((key2) => key2 + ":" + String(ids[key2])).join("|");
   }
   function collectionFromMediaFormat(value) {
     const format = String(value || "").toLowerCase().replace(/[\s_-]+/g, "");
@@ -4764,7 +4774,7 @@
     if (!media) return null;
     return {
       provider: { id: canonicalSimklId(media.ids || {}) || null, collection },
-      externalIds: Object.fromEntries(Object.entries(media.ids || {}).filter(([key, value]) => key !== "simkl" && key !== "simkl_id" && value !== null && typeof value !== "undefined" && value !== "").map(([key, value]) => [key.toLowerCase(), String(value)])),
+      externalIds: Object.fromEntries(Object.entries(media.ids || {}).filter(([key2, value]) => key2 !== "simkl" && key2 !== "simkl_id" && value !== null && typeof value !== "undefined" && value !== "").map(([key2, value]) => [key2.toLowerCase(), String(value)])),
       title: media.title || media.name || "",
       year: Number.parseInt(media.year, 10) || null,
       runtime: Number.parseFloat(media.runtime || media.duration || "") || null,
@@ -4777,7 +4787,7 @@
     var _a;
     return {
       provider: { id: canonicalSimklId(normalized.ids) || null, collection },
-      externalIds: Object.fromEntries(Object.entries(normalized.ids || {}).filter(([key, value]) => key !== "simkl" && key !== "simkl_id" && value !== null && typeof value !== "undefined" && value !== "").map(([key, value]) => [key.toLowerCase(), String(value)])),
+      externalIds: Object.fromEntries(Object.entries(normalized.ids || {}).filter(([key2, value]) => key2 !== "simkl" && key2 !== "simkl_id" && value !== null && typeof value !== "undefined" && value !== "").map(([key2, value]) => [key2.toLowerCase(), String(value)])),
       title: normalized.title,
       year: normalized.year || null,
       runtime: normalized.runtime || null,
@@ -4813,13 +4823,13 @@
     }
     function markLocalMutation(method, card) {
       const now = Date.now();
-      for (const [key, expiresAt] of expectedLocalMutations) if (expiresAt <= now) expectedLocalMutations.delete(key);
+      for (const [key2, expiresAt] of expectedLocalMutations) if (expiresAt <= now) expectedLocalMutations.delete(key2);
       expectedLocalMutations.set(localMutationKey(method, card), now + 2500);
     }
     function consumeLocalMutation(method, card) {
-      const key = localMutationKey(method, card);
-      const expiresAt = expectedLocalMutations.get(key) || 0;
-      expectedLocalMutations.delete(key);
+      const key2 = localMutationKey(method, card);
+      const expiresAt = expectedLocalMutations.get(key2) || 0;
+      expectedLocalMutations.delete(key2);
       return expiresAt > Date.now();
     }
     function log(level, event, details = {}) {
@@ -4922,9 +4932,9 @@
       }
       return { normalized, context, collection, linked };
     }
-    function resolveCandidate(target, collection, rows) {
+    function resolveCandidate(target, collection, rows2) {
       const candidates = [];
-      for (const entry of Array.isArray(rows) ? rows : []) {
+      for (const entry of Array.isArray(rows2) ? rows2 : []) {
         const identity = candidateIdentity(entry, collection);
         if (identity) candidates.push({ identity, entry });
       }
@@ -4944,8 +4954,8 @@
       const identityConflicts = [];
       for (const collection of collections) {
         let target = normalizedTarget(normalized, collection);
-        let rows = itemsByCollection[collection];
-        let result = resolveCandidate(target, collection, rows);
+        let rows2 = itemsByCollection[collection];
+        let result = resolveCandidate(target, collection, rows2);
         if (result.state === "ambiguous" && !normalized.runtime && typeof enrichCardIdentity === "function") {
           try {
             const enrichedCard = await enrichCardIdentity(card, collection);
@@ -4953,7 +4963,7 @@
             if (enrichedNormalized.runtime) {
               normalized = enrichedNormalized;
               target = normalizedTarget(normalized, collection);
-              result = resolveCandidate(target, collection, rows);
+              result = resolveCandidate(target, collection, rows2);
             }
           } catch (error) {
             log("warn", "card_identity_enrichment_failed", {
@@ -4964,8 +4974,8 @@
         }
         const missingAnimeType = collection === "anime" && result.state === "not-found" && result.method === "external-id-metadata";
         if ((result.state === "ambiguous" || missingAnimeType) && typeof library.enrichIdentityCandidates === "function") {
-          rows = await library.enrichIdentityCandidates(collection, rows, target);
-          result = resolveCandidate(target, collection, rows);
+          rows2 = await library.enrichIdentityCandidates(collection, rows2, target);
+          result = resolveCandidate(target, collection, rows2);
         }
         if (result.state === "resolved") matches.push(result);
         else if (result.state === "ambiguous") ambiguous.push({ collection, candidates: result.candidates || [] });
@@ -5041,8 +5051,8 @@
     function linkKey(target) {
       var _a, _b;
       const ids = ((_a = target.item) == null ? void 0 : _a.ids) || ((_b = target.identity) == null ? void 0 : _b.externalIds) || {};
-      const key = canonicalSimklId(ids) || externalKey(ids);
-      return key ? target.collection + ":" + key : "";
+      const key2 = canonicalSimklId(ids) || externalKey(ids);
+      return key2 ? target.collection + ":" + key2 : "";
     }
     function localCardIdentity(card, collection) {
       const normalized = normalizeLampaCard(card, cardContext.resolve(card));
@@ -5106,11 +5116,11 @@
     }
     function saveLink(target) {
       var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j;
-      const key = linkKey(target);
-      if (!key || ((_a = target.card) == null ? void 0 : _a.id) === null || typeof ((_b = target.card) == null ? void 0 : _b.id) === "undefined") return false;
+      const key2 = linkKey(target);
+      if (!key2 || ((_a = target.card) == null ? void 0 : _a.id) === null || typeof ((_b = target.card) == null ? void 0 : _b.id) === "undefined") return false;
       const state = getState();
       const ids = { ...((_c = target.item) == null ? void 0 : _c.ids) || {} };
-      state.links[key] = {
+      state.links[key2] = {
         collection: target.collection,
         ids,
         title: ((_d = target.item) == null ? void 0 : _d.title) || ((_e = target.normalized) == null ? void 0 : _e.title) || "",
@@ -5138,8 +5148,8 @@
     }
     function removeLink(target, card = null) {
       const state = getState();
-      const key = linkKey(target);
-      if (key) delete state.links[key];
+      const key2 = linkKey(target);
+      if (key2) delete state.links[key2];
       Object.keys(state.links).forEach((entryKey) => {
         var _a;
         const link = state.links[entryKey];
@@ -5214,8 +5224,8 @@
       const targetIdentity = candidateIdentity(entry, collection);
       const state = getState();
       const keyedLinks = Object.entries(state.links).filter(([, link]) => (link == null ? void 0 : link.collection) === collection);
-      const candidates = keyedLinks.map(([key, link]) => ({
-        key,
+      const candidates = keyedLinks.map(([key2, link]) => ({
+        key: key2,
         link,
         identity: {
           provider: { id: canonicalSimklId(link.ids || {}) || null, collection },
@@ -5507,7 +5517,7 @@
             continue;
           }
           statusService.assertAllowed({ provider: { collection: target.collection } }, status);
-          if (!Object.keys(((_a = target.item) == null ? void 0 : _a.ids) || {}).some((key) => target.item.ids[key] !== null && typeof target.item.ids[key] !== "undefined" && target.item.ids[key] !== "")) {
+          if (!Object.keys(((_a = target.item) == null ? void 0 : _a.ids) || {}).some((key2) => target.item.ids[key2] !== null && typeof target.item.ids[key2] !== "undefined" && target.item.ids[key2] !== "")) {
             report.unresolved.push({ card, state: "unresolved", reason: "provider-identifiers-missing" });
             continue;
           }
@@ -5645,13 +5655,13 @@
       try {
         const state = getState();
         const removedLinks = Object.keys(state.links).filter(
-          (key) => {
+          (key2) => {
             var _a;
-            return String((_a = state.links[key]) == null ? void 0 : _a.lampa_id) === String(card.id);
+            return String((_a = state.links[key2]) == null ? void 0 : _a.lampa_id) === String(card.id);
           }
         );
-        removedLinks.forEach((key) => {
-          delete state.links[key];
+        removedLinks.forEach((key2) => {
+          delete state.links[key2];
         });
         if (removedLinks.length) saveState(state);
       } catch (error) {
@@ -5805,8 +5815,8 @@
       const simklId = canonicalSimklId2((media == null ? void 0 : media.ids) || {});
       if (simklId) return collection + ":" + simklId;
       const ids = (media == null ? void 0 : media.ids) || {};
-      const external = Object.keys(ids).sort().filter((key) => ids[key] !== null && typeof ids[key] !== "undefined" && ids[key] !== "").map((key) => key + ":" + String(ids[key])).join("|");
-      return collection + ":" + external + ":" + normalizedTitle((media == null ? void 0 : media.title) || (media == null ? void 0 : media.name)) + ":" + String((media == null ? void 0 : media.year) || "");
+      const external2 = Object.keys(ids).sort().filter((key2) => ids[key2] !== null && typeof ids[key2] !== "undefined" && ids[key2] !== "").map((key2) => key2 + ":" + String(ids[key2])).join("|");
+      return collection + ":" + external2 + ":" + normalizedTitle((media == null ? void 0 : media.title) || (media == null ? void 0 : media.name)) + ":" + String((media == null ? void 0 : media.year) || "");
     }
     async function reconcileCollections(itemsByCollection) {
       var _a, _b, _c, _d, _e, _f, _g, _h, _i;
@@ -5821,31 +5831,31 @@
       for (const collection of COLLECTIONS3) {
         const items = Array.isArray(itemsByCollection[collection]) ? itemsByCollection[collection] : [];
         const state = watchlist.getLocalState();
-        const linkedKeys = Object.keys(state.links || {}).filter((key) => {
+        const linkedKeys = Object.keys(state.links || {}).filter((key2) => {
           var _a2;
-          return ((_a2 = state.links[key]) == null ? void 0 : _a2.collection) === collection;
+          return ((_a2 = state.links[key2]) == null ? void 0 : _a2.collection) === collection;
         });
-        for (const key of linkedKeys) {
-          const link = (_a = watchlist.getLocalState().links) == null ? void 0 : _a[key];
+        for (const key2 of linkedKeys) {
+          const link = (_a = watchlist.getLocalState().links) == null ? void 0 : _a[key2];
           if (!link) continue;
           const matched = items.find((entry) => linkMatchesEntry(link, entry, collection));
           if (!matched) {
             try {
-              const result = await watchlist.removeMissingLink(key);
+              const result = await watchlist.removeMissingLink(key2);
               if (result.state === "removed" || result.state === "already-absent") report.removed += 1;
-              else if (result.state === "collision") report.collisions.push({ collection, key, reason: "local-id-collision" });
+              else if (result.state === "collision") report.collisions.push({ collection, key: key2, reason: "local-id-collision" });
             } catch (error) {
-              report.failures.push({ collection, key, message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180) });
+              report.failures.push({ collection, key: key2, message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180) });
             }
           } else if (matched.status !== "plantowatch") {
             try {
               const result = await watchlist.removeFromProvider(matched, collection);
               if (result.state === "removed" || result.state === "already-absent") report.removed += 1;
-              else if (result.state === "collision") report.collisions.push({ collection, key, reason: "local-id-collision" });
+              else if (result.state === "collision") report.collisions.push({ collection, key: key2, reason: "local-id-collision" });
             } catch (error) {
               report.failures.push({
                 collection,
-                key,
+                key: key2,
                 simklId: canonicalSimklId2(((_b = mediaFromEntry2(matched)) == null ? void 0 : _b.ids) || "") || null,
                 message: String((error == null ? void 0 : error.message) || "unknown").slice(0, 180)
               });
@@ -5991,10 +6001,10 @@
             continue;
           }
           if (current.state === "resolved") {
-            const key = String(current.collection) + ":" + String((_a = card.id) != null ? _a : entryKey(current.entry, current.collection));
-            const choice = decisions[key] || "";
+            const key2 = String(current.collection) + ":" + String((_a = card.id) != null ? _a : entryKey(current.entry, current.collection));
+            const choice = decisions[key2] || "";
             const conflict = {
-              key,
+              key: key2,
               card,
               collection: current.collection,
               currentStatus: current.status,
@@ -6252,7 +6262,7 @@
         return "ru";
       }
     };
-    const tr = (key) => TEXT[language()][key] || TEXT.en[key] || key;
+    const tr = (key2) => TEXT[language()][key2] || TEXT.en[key2] || key2;
     const notify = (message) => {
       var _a2, _b, _c, _d;
       try {
@@ -6276,7 +6286,7 @@
     const MAX_PENDING_STATUS_EVENTS = 32;
     function cardQueueKey(card) {
       var _a2;
-      const ids = Object.keys((card == null ? void 0 : card.ids) || {}).sort().map((key) => key + "=" + String(card.ids[key])).join("|");
+      const ids = Object.keys((card == null ? void 0 : card.ids) || {}).sort().map((key2) => key2 + "=" + String(card.ids[key2])).join("|");
       return [
         (_a2 = card == null ? void 0 : card.id) != null ? _a2 : "",
         (card == null ? void 0 : card.media_type) || (card == null ? void 0 : card.type) || "",
@@ -6299,10 +6309,10 @@
       const leftIds = left.ids || {};
       const rightIds = right.ids || {};
       const sharedIds = Object.keys(leftIds).filter(
-        (key) => leftIds[key] !== null && typeof leftIds[key] !== "undefined" && leftIds[key] !== "" && rightIds[key] !== null && typeof rightIds[key] !== "undefined" && rightIds[key] !== ""
+        (key2) => leftIds[key2] !== null && typeof leftIds[key2] !== "undefined" && leftIds[key2] !== "" && rightIds[key2] !== null && typeof rightIds[key2] !== "undefined" && rightIds[key2] !== ""
       );
       if (sharedIds.length) {
-        return sharedIds.every((key) => String(leftIds[key]) === String(rightIds[key]));
+        return sharedIds.every((key2) => String(leftIds[key2]) === String(rightIds[key2]));
       }
       if (left.id === null || typeof left.id === "undefined" || right.id === null || typeof right.id === "undefined" || String(left.id) !== String(right.id)) return false;
       const leftSource = String(left.source || "").toLowerCase();
@@ -6380,10 +6390,10 @@
     }
     function queueRemoval(card) {
       if (!card || !provider.getAccountId()) return;
-      const key = cardQueueKey(card);
-      if (queuedRemovalKeys.has(key)) return;
-      queuedRemovalKeys.add(key);
-      removalQueue.push({ card, key });
+      const key2 = cardQueueKey(card);
+      if (queuedRemovalKeys.has(key2)) return;
+      queuedRemovalKeys.add(key2);
+      removalQueue.push({ card, key: key2 });
       void drainRemovalQueue();
     }
     async function drainRemovalQueue() {
@@ -6912,6 +6922,519 @@
     return Object.freeze({ id: "watchlist-ui", start, stop, rememberCatalogResults });
   }
 
+  // src/providers/simkl/favorites-repository.js
+  var COLLECTIONS4 = ["movies", "shows", "anime"];
+  var MEDIA_TYPES = { movies: "movies", tv: "shows", anime: "anime" };
+  function object(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  }
+  function invalid(message) {
+    const error = new Error(message);
+    error.code = "SIMKL_FAVORITES_INVALID_RESPONSE";
+    return error;
+  }
+  function rows(value, name) {
+    var _a, _b;
+    const result = Array.isArray(value) ? value : (_b = (_a = value == null ? void 0 : value[name]) != null ? _a : value == null ? void 0 : value.lists) != null ? _b : value == null ? void 0 : value.items;
+    if (!Array.isArray(result)) throw invalid("Simkl returned an invalid favorites " + name + " response");
+    return result;
+  }
+  function rejectPremium(value) {
+    if ((value == null ? void 0 : value.error) === "premium_only" || (value == null ? void 0 : value.code) === "premium_only") {
+      const error = new Error("Simkl Favorites require PRO/VIP");
+      error.code = "SIMKL_FAVORITES_PREMIUM_ONLY";
+      throw error;
+    }
+    if (!object(value) && !Array.isArray(value)) throw invalid("Simkl returned an invalid favorites response");
+  }
+  function pageCount(value, fallback) {
+    var _a, _b, _c, _d, _e;
+    const pages = Number((_e = (_d = (_c = (_a = value == null ? void 0 : value.pagination) == null ? void 0 : _a.total_pages) != null ? _c : (_b = value == null ? void 0 : value.pagination) == null ? void 0 : _b.pages) != null ? _d : value == null ? void 0 : value.total_pages) != null ? _e : value == null ? void 0 : value.pages);
+    return Number.isInteger(pages) && pages > 0 ? pages : fallback;
+  }
+  function createSimklFavoritesRepository({ provider, activitiesProvider = null, now = () => Date.now() } = {}) {
+    if (!provider || typeof provider.request !== "function" || typeof provider.getAccountId !== "function") {
+      throw new TypeError("Simkl provider adapter is required");
+    }
+    function accountId() {
+      const id = String(provider.getAccountId() || "");
+      if (!id) throw new Error("Simkl account is not available");
+      return id;
+    }
+    function assertAccount(expected) {
+      if (accountId() !== expected) {
+        const error = new Error("Simkl account changed during favorites request");
+        error.code = "ACCOUNT_CONTEXT_CHANGED";
+        throw error;
+      }
+    }
+    async function getActivities() {
+      const expected = accountId();
+      if (activitiesProvider == null ? void 0 : activitiesProvider.getActivities) {
+        const value2 = await activitiesProvider.getActivities(false);
+        assertAccount(expected);
+        return value2;
+      }
+      const value = await provider.request("GET", "/sync/activities", null, { cacheKey: "activities", cacheTtlMs: 2e4, retryReadOnce: true });
+      assertAccount(expected);
+      rejectPremium(value);
+      if (!object(value)) throw invalid("Simkl returned an invalid activities response");
+      return value;
+    }
+    async function getFavoriteLists(expected = accountId()) {
+      const id = expected;
+      const result = [];
+      let page = 1;
+      let expectedPages = Infinity;
+      while (page <= expectedPages) {
+        const value = await provider.request("GET", "/lists/user/" + encodeURIComponent(id) + "?limit=500&page=" + page, null, {
+          cacheKey: null,
+          retryReadOnce: true
+        });
+        assertAccount(id);
+        rejectPremium(value);
+        const current = rows(value, "lists");
+        for (const list of current) {
+          if (!object(list) || String(list.type || "").toLowerCase() !== "favorite") continue;
+          const mediaType = String(list.media_type || list.mediaType || "").toLowerCase();
+          const collection = MEDIA_TYPES[mediaType];
+          if (collection) result.push({ ...list, media_type: collection, _provider_media_type: mediaType });
+        }
+        expectedPages = Math.min(expectedPages, pageCount(value, current.length >= 500 ? page + 1 : page));
+        if (!current.length || page >= expectedPages) break;
+        page += 1;
+      }
+      if (!result.length) return result;
+      return result;
+    }
+    async function getListItems(list, expected = accountId()) {
+      var _a;
+      const id = (_a = list == null ? void 0 : list.id) != null ? _a : list == null ? void 0 : list.list_id;
+      if (id === null || typeof id === "undefined" || id === "") throw invalid("Simkl favorite list has no id");
+      const mediaType = String(list._provider_media_type || list.media_type || list.mediaType || "").toLowerCase();
+      const collection = MEDIA_TYPES[mediaType] || (COLLECTIONS4.includes(mediaType) ? mediaType : "");
+      if (!collection) throw invalid("Simkl favorite list has no supported media type");
+      const result = [];
+      let page = 1;
+      let expectedPages = Infinity;
+      while (page <= expectedPages) {
+        const value = await provider.request("GET", "/lists/" + encodeURIComponent(String(id)) + "?limit=500&page=" + page, null, {
+          cacheKey: null,
+          retryReadOnce: true
+        });
+        assertAccount(expected);
+        rejectPremium(value);
+        const current = rows(value, "items");
+        if (current.some((item) => !object(item) || !object(item.ids) || item.ids.simkl_id === null || typeof item.ids.simkl_id === "undefined")) {
+          throw invalid("Simkl returned a malformed favorites item");
+        }
+        result.push(...current.map((item) => ({ ...item, _collection: collection })));
+        expectedPages = Math.min(expectedPages, pageCount(value, current.length >= 500 ? page + 1 : page));
+        if (!current.length || page >= expectedPages) break;
+        page += 1;
+      }
+      return result;
+    }
+    async function getSnapshot() {
+      const expected = accountId();
+      const lists = await getFavoriteLists(expected);
+      assertAccount(expected);
+      const byCollection = Object.fromEntries(COLLECTIONS4.map((collection) => [collection, []]));
+      for (const list of lists) {
+        assertAccount(expected);
+        const collection = list.media_type || list.mediaType;
+        if (!COLLECTIONS4.includes(collection)) throw invalid("Simkl favorite list has an invalid media type");
+        const items = await getListItems(list, expected);
+        assertAccount(expected);
+        byCollection[collection].push(...items);
+      }
+      return byCollection;
+    }
+    function payload(items) {
+      const result = { movies: [], shows: [], anime: [] };
+      for (const item of items) if (COLLECTIONS4.includes(item.collection)) result[item.collection].push(item.body);
+      return result;
+    }
+    async function mutate(method, items) {
+      const expected = accountId();
+      if (!Array.isArray(items)) throw invalid("Simkl favorites mutation items must be an array");
+      const result = method === "add" ? { added: 0, updated: 0, existing: 0, not_found: [], wrong_type: [], lists: {} } : { deleted: 0, not_found: [], lists: {} };
+      for (let offset = 0; offset < items.length; offset += 1e3) {
+        const grouped = payload(items.slice(offset, offset + 1e3));
+        const count = COLLECTIONS4.reduce((total, collection) => total + grouped[collection].length, 0);
+        if (!count) continue;
+        const response = await provider.request("POST", method === "add" ? "/lists/favorites" : "/lists/favorites/remove", grouped, { deduplicate: false });
+        assertAccount(expected);
+        rejectPremium(response);
+        if (!object(response) || !Object.keys(response).length || response.error || response.status === 429 || !object(response.lists) || !Array.isArray(response.not_found)) {
+          throw invalid("Simkl returned an invalid favorites mutation response");
+        }
+        if (method === "add") {
+          if (!Number.isInteger(response.added) || !Number.isInteger(response.updated) || !Number.isInteger(response.existing) || !Array.isArray(response.wrong_type) || response.not_found.length || response.wrong_type.length) {
+            throw invalid("Simkl rejected a favorites add mutation");
+          }
+          result.added += response.added;
+          result.updated += response.updated;
+          result.existing += response.existing;
+          result.not_found.push(...response.not_found);
+          result.wrong_type.push(...response.wrong_type);
+        } else {
+          if (!Number.isInteger(response.deleted)) throw invalid("Simkl returned an invalid favorites remove response");
+          result.deleted += response.deleted;
+          result.not_found.push(...response.not_found);
+        }
+        result.lists = response.lists;
+      }
+      return result;
+    }
+    return Object.freeze({ getActivities, getFavoriteLists, getListItems, getSnapshot, add: (items) => mutate("add", items), remove: (items) => mutate("remove", items), now });
+  }
+
+  // src/features/likes/likes-sync.js
+  var COLLECTIONS5 = ["movies", "shows", "anime"];
+  var STATE_KEY = "lampa_sync_likes_sync_v1";
+  var SUPPORTED_IDS = /* @__PURE__ */ new Set(["tmdb", "imdb", "tvdb", "mal", "anidb", "anilist", "kitsu"]);
+  function object2(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  }
+  function idOf(ids) {
+    var _a;
+    const value = (_a = ids == null ? void 0 : ids.simkl) != null ? _a : ids == null ? void 0 : ids.simkl_id;
+    return value === null || typeof value === "undefined" || value === "" ? "" : String(value);
+  }
+  function titleOf(item) {
+    return String((item == null ? void 0 : item.title) || (item == null ? void 0 : item.name) || "").trim();
+  }
+  function yearOf3(item) {
+    var _a, _b, _c, _d;
+    return Number.parseInt((item == null ? void 0 : item.year) || ((_b = (_a = item == null ? void 0 : item.release_date) == null ? void 0 : _a.slice) == null ? void 0 : _b.call(_a, 0, 4)) || ((_d = (_c = item == null ? void 0 : item.first_air_date) == null ? void 0 : _c.slice) == null ? void 0 : _d.call(_c, 0, 4)), 10) || null;
+  }
+  function external(ids) {
+    return Object.fromEntries(Object.entries(ids || {}).filter(([name, value]) => SUPPORTED_IDS.has(name.toLowerCase()) && value !== null && typeof value !== "undefined" && value !== "").map(([name, value]) => [name.toLowerCase(), String(value)]));
+  }
+  function validAnimeType(value) {
+    const type = String(value || "").toLowerCase();
+    return type === "movie" || type === "tv";
+  }
+  function remoteEntry(item, collection) {
+    const media = { ...item };
+    delete media._collection;
+    delete media._provider_media_type;
+    const key2 = collection === "movies" ? "movie" : collection === "shows" ? "show" : "anime";
+    return { [key2]: media, ...collection === "anime" ? { anime_type: item.anime_type } : {} };
+  }
+  function remoteIdentity(item, collection) {
+    if (collection === "anime" && !validAnimeType(item.anime_type)) return null;
+    return { provider: { id: idOf(item.ids), collection }, externalIds: external(item.ids), title: titleOf(item), year: yearOf3(item), mediaFormat: collection === "movies" || collection === "anime" && String(item.anime_type).toLowerCase() === "movie" ? "movie" : "tv", animeType: collection === "anime" ? item.anime_type : null };
+  }
+  function key(identity) {
+    return identity.provider.collection + ":" + (identity.provider.id || Object.entries(identity.externalIds || {}).sort().map(([k, v]) => k + "=" + v).join("&") + ":" + identity.title.toLowerCase() + ":" + String(identity.year || ""));
+  }
+  function createLikesSyncFeature({ provider, repository, favorites, cardContext, mediaResolver, storage, logger = null, root = typeof window === "undefined" ? null : window, now = () => Date.now() } = {}) {
+    if (!(provider == null ? void 0 : provider.getAccountId) || !(repository == null ? void 0 : repository.getSnapshot) || !(favorites == null ? void 0 : favorites.get) || !(cardContext == null ? void 0 : cardContext.resolve) || !(mediaResolver == null ? void 0 : mediaResolver.resolve) || !(storage == null ? void 0 : storage.get) || !(storage == null ? void 0 : storage.set)) throw new TypeError("Likes sync dependencies are required");
+    let started = false, inFlight = null, queued = false, queuedForceRemote = false, unsubscribe = null, visibilityHandler = null;
+    let internalWrites = 0;
+    function account() {
+      return String(provider.getAccountId() || "");
+    }
+    function assertAccount(expected) {
+      if (account() !== expected) {
+        const error = new Error("Simkl account changed during likes synchronization");
+        error.code = "ACCOUNT_CONTEXT_CHANGED";
+        throw error;
+      }
+    }
+    function state() {
+      const value = storage.get(STATE_KEY, null);
+      return object2(value) && String(value.account_id || "") === account() ? value : { account_id: account(), initialized: false, remote_activity: null, baseline: {}, remote: {} };
+    }
+    function save(value, expected = account()) {
+      assertAccount(expected);
+      value.account_id = expected;
+      storage.set(STATE_KEY, value);
+    }
+    function localCards() {
+      return favorites.get("like").map((card) => {
+        const context = cardContext.resolve(card);
+        return { card, context, normalized: normalizeLampaCard(card, context) };
+      });
+    }
+    function localIdentity(entry) {
+      var _a;
+      const catalog = entry.normalized.catalog;
+      if (!COLLECTIONS5.includes(catalog)) return { state: "unresolved", reason: "catalog-ambiguous" };
+      const ids = entry.normalized.ids;
+      const rawAnimeType = entry.card.anime_type || ((_a = entry.context) == null ? void 0 : _a.mediaFormat) || entry.normalized.mediaFormat;
+      const animeType = catalog === "anime" && validAnimeType(rawAnimeType) ? String(rawAnimeType).toLowerCase() : null;
+      if (catalog === "anime" && !validAnimeType(animeType)) return { state: "unresolved", reason: "anime-type-invalid" };
+      return { state: "candidate", identity: { provider: { id: idOf(ids) || null, collection: catalog }, externalIds: external(ids), title: entry.normalized.title, year: entry.normalized.year, mediaFormat: entry.normalized.mediaFormat, animeType } };
+    }
+    function body(identity, item) {
+      return { ids: { ...external(identity.externalIds), ...identity.provider.id ? { simkl_id: identity.provider.id } : {} }, title: (item == null ? void 0 : item.title) || identity.title, year: (item == null ? void 0 : item.year) || identity.year };
+    }
+    function report(level, event, details = {}) {
+      var _a;
+      (_a = logger == null ? void 0 : logger[level]) == null ? void 0 : _a.call(logger, "likes." + event, details);
+    }
+    function canonicalRemoteRows(snapshot) {
+      return COLLECTIONS5.flatMap((collection) => (snapshot[collection] || []).map((value) => {
+        const wrapped = object2(value == null ? void 0 : value.item);
+        const item = wrapped ? value.item : value;
+        const identity = (value == null ? void 0 : value.identity) || remoteIdentity(item, collection);
+        if (!identity) return { ...wrapped ? value : {}, item, identity: null, unresolved: (value == null ? void 0 : value.unresolved) || "anime-type-invalid" };
+        return { ...wrapped ? value : {}, item, identity, key: (value == null ? void 0 : value.key) || key(identity) };
+      }));
+    }
+    async function readRemote(expected) {
+      const snapshot = await repository.getSnapshot();
+      assertAccount(expected);
+      return Object.fromEntries(COLLECTIONS5.map((collection) => [collection, (snapshot[collection] || []).map((item) => {
+        const identity = remoteIdentity(item, collection);
+        return identity ? { item, identity, key: key(identity) } : { item, identity: null, unresolved: "anime-type-invalid" };
+      })]));
+    }
+    function canonicalLocal(previous, current) {
+      const candidates = [...canonicalRemoteRows(current), ...canonicalRemoteRows(previous)].filter((row) => row.identity);
+      const unique = [...new Map(candidates.map((row) => [row.identity.provider.collection + ":" + (row.key || ""), row])).values()];
+      return localCards().map((entry) => {
+        const result = localIdentity(entry);
+        if (result.state !== "candidate") return { ...entry, unresolved: result.reason };
+        if (result.identity.provider.id) {
+          const sameId = unique.filter((row) => row.identity.provider.id === result.identity.provider.id);
+          if (sameId.some((row) => row.identity.provider.collection !== result.identity.provider.collection)) return { ...entry, unresolved: "catalog-mismatch" };
+          return { ...entry, identity: result.identity, key: key(result.identity), card: entry.card };
+        }
+        const scoped = unique.filter((row) => row.identity.provider.collection === result.identity.provider.collection);
+        const match = resolveMediaIdentity(result.identity, scoped.map((row) => row.identity));
+        if (match.state === "resolved") {
+          const remote = scoped.find((row) => row.identity === match.candidate);
+          return { ...entry, identity: remote.identity, key: remote.key, canonical: remote, card: entry.card };
+        }
+        if (match.state === "ambiguous") return { ...entry, unresolved: "ambiguous:" + (match.method || "identity") };
+        const otherCollections = [...new Set(unique.map((row) => row.identity.provider.collection).filter((value) => value !== result.identity.provider.collection))];
+        for (const collection of otherCollections) {
+          const peers = unique.filter((row) => row.identity.provider.collection === collection);
+          const alternateTarget = { ...result.identity, provider: { ...result.identity.provider, collection } };
+          const alternateMatch = resolveMediaIdentity(alternateTarget, peers.map((row) => row.identity));
+          if (alternateMatch.state === "resolved" || alternateMatch.state === "ambiguous") return { ...entry, unresolved: "catalog-mismatch" };
+        }
+        const supported = Object.fromEntries(Object.entries(result.identity.externalIds || {}).filter(([name]) => SUPPORTED_IDS.has(name)));
+        if (!Object.keys(supported).length) return { ...entry, unresolved: "not-found:" + (match.method || "identity") };
+        const fallback = { ...result.identity, externalIds: supported };
+        return { ...entry, identity: fallback, key: key(fallback), fallback: true, card: entry.card };
+      });
+    }
+    function mapRows(rows2) {
+      return new Map(rows2.filter((row) => row.key).map((row) => [row.key, row]));
+    }
+    function waitForNativeState(wanted, card, action, expected) {
+      if (typeof favorites.onStateChange !== "function") return Promise.reject(new Error("Lampa Favorite state confirmation is unavailable"));
+      return new Promise((resolve, reject) => {
+        let done = false;
+        let timer = null;
+        let unsubscribe2 = null;
+        const finish = (error) => {
+          if (done) return;
+          done = true;
+          if (timer) clearTimeout(timer);
+          unsubscribe2 == null ? void 0 : unsubscribe2();
+          error ? reject(error) : resolve();
+        };
+        const confirmed = () => favorites.get("like").some((item) => item === card || (card == null ? void 0 : card.id) !== null && typeof (card == null ? void 0 : card.id) !== "undefined" && String(item == null ? void 0 : item.id) === String(card.id));
+        let actionDone = false;
+        let stateDone = false;
+        const check = () => {
+          try {
+            assertAccount(expected);
+          } catch (error) {
+            finish(error);
+            return;
+          }
+          if (confirmed() === wanted) stateDone = true;
+          if (actionDone && stateDone) finish();
+        };
+        unsubscribe2 = favorites.onStateChange(() => check());
+        timer = setTimeout(() => finish(Object.assign(new Error("Lampa favorite state confirmation timed out"), { code: "LAMPA_FAVORITE_CONFIRMATION_TIMEOUT" })), 1e4);
+        Promise.resolve().then(action).then(() => {
+          assertAccount(expected);
+          actionDone = true;
+          check();
+        }).catch((error) => finish(error));
+      });
+    }
+    async function importRows(rows2, expected) {
+      for (const row of rows2) {
+        const entry = remoteEntry(row.item, row.identity.provider.collection);
+        internalWrites += 1;
+        try {
+          const card = await mediaResolver.resolve(entry, row.identity.provider.collection, { candidates: [entry] });
+          assertAccount(expected);
+          if (!card || card.id === null || typeof card.id === "undefined") throw new Error("Resolved Lampa card has no stable id");
+          await waitForNativeState(true, card, () => Promise.resolve(favorites.add(card, "like")), expected);
+        } finally {
+          internalWrites -= 1;
+        }
+      }
+    }
+    async function removeRows(rows2, expected) {
+      for (const row of rows2) {
+        const card = row.card;
+        if (!card) continue;
+        internalWrites += 1;
+        try {
+          await waitForNativeState(false, card, () => Promise.resolve(favorites.remove(card, "like")), expected);
+        } finally {
+          internalWrites -= 1;
+        }
+      }
+    }
+    async function runReconcile(forceRemote, expected) {
+      const old = state();
+      const previous = old.remote || {};
+      const remote = forceRemote || !old.initialized ? await readRemote(expected) : previous;
+      const canonical = canonicalLocal(previous, remote);
+      const remoteCanonical = canonicalRemoteRows(remote);
+      const unresolved = [...canonical.filter((row) => row.unresolved), ...remoteCanonical.filter((row) => row.unresolved)];
+      const local = mapRows(canonical);
+      const remoteRows = mapRows(remoteCanonical);
+      const baseline = new Map(Object.entries(old.baseline || {}));
+      const toAddRemote = [], toRemoveRemote = [], toAddLocal = [], toRemoveLocal = [], conflicts = [];
+      const all = /* @__PURE__ */ new Set([...baseline.keys(), ...local.keys(), ...remoteRows.keys()]);
+      for (const k of all) {
+        const was = baseline.has(k), hasLocal = local.has(k), hasRemote = remoteRows.has(k);
+        if (!old.initialized) {
+          if (hasLocal && !hasRemote) toAddRemote.push(local.get(k));
+          else if (hasRemote && !hasLocal) toAddLocal.push(remoteRows.get(k));
+          continue;
+        }
+        const localChanged = hasLocal !== was, remoteChanged = hasRemote !== was;
+        if (localChanged && remoteChanged && hasLocal !== hasRemote) conflicts.push({ key: k, reason: "opposite-concurrent-edits" });
+        else if (localChanged && hasLocal !== hasRemote) (hasLocal ? toAddRemote : toRemoveRemote).push(local.get(k) || remoteRows.get(k));
+        else if (remoteChanged && hasLocal !== hasRemote) (hasRemote ? toAddLocal : toRemoveLocal).push(hasRemote ? remoteRows.get(k) : local.get(k));
+      }
+      if (unresolved.length || conflicts.length) {
+        report("warn", "reconcile_unresolved", { unresolved: unresolved.length, conflicts: conflicts.length });
+        return { state: conflicts.length ? "conflict" : "unresolved", unresolved: [...unresolved, ...conflicts] };
+      }
+      for (const method of ["add", "remove"]) {
+        const rows2 = method === "add" ? toAddRemote : toRemoveRemote;
+        const batch = rows2.filter((row) => row == null ? void 0 : row.identity).map((row) => ({ collection: row.identity.provider.collection, body: body(row.identity, row.normalized || row.item), animeType: row.identity.animeType || null }));
+        if (batch.length) {
+          await repository[method](batch);
+          assertAccount(expected);
+        }
+      }
+      await importRows(toAddLocal.filter(Boolean), expected);
+      await removeRows(toRemoveLocal.filter((row) => row == null ? void 0 : row.card), expected);
+      const changed = toAddRemote.length || toRemoveRemote.length || toAddLocal.length || toRemoveLocal.length;
+      const verified = changed ? await readRemote(expected) : remote;
+      const afterLocal = mapRows(canonicalLocal(verified, verified));
+      const afterRemote = mapRows(canonicalRemoteRows(verified));
+      if (afterLocal.size !== afterRemote.size || [...afterLocal.keys()].some((k) => !afterRemote.has(k))) return { state: "verification-failed", unresolved };
+      const nextBaseline = {};
+      for (const k of afterLocal.keys()) nextBaseline[k] = true;
+      save({ initialized: true, remote_activity: old.remote_activity, baseline: nextBaseline, remote: verified, checked_at: new Date(now()).toISOString() }, expected);
+      return { state: "complete", addedRemote: toAddRemote.length, removedRemote: toRemoveRemote.length, imported: toAddLocal.length, removedLocal: toRemoveLocal.length };
+    }
+    async function reconcile({ forceRemote = false } = {}) {
+      const expected = account();
+      if (!expected) return { state: "disconnected" };
+      if (inFlight) {
+        queued = true;
+        queuedForceRemote = queuedForceRemote || forceRemote;
+        return inFlight;
+      }
+      inFlight = runReconcile(forceRemote, expected).catch((error) => {
+        report("warn", "reconcile_failed", { code: error.code || "", status: error.status || 0 });
+        return { state: "failed", error };
+      });
+      const result = await inFlight;
+      inFlight = null;
+      if (queued) {
+        const nextForce = queuedForceRemote;
+        queued = false;
+        queuedForceRemote = false;
+        return reconcile({ forceRemote: nextForce });
+      }
+      return result;
+    }
+    async function poll() {
+      var _a, _b, _c, _d;
+      if (!((_a = provider.isConnected) == null ? void 0 : _a.call(provider))) return { state: "disconnected" };
+      try {
+        const expected = account();
+        const current = state();
+        const activities = await repository.getActivities();
+        assertAccount(expected);
+        const timestamp = (_d = (_c = (_b = activities == null ? void 0 : activities.custom_lists) == null ? void 0 : _b.lists) == null ? void 0 : _c.favorites) != null ? _d : null;
+        const result = await reconcile({ forceRemote: !current.initialized || timestamp === null || timestamp !== current.remote_activity });
+        assertAccount(expected);
+        if (result.state === "complete") {
+          const saved = state();
+          saved.remote_activity = timestamp;
+          save(saved, expected);
+        }
+        return result;
+      } catch (error) {
+        report("warn", "poll_failed", { code: error.code || "", status: error.status || 0 });
+        return { state: "failed", error };
+      }
+    }
+    let pendingUserChange = false;
+    let pendingUserChangeAt = 0;
+    function onFavoriteEvent(event) {
+      if (internalWrites || (event == null ? void 0 : event.where) !== "like") return;
+      pendingUserChange = true;
+      pendingUserChangeAt = now();
+    }
+    function onStateChange() {
+      if (internalWrites || !pendingUserChange) return;
+      const fresh = now() - pendingUserChangeAt <= 1e4;
+      pendingUserChange = false;
+      pendingUserChangeAt = 0;
+      if (fresh) return reconcile({ forceRemote: false });
+    }
+    function start() {
+      var _a, _b, _c;
+      if (started) return;
+      started = true;
+      const unbindEvents = ((_a = favorites.on) == null ? void 0 : _a.call(favorites, "add,remove", onFavoriteEvent)) || (() => {
+      });
+      const unbindState = typeof favorites.onStateChange === "function" ? favorites.onStateChange(onStateChange) : (() => {
+      });
+      unsubscribe = () => {
+        unbindEvents();
+        unbindState();
+      };
+      if (!((_b = root == null ? void 0 : root.document) == null ? void 0 : _b.hidden)) poll();
+      if ((_c = root == null ? void 0 : root.document) == null ? void 0 : _c.addEventListener) {
+        visibilityHandler = () => {
+          if (!root.document.hidden) poll();
+        };
+        root.document.addEventListener("visibilitychange", visibilityHandler);
+      }
+    }
+    function stop() {
+      unsubscribe == null ? void 0 : unsubscribe();
+      unsubscribe = null;
+      if (visibilityHandler) root.document.removeEventListener("visibilitychange", visibilityHandler);
+      visibilityHandler = null;
+      started = false;
+    }
+    return Object.freeze({ id: "likes-sync", start, stop, poll, reconcile, getState: () => {
+      const current = state();
+      return {
+        started,
+        syncing: Boolean(inFlight),
+        account_id: account(),
+        initialized: Boolean(current.initialized),
+        remote_activity: current.remote_activity || null,
+        baseline_count: Object.keys(current.baseline || {}).length,
+        checked_at: current.checked_at || null
+      };
+    } });
+  }
+
   // src/ui/settings-presentation.js
   var ACCOUNT_TEXT = {
     en: {
@@ -7177,14 +7700,14 @@
     let authSession = null;
     let activeModalSession = null;
     let activeModalController = null;
-    function t(key) {
+    function t(key2) {
       var _a, _b;
       let language = "en";
       try {
         language = String(((_b = (_a = Lampa.Storage) == null ? void 0 : _a.get) == null ? void 0 : _b.call(_a, "language", "en")) || "en").toLowerCase().split(/[-_]/)[0];
       } catch {
       }
-      return TEXT2[language === "ru" ? "ru" : "en"][key] || TEXT2.en[key] || key;
+      return TEXT2[language === "ru" ? "ru" : "en"][key2] || TEXT2.en[key2] || key2;
     }
     function notify(message) {
       var _a, _b, _c, _d;
@@ -7775,9 +8298,9 @@
 
   // src/runtime/create-runtime.js
   var DEBUG_LOG_STORAGE_KEY = "lampa_sync_debug_log_v1";
-  function sanitizeDebugValue(value, key = "", depth = 0) {
-    if (/(?:access|refresh)?_?token|authorization|client.?id|account.?id|password|cookie|secret/i.test(key)) return "[redacted]";
-    if (/(?:url|uri|src|stream|playlist)/i.test(key)) return "[redacted]";
+  function sanitizeDebugValue(value, key2 = "", depth = 0) {
+    if (/(?:access|refresh)?_?token|authorization|client.?id|account.?id|password|cookie|secret/i.test(key2)) return "[redacted]";
+    if (/(?:url|uri|src|stream|playlist)/i.test(key2)) return "[redacted]";
     if (typeof value === "string") return value.replace(/https?:\/\/[^\s"'<>]+/gi, "[redacted-url]").slice(0, 320);
     if (value === null || typeof value === "undefined" || typeof value === "number" || typeof value === "boolean") return value;
     if (depth >= 6) return Array.isArray(value) ? { type: "array", length: value.length } : { type: "object", keys: Object.keys(value).slice(0, 60) };
@@ -7878,6 +8401,7 @@
     const playbackNormalizer = createPlaybackNormalizer({ Lampa });
     const statusService = createStatusService(provider);
     const library = createSimklLibraryRepository({ provider, storage });
+    const likesRepository = createSimklFavoritesRepository({ provider, activitiesProvider: library });
     const mediaResolver = createLampaMediaResolver({
       Lampa,
       cardContext,
@@ -7921,6 +8445,16 @@
       logger: runtimeLogger,
       root
     });
+    const likesSync = createLikesSyncFeature({
+      provider,
+      repository: likesRepository,
+      favorites,
+      cardContext,
+      mediaResolver,
+      storage,
+      logger: runtimeLogger,
+      root
+    });
     const scrobbling = createScrobblingFeature({
       Lampa,
       provider,
@@ -7932,7 +8466,7 @@
       logger: runtimeLogger,
       onScrobbleStop: () => watchlistSync.poll({ refreshActivities: true })
     });
-    const syncEngine = createSyncEngine({ provider, modules: [scrobbling, watchlist, watchlistSync, watchlistUI], logger: runtimeLogger });
+    const syncEngine = createSyncEngine({ provider, modules: [scrobbling, watchlist, watchlistSync, likesSync, watchlistUI], logger: runtimeLogger });
     let started = false;
     let startupState = "not-started";
     let authRestoreState = "not-attempted";
@@ -7965,7 +8499,8 @@
           accountStatus: account.getStatus(),
           rateLimitStatus: provider.isConnected() && rateLimitStatus ? { ...rateLimitStatus } : null,
           authRestoreState,
-          watchlistSync: watchlistSync.getState()
+          watchlistSync: watchlistSync.getState(),
+          likesSync: likesSync.getState()
         });
       },
       getCapabilities() {
@@ -8009,6 +8544,7 @@
         await auth.exchangeDeviceCode(deviceCode);
         await refreshAccountStatus();
         (_b = settingsUI == null ? void 0 : settingsUI.updateAccount) == null ? void 0 : _b.call(settingsUI);
+        void likesSync.poll();
         return api.getState();
       },
       refreshAccountStatus,
@@ -8126,6 +8662,7 @@
       watchlistUI,
       settingsUI,
       watchlistSync,
+      likesSync,
       playback,
       playbackNormalizer,
       scrobbling,

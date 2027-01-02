@@ -19,6 +19,8 @@ import { createSimklLibraryRepository } from '../providers/simkl/library-reposit
 import { createWatchlistService } from '../features/watchlist/watchlist-service.js';
 import { createWatchlistSyncFeature } from '../features/watchlist/watchlist-sync.js';
 import { createWatchlistUI } from '../ui/watchlist-ui.js';
+import { createSimklFavoritesRepository } from '../providers/simkl/favorites-repository.js';
+import { createLikesSyncFeature } from '../features/likes/likes-sync.js';
 import { createSettingsUI } from '../ui/settings-ui.js';
 import { createSyncEngine } from '../sync/sync-engine.js';
 import { LAMPA_SYNC_VERSION } from '../version.js';
@@ -129,6 +131,7 @@ export function createRuntime({
   const playbackNormalizer = createPlaybackNormalizer({ Lampa });
   const statusService = createStatusService(provider);
   const library = createSimklLibraryRepository({ provider, storage });
+  const likesRepository = createSimklFavoritesRepository({ provider, activitiesProvider: library });
   const mediaResolver = createLampaMediaResolver({
     Lampa, cardContext, logger: runtimeLogger,
     enrichIdentityCandidates: library.enrichIdentityCandidates
@@ -148,11 +151,14 @@ export function createRuntime({
   const watchlistSync = createWatchlistSyncFeature({
     library, watchlist, favorites, mediaResolver, activity, playback, storage, logger: runtimeLogger, root
   });
+  const likesSync = createLikesSyncFeature({
+    provider, repository: likesRepository, favorites, cardContext, mediaResolver, storage, logger: runtimeLogger, root
+  });
   const scrobbling = createScrobblingFeature({
     Lampa, provider, library, storage, cardContext, playback, playbackNormalizer, logger: runtimeLogger,
     onScrobbleStop: () => watchlistSync.poll({ refreshActivities: true })
   });
-  const syncEngine = createSyncEngine({ provider, modules: [scrobbling, watchlist, watchlistSync, watchlistUI], logger: runtimeLogger });
+  const syncEngine = createSyncEngine({ provider, modules: [scrobbling, watchlist, watchlistSync, likesSync, watchlistUI], logger: runtimeLogger });
 
   let started = false;
   let startupState = 'not-started';
@@ -188,7 +194,8 @@ export function createRuntime({
         accountStatus: account.getStatus(),
         rateLimitStatus: provider.isConnected() && rateLimitStatus ? { ...rateLimitStatus } : null,
         authRestoreState,
-        watchlistSync: watchlistSync.getState()
+        watchlistSync: watchlistSync.getState(),
+        likesSync: likesSync.getState()
       });
     },
 
@@ -238,6 +245,7 @@ export function createRuntime({
       await auth.exchangeDeviceCode(deviceCode);
       await refreshAccountStatus();
       settingsUI?.updateAccount?.();
+      void likesSync.poll();
       return api.getState();
     },
 
@@ -363,6 +371,7 @@ export function createRuntime({
     watchlistUI,
     settingsUI,
     watchlistSync,
+    likesSync,
     playback,
     playbackNormalizer,
     scrobbling,
